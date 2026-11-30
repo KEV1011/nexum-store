@@ -31,6 +31,8 @@ const DOC_LABELS: Record<string, string> = {
   SOAT: 'SOAT',
   PROPERTY_CARD: 'tarjeta de propiedad',
   PROFILE_PHOTO: 'foto de perfil',
+  BACKGROUND_CHECK: 'certificado de antecedentes',
+  VEHICLE_PHOTO: 'foto del vehículo',
 };
 
 const PAYOUT_META: Record<string, { title: string; verb: string }> = {

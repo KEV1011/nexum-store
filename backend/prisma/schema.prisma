@@ -321,6 +321,8 @@ enum DocumentType {
   SOAT
   PROPERTY_CARD
   PROFILE_PHOTO
+  BACKGROUND_CHECK // certificado de antecedentes (Policía Nacional)
+  VEHICLE_PHOTO // foto del vehículo con la placa visible
 }
 
 enum DocumentStatus {

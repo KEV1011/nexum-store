@@ -1882,7 +1882,9 @@ export type DriverDocumentType =
   | 'LICENSE'
   | 'SOAT'
   | 'PROPERTY_CARD'
-  | 'PROFILE_PHOTO';
+  | 'PROFILE_PHOTO'
+  | 'BACKGROUND_CHECK'
+  | 'VEHICLE_PHOTO';
 
 // 'missing' is a synthetic front-end-only status (no DB row yet).
 export type DocumentStatus = 'missing' | 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -1902,6 +1904,8 @@ export interface DriverDocumentDTO {
   rejectionReason?: string;
   uploadedAt: string;
   reviewedAt?: string;
+  /** Qué subir y cómo, en una línea (la app lo enseña bajo el documento). */
+  hint?: string;
 }
 
 export interface DriverProfileDTO {
@@ -1925,6 +1929,8 @@ export interface DriverProfileDTO {
   vehiclePlate?: string;
   vehicleColor?: string;
   vehicleType?: string;
+  /** Foto del vehículo activo (la que ve el pasajero), si ya hay una. */
+  vehiclePhotoUrl?: string;
   // Identidad y datos bancarios (ya existen en el modelo Driver).
   documentNumber?: string;
   bankName?: string;

@@ -20,11 +20,17 @@ import { runDocumentOcr } from './ocr.service';
 // Driver profile & document verification (Features D + E)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const REQUIRED_DOCS: DocumentType[] = [
+export const REQUIRED_DOCS: DocumentType[] = [
   DocumentType.CEDULA,
   DocumentType.LICENSE,
   DocumentType.SOAT,
   DocumentType.PROPERTY_CARD,
+  // Antecedentes y foto del vehículo: sin ellos no se sabe a quién se le
+  // entrega un pasajero ni qué carro tiene que buscar en la calle. Los
+  // conductores ya verificados siguen trabajando; se les exigen en cuanto el
+  // admin vuelve a revisar cualquiera de sus documentos.
+  DocumentType.BACKGROUND_CHECK,
+  DocumentType.VEHICLE_PHOTO,
 ];
 
 const DOC_LABELS: Record<DocumentType, string> = {
@@ -33,6 +39,16 @@ const DOC_LABELS: Record<DocumentType, string> = {
   SOAT: 'SOAT vigente',
   PROPERTY_CARD: 'Tarjeta de propiedad',
   PROFILE_PHOTO: 'Foto de perfil',
+  BACKGROUND_CHECK: 'Certificado de antecedentes',
+  VEHICLE_PHOTO: 'Foto del vehículo',
+};
+
+/** Qué subir y cómo. Solo donde la etiqueta no basta. */
+export const DOC_HINTS: Partial<Record<DocumentType, string>> = {
+  BACKGROUND_CHECK:
+    'Descárgalo gratis en antecedentes.policia.gov.co con tu cédula y sube una captura donde se lea tu nombre y la fecha.',
+  VEHICLE_PHOTO:
+    'Foto del vehículo completo, de lado o de frente, con la placa visible y de día.',
 };
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -59,6 +75,7 @@ function _dbDocToDTO(doc: DbDoc): DriverDocumentDTO {
     rejectionReason: doc.rejectionReason ?? undefined,
     uploadedAt: doc.uploadedAt.toISOString(),
     reviewedAt: doc.reviewedAt?.toISOString(),
+    ...(DOC_HINTS[doc.type] ? { hint: DOC_HINTS[doc.type] } : {}),
   };
 }
 
@@ -73,6 +90,7 @@ function _buildDocList(docs: DbDoc[]): DriverDocumentDTO[] {
       fileUrl: '',
       status: 'missing' as DocumentStatus,
       uploadedAt: '',
+      ...(DOC_HINTS[t] ? { hint: DOC_HINTS[t] } : {}),
     };
   });
 }
@@ -139,6 +157,7 @@ export async function getDriverProfile(driverId: string): Promise<DriverProfileD
     vehiclePlate: vehicle?.plate,
     vehicleColor: vehicle?.color,
     vehicleType: vehicle?.type,
+    vehiclePhotoUrl: vehicle?.photoUrl ?? undefined,
     documentNumber: driver.documentNumber ?? undefined,
     bankName: driver.bankName ?? undefined,
     bankAccountType: driver.bankAccountType ?? undefined,
@@ -351,6 +370,7 @@ export async function adminReviewDocument(
   });
 
   await _syncIsVerified(doc.driverId);
+  if (approve) await _alAprobar(doc.driverId, doc.type, doc.fileUrl, reviewedBy);
   // La aprobación (con nueva fecha) o el rechazo cambian el cumplimiento.
   await evaluateDriverCompliance(doc.driverId);
   return getDriverProfile(doc.driverId);
@@ -377,9 +397,42 @@ export async function reviewDriverDocument(
   });
 
   await _syncIsVerified(driverId);
+  if (approve) await _alAprobar(driverId, doc.type, doc.fileUrl, 'revisión');
   // La aprobación (con nueva fecha) o el rechazo cambian el cumplimiento.
   await evaluateDriverCompliance(driverId);
   return getDriverProfile(driverId);
+}
+
+/**
+ * Lo que una aprobación cambia fuera del documento:
+ * - la foto del vehículo aprobada pasa a ser la que ve el pasajero (antes no,
+ *   para no enseñarle una foto que nadie revisó);
+ * - el certificado de antecedentes aprobado marca la consulta como hecha, que
+ *   es lo que enseña el sello «Antecedentes consultados».
+ */
+async function _alAprobar(
+  driverId: string,
+  type: DocumentType,
+  fileUrl: string,
+  revisor: string,
+): Promise<void> {
+  if (type === DocumentType.VEHICLE_PHOTO && fileUrl) {
+    await prisma.vehicle.updateMany({
+      where: { driverId, isActive: true },
+      data: { photoUrl: fileUrl },
+    });
+  }
+  if (type === DocumentType.BACKGROUND_CHECK) {
+    await prisma.driver.update({
+      where: { id: driverId },
+      data: {
+        backgroundStatus: 'CLEAR',
+        backgroundProvider: 'certificado',
+        backgroundReference: revisor,
+        backgroundCheckedAt: new Date(),
+      },
+    });
+  }
 }
 
 async function _syncIsVerified(driverId: string): Promise<void> {

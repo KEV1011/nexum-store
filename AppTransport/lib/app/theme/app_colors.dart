@@ -4,6 +4,9 @@ abstract final class AppColors {
   // ── Primary (Verde operativo) ─────────────────────────────────────────────
   static const Color primary = Color(0xFF00C853);
   static const Color primaryDim = Color(0xFF00963D);
+  /// El verde de marca como LETRA sobre fondo claro (5,5:1). #00C853 sobre
+  /// blanco da 2,2:1 y no se lee; en oscuro se usa [primary].
+  static const Color primaryTexto = Color(0xFF007A33);
   static const Color primaryLight = Color(0xFF5EFF82);
   static const Color primaryContainer = Color(0xFFE8F5E9);
 

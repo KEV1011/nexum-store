@@ -143,11 +143,19 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
     );
   }
 
+  Future<ImageSource?> _elegirFuente(DriverDocument doc) =>
+      _elegirFuenteDe(context, doc);
+
   Future<void> _upload(DriverDocument doc) async {
+    // Antes solo abría la galería: la foto del vehículo se toma en la calle,
+    // con la cámara, y no hay que salir de la app a hacerla primero.
+    final fuente = await _elegirFuente(doc);
+    if (fuente == null || !mounted) return;
     final picker = ImagePicker();
     final picked = await picker.pickImage(
-      source: ImageSource.gallery,
+      source: fuente,
       imageQuality: 85,
+      maxWidth: 2000,
     );
     if (picked == null || !mounted) return;
 
@@ -182,6 +190,52 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
   }
 }
 
+/// Cámara o galería. La cámara va primero en la foto del vehículo (se toma
+/// en el momento); la galería en los demás (suelen ser capturas o fotos ya
+/// hechas, como el certificado de antecedentes descargado).
+Future<ImageSource?> _elegirFuenteDe(BuildContext context, DriverDocument doc) {
+  final camaraPrimero = doc.type == 'VEHICLE_PHOTO';
+  final opciones = [
+    (ImageSource.camera, Icons.photo_camera_rounded, 'Tomar foto'),
+    (ImageSource.gallery, Icons.photo_library_rounded, 'Elegir de la galería'),
+  ];
+  final orden = camaraPrimero ? opciones : opciones.reversed.toList();
+  return showModalBottomSheet<ImageSource>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              doc.label,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+            if (doc.hint != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                doc.hint!,
+                style: TextStyle(fontSize: 13, color: ctx.textSecondaryColor),
+              ),
+            ],
+            const SizedBox(height: 12),
+            for (final (fuente, icono, texto) in orden)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(icono, color: AppColors.primary),
+                title: Text(texto),
+                onTap: () => Navigator.of(ctx).pop(fuente),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _StatusBanner extends StatelessWidget {
   const _StatusBanner({required this.profile});
 
@@ -191,6 +245,9 @@ class _StatusBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final verified = profile.isVerified;
     final color = verified ? AppColors.success : AppColors.warning;
+    // Blanco sobre el verde o el ámbar no se lee (2,2:1): la letra la decide
+    // el contraste, como en los botones.
+    final letra = colorDeTextoSobre(color);
     final progress = profile.requiredDocsCount == 0
         ? 0.0
         : profile.approvedDocsCount / profile.requiredDocsCount;
@@ -212,15 +269,15 @@ class _StatusBanner extends StatelessWidget {
             children: [
               Icon(
                 verified ? Icons.verified_rounded : Icons.shield_outlined,
-                color: Colors.white,
+                color: letra,
                 size: 30,
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   verified ? 'Cuenta verificada' : 'Verificación pendiente',
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: letra,
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                   ),
@@ -233,7 +290,7 @@ class _StatusBanner extends StatelessWidget {
             verified
                 ? 'Ya puedes recibir solicitudes de viaje.'
                 : '${profile.approvedDocsCount} de ${profile.requiredDocsCount} documentos aprobados.',
-            style: const TextStyle(color: Colors.white, fontSize: 13.5),
+            style: TextStyle(color: letra, fontSize: 13.5),
           ),
           const SizedBox(height: 10),
           ClipRRect(
@@ -241,8 +298,8 @@ class _StatusBanner extends StatelessWidget {
             child: LinearProgressIndicator(
               value: progress,
               minHeight: 7,
-              backgroundColor: Colors.white24,
-              valueColor: const AlwaysStoppedAnimation(Colors.white),
+              backgroundColor: letra.withValues(alpha: 0.18),
+              valueColor: AlwaysStoppedAnimation(letra),
             ),
           ),
         ],
@@ -426,6 +483,17 @@ class _DocumentCard extends StatelessWidget {
                       : doc.status.label,
                   style: TextStyle(fontSize: 12.5, color: doc.status.color),
                 ),
+                if (canUpload && doc.hint != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    doc.hint!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.3,
+                      color: context.textSecondaryColor,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
