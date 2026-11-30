@@ -94,7 +94,9 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
   Widget build(BuildContext context) {
     final pronto = widget.proximamente;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
-    final fondoIcono = oscuro ? widget.tinte.fondo.oscuro : widget.tinte.fondo.claro;
+    final fondoIcono = oscuro
+        ? widget.tinte.fondo.oscuro
+        : widget.tinte.fondo.claro;
     final glifo = oscuro ? widget.tinte.glifo.oscuro : widget.tinte.glifo.claro;
 
     return AnimatedScale(
@@ -149,52 +151,20 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
                     : CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 54,
-                    height: 54,
-                    decoration: BoxDecoration(
-                      // El cuadro con volumen: el mismo tinte, más denso
-                      // arriba. Es lo que lo despega del velo de la tarjeta,
-                      // que ahora es del mismo color.
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          fondoIcono,
-                          Color.lerp(fondoIcono, glifo, 0.16)!,
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    alignment: Alignment.center,
-                    // Con ilustración: entra casi llenando el cuadro, porque
-                    // un dibujo a color reducido a un tercio se convierte en
-                    // una mancha. `errorBuilder` vuelve al glifo si el archivo
-                    // falta — una puerta sin icono en la primera pantalla es
-                    // peor que un icono monocromo.
-                    //
-                    // Sin ella: el glifo agrandado dentro del cuadro. A 20 px
-                    // en un cuadro de 54 ocupaba poco más de un tercio y las
-                    // puertas se leían flojas. Se escala desde el tamaño del
-                    // catálogo en vez de añadir una medida a `ZipaIconSize`,
-                    // que tiene dos y una prueba lo vigila.
-                    child: widget.ilustracion != null
-                        ? Padding(
-                            padding: const EdgeInsets.all(3),
-                            child: Image.asset(
-                              widget.ilustracion!,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => Transform.scale(
-                                scale: 1.45,
-                                child: ZipaIcon(widget.icono, color: glifo),
-                              ),
-                            ),
-                          )
-                        : Transform.scale(
-                            scale: 1.45,
-                            child: ZipaIcon(widget.icono, color: glifo),
-                          ),
-                  ),
+                  // Apilada, «Pronto» va arriba a la derecha, al lado del
+                  // cuadro: en la fila del título le robaba el sitio y
+                  // «Intermunicipal» salía cortado en «Intermuni…».
+                  if (pronto && !widget.ancha)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _cuadro(fondoIcono, glifo),
+                        const Spacer(),
+                        const _Pronto(),
+                      ],
+                    )
+                  else
+                    _cuadro(fondoIcono, glifo),
                   SizedBox(
                     width: widget.ancha ? 14 : 0,
                     height: widget.ancha ? 0 : 12,
@@ -225,31 +195,15 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
                                 style: TextStyle(
                                   fontSize: 15.5,
                                   fontWeight: FontWeight.w800,
-                                  color: pronto ? context.zTexto2 : context.zTexto,
+                                  color: pronto
+                                      ? context.zTexto2
+                                      : context.zTexto,
                                 ),
                               ),
                             ),
-                            if (pronto) ...[
+                            if (pronto && widget.ancha) ...[
                               const SizedBox(width: 7),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: context.zBorde,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  'PRONTO',
-                                  style: TextStyle(
-                                    fontSize: 8.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.6,
-                                    color: context.zTexto2,
-                                  ),
-                                ),
-                              ),
+                              const _Pronto(),
                             ],
                           ],
                         ),
@@ -275,8 +229,79 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
     );
   }
 
+  Widget _cuadro(Color fondoIcono, Color glifo) {
+    return Container(
+      width: 54,
+      height: 54,
+      decoration: BoxDecoration(
+        // El cuadro con volumen: el mismo tinte, más denso
+        // arriba. Es lo que lo despega del velo de la tarjeta,
+        // que ahora es del mismo color.
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [fondoIcono, Color.lerp(fondoIcono, glifo, 0.16)!],
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      alignment: Alignment.center,
+      // Con ilustración: entra casi llenando el cuadro, porque
+      // un dibujo a color reducido a un tercio se convierte en
+      // una mancha. `errorBuilder` vuelve al glifo si el archivo
+      // falta — una puerta sin icono en la primera pantalla es
+      // peor que un icono monocromo.
+      //
+      // Sin ella: el glifo agrandado dentro del cuadro. A 20 px
+      // en un cuadro de 54 ocupaba poco más de un tercio y las
+      // puertas se leían flojas. Se escala desde el tamaño del
+      // catálogo en vez de añadir una medida a `ZipaIconSize`,
+      // que tiene dos y una prueba lo vigila.
+      child: widget.ilustracion != null
+          ? Padding(
+              padding: const EdgeInsets.all(3),
+              child: Image.asset(
+                widget.ilustracion!,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => Transform.scale(
+                  scale: 1.45,
+                  child: ZipaIcon(widget.icono, color: glifo),
+                ),
+              ),
+            )
+          : Transform.scale(
+              scale: 1.45,
+              child: ZipaIcon(widget.icono, color: glifo),
+            ),
+    );
+  }
+
   /// `Expanded` solo tiene sentido dentro de una fila: en la forma apilada
   /// haría que la tarjeta intentara crecer a lo alto sin límite.
   static Widget _envolver({required bool ancha, required Widget hijo}) =>
       ancha ? Expanded(child: hijo) : hijo;
+}
+
+/// La píldora de un servicio que se anuncia pero aún no abre.
+class _Pronto extends StatelessWidget {
+  const _Pronto();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: context.zBorde,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        'PRONTO',
+        style: TextStyle(
+          fontSize: 8.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.6,
+          color: context.zTexto2,
+        ),
+      ),
+    );
+  }
 }
