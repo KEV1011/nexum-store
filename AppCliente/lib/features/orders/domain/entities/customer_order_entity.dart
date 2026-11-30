@@ -621,6 +621,10 @@ class CustomerOrderEntity {
         'deliveredAt': deliveredAt?.toIso8601String(),
         'pickupPhotoPath': pickupPhotoPath,
         'deliveryPhotoPath': deliveryPhotoPath,
+        // El PIN que el cliente le dicta al repartidor en la puerta. Sin
+        // guardarlo, quien reabría la app SIN señal (justo en la puerta) se
+        // quedaba sin él. La caché es de la cuenta: se borra al salir.
+        if (deliveryPin != null) 'deliveryPin': deliveryPin,
         'hasSignature': hasSignature,
         'signatureUrl': signaturePath,
         'signedByName': signedByName,

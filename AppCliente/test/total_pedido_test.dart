@@ -116,6 +116,13 @@ void main() {
       expect(cache.intercityFee, 18000);
     });
 
+    test('el PIN de entrega sobrevive al disco', () {
+      // Quien reabre la app sin señal en la puerta tiene que poder dictarlo.
+      final api = CustomerOrderEntity.fromApi({...dto(), 'deliveryPin': '4821'});
+      final cache = CustomerOrderEntity.fromJson(api.toJson());
+      expect(cache.deliveryPin, '4821');
+    });
+
     test('una actualización en vivo no se lleva el total por delante',
         () {
       // Las actualizaciones traen el DTO completo, pero `copyWith` se usa

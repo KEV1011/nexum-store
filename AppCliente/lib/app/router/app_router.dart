@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nexum_client/features/campanas/data/campanas_api.dart';
+import 'package:nexum_client/features/errands/presentation/providers/errand_provider.dart';
 import 'package:nexum_client/features/campanas/presentation/campana_screen.dart';
 import 'package:nexum_client/features/mesa/presentation/screens/escanear_mesa_screen.dart';
 import 'package:nexum_client/features/mesa/presentation/screens/mesa_carta_screen.dart';
@@ -544,7 +545,8 @@ class _SplashGateState extends ConsumerState<_SplashGate> {
     try {
       final viajes = ref.read(transportProvider.notifier);
       final pedidos = ref.read(ordersProvider.notifier);
-      await Future.wait([viajes.cargado, pedidos.cargado])
+      final mandados = ref.read(errandProvider.notifier);
+      await Future.wait([viajes.cargado, pedidos.cargado, mandados.cargado])
           .timeout(const Duration(seconds: 3));
       if (!mounted) return null;
 
@@ -560,6 +562,14 @@ class _SplashGateState extends ConsumerState<_SplashGate> {
             id: p.id,
             tipo: TipoServicioAbierto.pedido,
             creado: p.createdAt,
+          ),
+        // El mandado (también la compra a un local sin portal): sin esto, quien
+        // volvía a la app no encontraba el PIN para recibir su compra.
+        if (ref.read(errandProvider).active case final m? when m.isActive)
+          ServicioAbierto(
+            id: m.id,
+            tipo: TipoServicioAbierto.mandado,
+            creado: m.createdAt,
           ),
       ];
       return rutaDeReanudacion(abiertos);

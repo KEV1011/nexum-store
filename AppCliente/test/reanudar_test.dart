@@ -26,6 +26,31 @@ void main() {
       expect(rutaDeReanudacion([_pedido('o1', ahora)]), '/order/o1');
     });
 
+    test('un mandado abierto lleva a su pantalla (con el PIN de entrega)', () {
+      expect(
+        rutaDeReanudacion([
+          ServicioAbierto(
+            id: 'e1',
+            tipo: TipoServicioAbierto.mandado,
+            creado: ahora,
+          ),
+        ]),
+        '/errand/status',
+      );
+    });
+
+    test('el mandado más reciente gana a un pedido viejo', () {
+      final ruta = rutaDeReanudacion([
+        _pedido('o1', ahora.subtract(const Duration(hours: 1))),
+        ServicioAbierto(
+          id: 'e1',
+          tipo: TipoServicioAbierto.mandado,
+          creado: ahora,
+        ),
+      ]);
+      expect(ruta, '/errand/status');
+    });
+
     test('con varios abiertos manda el más reciente', () {
       final ruta = rutaDeReanudacion([
         _pedido('o1', ahora.subtract(const Duration(minutes: 30))),
