@@ -4,7 +4,6 @@ import 'package:nexum_client/app/theme/zipa_icon.dart';
 import 'package:nexum_client/app/theme/zipa_tokens.dart';
 import 'package:nexum_client/core/config/api_config.dart';
 import 'package:nexum_client/core/utils/currency_formatter.dart';
-import 'package:nexum_client/features/businesses/domain/antojos.dart';
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
 
@@ -57,7 +56,7 @@ class FilaComercio extends StatelessWidget {
                 // ilegible no ayuda a nadie a reconocer el sitio.
                 Opacity(
                   opacity: abierto ? 1 : 0.45,
-                  child: _Miniatura(comercio: comercio),
+                  child: _Miniatura(url: comercio.imageUrl),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -131,79 +130,46 @@ class FilaComercio extends StatelessWidget {
 }
 
 class _Miniatura extends StatelessWidget {
-  const _Miniatura({required this.comercio});
+  const _Miniatura({required this.url});
 
-  final BusinessEntity comercio;
+  final String? url;
 
   @override
   Widget build(BuildContext context) {
-    final url = comercio.imageUrl;
-    final sinFoto = _SinFoto(ilustracion: ilustracionDeComercio(comercio));
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: SizedBox(
         width: 76,
         height: 64,
-        child: url == null || url.isEmpty
-            ? sinFoto
+        child: url == null || url!.isEmpty
+            ? const _SinFoto()
             : Image.network(
-                ApiConfig.resolveUrl(url),
+                ApiConfig.resolveUrl(url!),
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => sinFoto,
+                errorBuilder: (_, __, ___) => const _SinFoto(),
                 loadingBuilder: (context, hijo, progreso) =>
-                    progreso == null ? hijo : sinFoto,
+                    progreso == null ? hijo : const _SinFoto(),
               ),
       ),
     );
   }
 }
 
-/// La ilustración que ocupa el sitio de la foto que el local no ha subido.
+/// El hueco de una foto que no hay.
 ///
-/// Lo que vende el local —su antojo («Pieros Pizza» → pizza) o, si no se
-/// sabe, su rubro—, en el render 3D de la casa. Antes era un recuadro gris con
-/// el icono de «imagen», y con la mayoría de locales sin foto la lista entera
-/// se leía como fotos que no cargaron.
-///
-/// Un dibujo 3D no se confunde con una foto del sitio, que era lo que se
-/// quería evitar con el recuadro gris (un degradado con cubiertos sí lo
-/// parecía): nadie cree que la pizzería sea una pizza animada.
-String ilustracionDeComercio(BusinessEntity c) {
-  final antojo = antojoDelLocal(c);
-  if (antojo != null) return antojo.ilustracion;
-  switch (c.category) {
-    case BusinessCategory.restaurant:
-      return 'assets/servicios/restaurantes.png';
-    case BusinessCategory.supermarket:
-      return 'assets/mandados/mercado.png';
-    case BusinessCategory.pharmacy:
-      return 'assets/mandados/drogueria.png';
-    case BusinessCategory.store:
-      return 'assets/servicios/tiendas.png';
-    case BusinessCategory.other:
-      return 'assets/mandados/compras.png';
-  }
-}
-
+/// Gris neutro con el icono de imagen, NO un degradado de colores con unos
+/// cubiertos: eso se lee como si fuera la foto del local, y hace que un sitio
+/// sin foto parezca uno que eligió esa. El hueco tiene que verse como un
+/// hueco.
 class _SinFoto extends StatelessWidget {
-  const _SinFoto({required this.ilustracion});
-
-  final String ilustracion;
+  const _SinFoto();
 
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
       color: context.zHundida,
-      child: Padding(
-        padding: const EdgeInsets.all(9),
-        child: Image.asset(
-          ilustracion,
-          fit: BoxFit.contain,
-          // Si el archivo faltara, el hueco vuelve a verse como hueco.
-          errorBuilder: (_, __, ___) => Center(
-            child: ZipaIcon(ZipaIconName.sinFoto, color: context.zTexto3),
-          ),
-        ),
+      child: Center(
+        child: ZipaIcon(ZipaIconName.sinFoto, color: context.zTexto3),
       ),
     );
   }
