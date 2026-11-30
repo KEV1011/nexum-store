@@ -37,6 +37,8 @@ const DOC_LABELS: Record<string, string> = {
   SOAT: 'SOAT',
   PROPERTY_CARD: 'Tarjeta de propiedad',
   PROFILE_PHOTO: 'Foto de perfil',
+  BACKGROUND_CHECK: 'Certificado de antecedentes',
+  VEHICLE_PHOTO: 'Foto del vehículo',
 };
 
 /** El bloqueo automático solo se APLICA cuando se activa explícitamente. */

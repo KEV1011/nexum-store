@@ -68,6 +68,7 @@ class DriverDocument {
     required this.status,
     this.expiresAt,
     this.rejectionReason,
+    this.hint,
   });
 
   final String type;
@@ -77,6 +78,10 @@ class DriverDocument {
   final String? expiresAt;
   final String? rejectionReason;
 
+  /// Qué subir y cómo (lo manda el servidor para los que no se explican solos:
+  /// antecedentes, foto del vehículo).
+  final String? hint;
+
   factory DriverDocument.fromJson(Map<String, dynamic> j) => DriverDocument(
         type: j['type'] as String? ?? '',
         label: j['label'] as String? ?? '',
@@ -84,6 +89,7 @@ class DriverDocument {
         status: DocumentStatus.fromApi(j['status'] as String?),
         expiresAt: j['expiresAt'] as String?,
         rejectionReason: j['rejectionReason'] as String?,
+        hint: j['hint'] as String?,
       );
 }
 
@@ -107,6 +113,7 @@ class DriverProfileEntity {
     this.blockedReason,
     this.photoUrl,
     this.bio,
+    this.vehiclePhotoUrl,
   });
 
   final String driverId;
@@ -142,6 +149,9 @@ class DriverProfileEntity {
   final String? photoUrl;
   final String? bio;
 
+  /// Foto del vehículo aprobada (la que ve el pasajero). Null = aún no hay.
+  final String? vehiclePhotoUrl;
+
   factory DriverProfileEntity.fromJson(Map<String, dynamic> j) =>
       DriverProfileEntity(
         driverId: j['driverId'] as String? ?? '',
@@ -175,5 +185,6 @@ class DriverProfileEntity {
         approvedDocsCount: (j['approvedDocsCount'] as num?)?.toInt() ?? 0,
         photoUrl: j['photoUrl'] as String?,
         bio: j['bio'] as String?,
+        vehiclePhotoUrl: j['vehiclePhotoUrl'] as String?,
       );
 }

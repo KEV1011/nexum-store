@@ -9,7 +9,6 @@ import 'package:nexum_driver/app/theme/app_colors.dart';
 import 'package:nexum_driver/app/theme/adaptive_colors.dart';
 import 'package:nexum_driver/core/config/api_config.dart';
 import 'package:nexum_driver/core/constants/app_constants.dart';
-import 'package:nexum_driver/core/domain/service_type.dart';
 import 'package:nexum_driver/core/utils/currency_formatter.dart';
 import 'package:nexum_driver/core/utils/safe_back.dart';
 import 'package:nexum_driver/core/widgets/app_snackbar.dart';
@@ -34,6 +33,10 @@ IconData _docIcon(String type) {
       return Icons.security_rounded;
     case 'PROPERTY_CARD':
       return Icons.directions_car_filled_rounded;
+    case 'BACKGROUND_CHECK':
+      return Icons.policy_rounded;
+    case 'VEHICLE_PHOTO':
+      return Icons.photo_camera_rounded;
     default:
       return Icons.description_rounded;
   }
@@ -46,7 +49,9 @@ String? _expiryLabel(DriverDocument doc) {
   final date = DateTime.tryParse(raw);
   if (date == null) return null;
   final formatted = DateFormat('d MMM y', 'es_CO').format(date);
-  return date.isBefore(DateTime.now()) ? 'Venció: $formatted' : 'Vence: $formatted';
+  return date.isBefore(DateTime.now())
+      ? 'Venció: $formatted'
+      : 'Vence: $formatted';
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────────
@@ -62,12 +67,15 @@ class ProfileScreen extends ConsumerWidget {
     final profile = ref.watch(editableProfileProvider);
     final docState = ref.watch(driverProfileProvider);
     // Carga perezosa por si se entra al perfil sin haber pasado por el home.
-    if (docState.profile == null && !docState.isLoading && docState.error == null) {
+    if (docState.profile == null &&
+        !docState.isLoading &&
+        docState.error == null) {
       Future.microtask(() => ref.read(driverProfileProvider.notifier).load());
     }
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.backgroundDark : context.backgroundColor,
+      backgroundColor:
+          isDark ? AppColors.backgroundDark : context.backgroundColor,
       appBar: AppBar(
         title: const Text('Mi perfil'),
         leading: IconButton(
@@ -75,18 +83,8 @@ class ProfileScreen extends ConsumerWidget {
           icon: const Icon(Icons.arrow_back_ios_new_rounded),
           onPressed: () => safeBack(context),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Editar perfil',
-            onPressed: () => _showEditProfileSheet(context, ref, profile),
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout_rounded),
-            tooltip: 'Cerrar sesión',
-            onPressed: () => _confirmLogout(context, ref),
-          ),
-        ],
+        // Sin lápiz ni «cerrar sesión» arriba: editar ya está en la cabecera
+        // y cerrar sesión al final, lejos de la flecha de volver.
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(
@@ -97,7 +95,7 @@ class ProfileScreen extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // ── Avatar + identity ──────────────────────────────────────────
-            _buildAvatarCard(context, ref, theme, profile),
+            _buildAvatarCard(context, ref, theme, profile, docState.profile),
             const SizedBox(height: AppConstants.spacingM),
 
             // ── Affiliation (empresa / operador) ───────────────────────────
@@ -106,16 +104,13 @@ class ProfileScreen extends ConsumerWidget {
               const SizedBox(height: AppConstants.spacingM),
             ],
 
-            // ── Rating breakdown ───────────────────────────────────────────
-            _buildRatingCard(context, theme, profile),
-            const SizedBox(height: AppConstants.spacingM),
-
             // ── Session + performance stats ────────────────────────────────
-            _buildStatsCard(theme, driverStatus, profile, ref.watch(gananciasDeHoyProvider)),
+            _buildStatsCard(
+                theme, driverStatus, ref.watch(gananciasDeHoyProvider)),
             const SizedBox(height: AppConstants.spacingM),
 
             // ── Vehicle ────────────────────────────────────────────────────
-            _buildVehicleCard(context, ref, theme, profile),
+            _buildVehicleCard(context, ref, theme, profile, docState.profile),
             const SizedBox(height: AppConstants.spacingM),
 
             // ── Documents ──────────────────────────────────────────────────
@@ -168,126 +163,174 @@ class ProfileScreen extends ConsumerWidget {
     WidgetRef ref,
     ThemeData theme,
     EditableProfile profile,
+    DriverProfileEntity? servidor,
   ) {
+    final desde = DateTime.tryParse(servidor?.memberSince ?? '');
     return Card(
-      child: Padding(
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              AppColors.primary.withValues(alpha: 0.16),
+              AppColors.primary.withValues(alpha: 0.02),
+            ],
+          ),
+        ),
         padding: const EdgeInsets.all(AppConstants.spacingL),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Avatar with camera overlay
-            Stack(
-              alignment: Alignment.bottomRight,
+            Row(
               children: [
-                CircleAvatar(
-                  radius: 48,
-                  backgroundColor: AppColors.primaryContainer,
-                  foregroundImage: profile.photoUrl != null
-                      ? NetworkImage(ApiConfig.resolveUrl(profile.photoUrl!))
-                      : null,
-                  child: Text(
-                    profile.initials,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
+                // Avatar con la cámara encima: tocar el círculo también sube.
                 GestureDetector(
                   onTap: () => _pickAndUploadPhoto(context, ref),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-                    ),
-                    child: const Icon(
-                      Icons.camera_alt_rounded,
-                      color: Colors.white,
-                      size: 16,
-                    ),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: context.surfaceColor,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.10),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: CircleAvatar(
+                          radius: 36,
+                          backgroundColor: AppColors.primaryContainer,
+                          foregroundImage: profile.photoUrl != null
+                              ? NetworkImage(
+                                  ApiConfig.resolveUrl(profile.photoUrl!))
+                              : null,
+                          child: Text(
+                            profile.initials,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              color: AppColors.primaryTexto,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: -2,
+                        bottom: -2,
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                                color: context.surfaceColor, width: 2),
+                          ),
+                          child: Icon(
+                            Icons.camera_alt_rounded,
+                            color: textoSobreMarca,
+                            size: 14,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppConstants.spacingM),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              profile.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          if (profile.isVerified) ...[
+                            const SizedBox(width: 6),
+                            const Icon(Icons.verified_rounded,
+                                color: AppColors.info, size: 20),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        profile.phone,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.textSecondaryColor,
+                        ),
+                      ),
+                      if (profile.email.isNotEmpty)
+                        Text(
+                          profile.email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.textSecondaryColor,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
             ),
             const SizedBox(height: AppConstants.spacingM),
-            // Name + verified badge
+            // Lo que un pasajero mira antes de subirse, en una fila.
             Row(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Flexible(
-                  child: Text(
-                    profile.displayName,
-                    style: theme.textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                    textAlign: TextAlign.center,
+                Expanded(
+                  child: _HeroDato(
+                    icono: Icons.star_rounded,
+                    color: AppColors.star,
+                    // Sin calificaciones no se inventa una nota.
+                    valor: profile.rating?.toStringAsFixed(1) ?? 'Nuevo',
+                    etiqueta: 'Calificación',
                   ),
                 ),
-                if (profile.isVerified) ...[
-                  const SizedBox(width: 6),
-                  const Icon(Icons.verified_rounded,
-                      color: AppColors.info, size: 18),
-                ],
+                const SizedBox(width: AppConstants.spacingS),
+                Expanded(
+                  child: _HeroDato(
+                    icono: Icons.route_rounded,
+                    color: AppColors.primary,
+                    valor: '${profile.totalTrips}',
+                    etiqueta: profile.totalTrips == 1 ? 'Viaje' : 'Viajes',
+                  ),
+                ),
+                const SizedBox(width: AppConstants.spacingS),
+                Expanded(
+                  child: _HeroDato(
+                    icono: Icons.event_available_rounded,
+                    color: AppColors.info,
+                    valor: desde != null ? '${desde.year}' : '—',
+                    etiqueta: 'Desde',
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: AppConstants.spacingXS),
-            Text(
-              profile.phone,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.textSecondaryColor,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              profile.email,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.textSecondaryColor,
-              ),
-            ),
-            const SizedBox(height: AppConstants.spacingXS),
-            Text(
-              // Base de operación de la plataforma (no es dato personal).
-              'Colombia',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: context.textTertiaryColor,
-              ),
-            ),
             const SizedBox(height: AppConstants.spacingM),
-            // Edit identity button
-            OutlinedButton.icon(
+            FilledButton.tonalIcon(
               onPressed: () => _showEditProfileSheet(context, ref, profile),
-              icon: const Icon(Icons.edit_rounded, size: 16),
+              icon: const Icon(Icons.edit_rounded, size: 18),
               label: const Text('Editar perfil'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(40),
-                textStyle: const TextStyle(fontSize: 13),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+                shape: RoundedRectangleBorder(
+                  borderRadius:
+                      BorderRadius.circular(AppConstants.radiusMedium),
+                ),
               ),
-            ),
-            const SizedBox(height: AppConstants.spacingM),
-            // Service type chips
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              alignment: WrapAlignment.center,
-              children: ServiceType.values.map((type) {
-                return Chip(
-                  avatar: Icon(type.icon, size: 12, color: type.color),
-                  label: Text(
-                    type.displayName,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: type.color,
-                    ),
-                  ),
-                  backgroundColor: type.containerColor,
-                  side: BorderSide(color: type.color.withValues(alpha: 0.3)),
-                  padding: EdgeInsets.zero,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
-                );
-              }).toList(),
             ),
           ],
         ),
@@ -326,7 +369,8 @@ class ProfileScreen extends ConsumerWidget {
                   height: 44,
                   decoration: BoxDecoration(
                     color: AppColors.primaryContainer,
-                    borderRadius: BorderRadius.circular(AppConstants.radiusMedium),
+                    borderRadius:
+                        BorderRadius.circular(AppConstants.radiusMedium),
                   ),
                   child: const Icon(Icons.business_rounded,
                       color: AppColors.primary, size: 24),
@@ -397,93 +441,20 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  // ── Rating breakdown card ────────────────────────────────────────────────────
-
-  Widget _buildRatingCard(
-    BuildContext context,
-    ThemeData theme,
-    EditableProfile profile,
-  ) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppConstants.spacingM),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _CardHeader(
-              icon: Icons.star_rounded,
-              label: 'Calificación',
-              iconColor: AppColors.star,
-            ),
-            const SizedBox(height: AppConstants.spacingM),
-            // Overall rating hero
-            Row(
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      // Sin calificaciones no se enseña un número: antes salía
-                      // un 5,00 que era el valor de fábrica del backend, no una
-                      // nota que alguien le hubiera dado.
-                      profile.rating?.toStringAsFixed(2) ?? 'Nuevo',
-                      style: theme.textTheme.displaySmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: profile.rating == null
-                            ? context.textSecondaryColor
-                            : AppColors.star,
-                      ),
-                    ),
-                    Row(
-                      children: List.generate(5, (i) {
-                        final nota = profile.rating ?? 0;
-                        final filled = i < nota.floor();
-                        final half = !filled && i < nota && (nota - i) >= 0.5;
-                        return Icon(
-                          filled
-                              ? Icons.star_rounded
-                              : half
-                                  ? Icons.star_half_rounded
-                                  : Icons.star_outline_rounded,
-                          color: AppColors.star,
-                          size: 16,
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${profile.totalTrips} viajes completados',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.textSecondaryColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   // ── Stats card ───────────────────────────────────────────────────────────────
 
   Widget _buildStatsCard(
     ThemeData theme,
     DriverStatusEntity driverStatus,
-    EditableProfile profile,
     EarningsBucket hoy,
   ) {
     // Del historial del servidor, igual que Mis ganancias.
-    final todayTrips = hoy.trips;
-    final todayEarnings = hoy.netEarnings;
     final onlineMinutes = driverStatus.timeOnline.inMinutes;
     final onlineLabel = onlineMinutes >= 60
         ? '${onlineMinutes ~/ 60}h ${onlineMinutes % 60}m'
         : onlineMinutes > 0
             ? '${onlineMinutes}m'
-            : '--';
+            : '—';
 
     return Card(
       child: Padding(
@@ -491,51 +462,40 @@ class ProfileScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _CardHeader(
-              icon: Icons.insights_rounded,
-              label: 'Estadísticas',
+            const _CardHeader(
+              icon: Icons.today_rounded,
+              label: 'Hoy',
               iconColor: AppColors.primary,
             ),
             const SizedBox(height: AppConstants.spacingM),
-            // Today row
-            _StatRow(
-              label: 'Viajes hoy',
-              value: todayTrips.toString(),
-              icon: Icons.two_wheeler_rounded,
-              color: AppColors.primary,
-              sublabel: 'sesión actual',
-            ),
-            const Divider(height: AppConstants.spacingM),
-            _StatRow(
-              label: 'Ganancias hoy',
-              value: CurrencyFormatter.format(todayEarnings),
-              icon: Icons.payments_outlined,
-              color: AppColors.primary,
-              sublabel: 'neto sesión',
-            ),
-            const Divider(height: AppConstants.spacingM),
-            _StatRow(
-              label: 'Tiempo en línea',
-              value: onlineLabel,
-              icon: Icons.timer_outlined,
-              color: AppColors.info,
-              sublabel: 'hoy',
-            ),
-            const Divider(height: AppConstants.spacingM),
-            _StatRow(
-              label: 'Viajes totales',
-              value: profile.totalTrips.toString(),
-              icon: Icons.route_rounded,
-              color: theme.textSecondaryColor,
-              sublabel: 'histórico',
-            ),
-            const Divider(height: AppConstants.spacingM),
-            _StatRow(
-              label: 'Tasa de aceptación',
-              value: '94 %',
-              icon: Icons.thumb_up_outlined,
-              color: AppColors.success,
-              sublabel: 'últimos 30 días',
+            // Sin «tasa de aceptación»: era un 94 % escrito a mano.
+            Row(
+              children: [
+                Expanded(
+                  child: _StatTile(
+                    valor: '${hoy.trips}',
+                    etiqueta: hoy.trips == 1 ? 'Servicio' : 'Servicios',
+                    icono: Icons.local_taxi_rounded,
+                  ),
+                ),
+                const SizedBox(width: AppConstants.spacingS),
+                Expanded(
+                  child: _StatTile(
+                    valor: CurrencyFormatter.format(hoy.netEarnings),
+                    etiqueta: 'Ganaste',
+                    icono: Icons.payments_rounded,
+                    destacado: true,
+                  ),
+                ),
+                const SizedBox(width: AppConstants.spacingS),
+                Expanded(
+                  child: _StatTile(
+                    valor: onlineLabel,
+                    etiqueta: 'En línea',
+                    icono: Icons.timer_rounded,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -550,46 +510,106 @@ class ProfileScreen extends ConsumerWidget {
     WidgetRef ref,
     ThemeData theme,
     EditableProfile profile,
+    DriverProfileEntity? servidor,
   ) {
+    final foto = servidor?.vehiclePhotoUrl;
+    final enRevision = servidor?.documents.any(
+          (d) =>
+              d.type == 'VEHICLE_PHOTO' && d.status == DocumentStatus.pending,
+        ) ??
+        false;
+    final titulo = [
+      profile.vehicleBrand,
+      profile.vehicleModel,
+      if (profile.vehicleYear > 0) '${profile.vehicleYear}',
+    ].where((p) => p.trim().isNotEmpty).join(' ');
+    final tipo = switch (profile.vehicleType.toUpperCase()) {
+      'TAXI' => 'Taxi',
+      'MOTO' => 'Moto',
+      'PARTICULAR' => 'Particular',
+      'TURBO' => 'Turbo',
+      'CAMION' => 'Camión',
+      'MULA' => 'Mula',
+      final t => t,
+    };
+
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppConstants.spacingM),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _CardHeader(
-              icon: Icons.directions_car_rounded,
-              label: 'Vehículo',
-              iconColor: AppColors.primary,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // La foto es lo que el pasajero busca en la calle: va arriba.
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: foto != null
+                ? Image.network(
+                    ApiConfig.resolveUrl(foto),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => _FotoVehiculoFalta(
+                      enRevision: enRevision,
+                      onTap: () => context.push('/verification'),
+                    ),
+                  )
+                : _FotoVehiculoFalta(
+                    enRevision: enRevision,
+                    onTap: () => context.push('/verification'),
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppConstants.spacingM),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            titulo.isEmpty ? 'Tu vehículo' : titulo,
+                            style: theme.textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              if (profile.vehicleColor.isNotEmpty)
+                                profile.vehicleColor,
+                              if (tipo.isNotEmpty) tipo,
+                            ].join(' · '),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.textSecondaryColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (profile.vehiclePlate.isNotEmpty)
+                      _Placa(placa: profile.vehiclePlate),
+                  ],
+                ),
+                const SizedBox(height: AppConstants.spacingS),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        _showEditVehicleSheet(context, ref, profile),
+                    icon: const Icon(Icons.edit_rounded, size: 16),
+                    label: const Text('Editar datos del vehículo'),
+                    style: TextButton.styleFrom(
+                      foregroundColor:
+                          Theme.of(context).brightness == Brightness.dark
+                              ? AppColors.primary
+                              : AppColors.primaryTexto,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: AppConstants.spacingM),
-            _InfoRow(label: 'Marca', value: profile.vehicleBrand),
-            _InfoRow(label: 'Modelo', value: profile.vehicleModel),
-            _InfoRow(
-                label: 'Año',
-                value: profile.vehicleYear > 0
-                    ? profile.vehicleYear.toString()
-                    : '—'),
-            _InfoRow(
-              label: 'Placa',
-              value: profile.vehiclePlate,
-              valueBold: true,
-              letterSpacing: 2.0,
-            ),
-            _InfoRow(label: 'Color', value: profile.vehicleColor),
-            _InfoRow(label: 'Tipo', value: profile.vehicleType),
-            const SizedBox(height: AppConstants.spacingS),
-            OutlinedButton.icon(
-              onPressed: () => _showEditVehicleSheet(context, ref, profile),
-              icon: const Icon(Icons.edit_rounded, size: 16),
-              label: const Text('Editar información'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(40),
-                textStyle: const TextStyle(fontSize: 13),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -698,13 +718,21 @@ class ProfileScreen extends ConsumerWidget {
               )
             else
               ...docs.map((doc) => _DocumentRow(doc: doc)),
-            const SizedBox(height: AppConstants.spacingXS),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () => context.push('/verification'),
-                icon: const Icon(Icons.upload_file_rounded, size: 16),
-                label: const Text('Gestionar documentos'),
+            const SizedBox(height: AppConstants.spacingS),
+            FilledButton.tonalIcon(
+              onPressed: () => context.push('/verification'),
+              icon: const Icon(Icons.upload_file_rounded, size: 18),
+              label: Text(
+                missingCount + rejectedCount > 0
+                    ? 'Subir documentos'
+                    : 'Gestionar documentos',
+              ),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+                shape: RoundedRectangleBorder(
+                  borderRadius:
+                      BorderRadius.circular(AppConstants.radiusMedium),
+                ),
               ),
             ),
           ],
@@ -730,10 +758,16 @@ class ProfileScreen extends ConsumerWidget {
             const SizedBox(height: AppConstants.spacingM),
             _InfoRow(label: 'Banco', value: profile.bankName),
             _InfoRow(label: 'Tipo', value: profile.bankAccountType),
-            _InfoRow(label: 'Número', value: profile.bankAccountNumber),
+            // Enmascarado: esta pantalla se enseña, se le pasa el teléfono a
+            // alguien y queda en capturas.
+            _InfoRow(
+              label: 'Número',
+              value: _enmascararCuenta(profile.bankAccountNumber),
+            ),
             const SizedBox(height: AppConstants.spacingXS),
             Text(
-              'Los pagos se depositan cada lunes antes de las 10 a.m.',
+              // Antes prometía un depósito cada lunes que nadie programó.
+              'Aquí te consignamos los retiros que pidas desde tu billetera.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.textSecondaryColor,
                 fontStyle: FontStyle.italic,
@@ -788,7 +822,7 @@ class ProfileScreen extends ConsumerWidget {
                   color: theme.textSecondaryColor),
               title: const Text('Versión de la app'),
               trailing: Text(
-                AppConstants.appVersion,
+                '${AppConstants.appVersion} · build $kBuildTag',
                 style: theme.textTheme.bodySmall
                     ?.copyWith(color: theme.textSecondaryColor),
               ),
@@ -796,8 +830,7 @@ class ProfileScreen extends ConsumerWidget {
             const Divider(height: 1),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading:
-                  const Icon(Icons.logout_rounded, color: AppColors.error),
+              leading: const Icon(Icons.logout_rounded, color: AppColors.error),
               title: const Text(
                 'Cerrar sesión',
                 style: TextStyle(color: AppColors.error),
@@ -817,17 +850,16 @@ class ProfileScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Cerrar sesión'),
-        content:
-            const Text('¿Estás seguro de que deseas cerrar sesión?'),
+        content: const Text('¿Estás seguro de que deseas cerrar sesión?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cancelar'),
           ),
           ElevatedButton(
-            style:
-                ElevatedButton.styleFrom(foregroundColor: colorDeTextoSobre(AppColors.error),
-backgroundColor: AppColors.error),
+            style: ElevatedButton.styleFrom(
+                foregroundColor: colorDeTextoSobre(AppColors.error),
+                backgroundColor: AppColors.error),
             onPressed: () async {
               Navigator.of(ctx).pop();
               // Por la MISMA puerta que el resto de la app: además del token
@@ -874,65 +906,211 @@ class _CardHeader extends StatelessWidget {
   }
 }
 
-class _StatRow extends StatelessWidget {
-  const _StatRow({
-    required this.label,
-    required this.value,
-    required this.icon,
+/// «•••• 4665»: lo justo para que el conductor reconozca su cuenta.
+String _enmascararCuenta(String numero) {
+  final limpio = numero.replaceAll(RegExp(r'\s'), '');
+  if (limpio.length <= 4) return limpio;
+  return '•••• ${limpio.substring(limpio.length - 4)}';
+}
+
+class _HeroDato extends StatelessWidget {
+  const _HeroDato({
+    required this.icono,
     required this.color,
-    required this.sublabel,
+    required this.valor,
+    required this.etiqueta,
   });
-  final String label;
-  final String value;
-  final IconData icon;
+  final IconData icono;
   final Color color;
-  final String sublabel;
+  final String valor;
+  final String etiqueta;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: color),
-        const SizedBox(width: AppConstants.spacingS),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+      decoration: BoxDecoration(
+        color: context.surfaceColor,
+        borderRadius: BorderRadius.circular(AppConstants.radiusMedium),
+        border: Border.all(color: context.outlineColor),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(label, style: theme.textTheme.bodyMedium),
+              Icon(icono, size: 16, color: color),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  valor,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            etiqueta,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.textSecondaryColor,
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({
+    required this.valor,
+    required this.etiqueta,
+    required this.icono,
+    this.destacado = false,
+  });
+  final String valor;
+  final String etiqueta;
+  final IconData icono;
+  final bool destacado;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: destacado
+            ? AppColors.primary.withValues(alpha: 0.12)
+            : context.surfaceColor,
+        borderRadius: BorderRadius.circular(AppConstants.radiusMedium),
+        border: Border.all(
+          color: destacado
+              ? AppColors.primary.withValues(alpha: 0.35)
+              : context.outlineColor,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icono,
+              size: 18,
+              color:
+                  destacado ? AppColors.primary : context.textSecondaryColor),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              valor,
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+          Text(
+            etiqueta,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.textSecondaryColor,
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Placa en su recuadro, como se ve en el carro (y en la tarjeta del pasajero).
+class _Placa extends StatelessWidget {
+  const _Placa({required this.placa});
+  final String placa;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFD60A),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFF1F2937), width: 1.5),
+      ),
+      child: Text(
+        placa.toUpperCase(),
+        style: const TextStyle(
+          color: Color(0xFF111827),
+          fontWeight: FontWeight.w900,
+          fontSize: 15,
+          letterSpacing: 1.6,
+        ),
+      ),
+    );
+  }
+}
+
+/// Sin foto del vehículo: es obligatoria, así que el hueco lleva a subirla.
+class _FotoVehiculoFalta extends StatelessWidget {
+  const _FotoVehiculoFalta({required this.onTap, this.enRevision = false});
+  final VoidCallback onTap;
+
+  /// Ya la subió: se dice que está en revisión, no que la suba.
+  final bool enRevision;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.warning.withValues(alpha: 0.10),
+      child: InkWell(
+        onTap: onTap,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                enRevision
+                    ? Icons.hourglass_top_rounded
+                    : Icons.add_a_photo_rounded,
+                size: 34,
+                color: AppColors.warning,
+              ),
+              const SizedBox(height: 8),
               Text(
-                sublabel,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.textSecondaryColor,
-                  fontSize: 10,
+                enRevision
+                    ? 'Foto del vehículo en revisión'
+                    : 'Sube la foto de tu vehículo',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: context.textPrimaryColor,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                enRevision
+                    ? 'La verán tus pasajeros cuando la aprobemos'
+                    : 'Obligatoria · con la placa visible',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: context.textSecondaryColor,
                 ),
               ),
             ],
           ),
         ),
-        Text(
-          value,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: color == theme.textSecondaryColor ? context.textPrimaryColor : color,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
 class _InfoRow extends StatelessWidget {
-  const _InfoRow({
-    required this.label,
-    required this.value,
-    this.valueBold = false,
-    this.letterSpacing,
-  });
+  const _InfoRow({required this.label, required this.value});
   final String label;
   final String value;
-  final bool valueBold;
-  final double? letterSpacing;
 
   @override
   Widget build(BuildContext context) {
@@ -949,10 +1127,8 @@ class _InfoRow extends StatelessWidget {
           ),
           Text(
             value,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontWeight: valueBold ? FontWeight.w800 : FontWeight.w600,
-              letterSpacing: letterSpacing,
-            ),
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
           ),
         ],
       ),
@@ -1113,8 +1289,9 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
               label: 'Nombres',
               icon: Icons.badge_outlined,
               textCapitalization: TextCapitalization.words,
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Ingresa tus nombres' : null,
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Ingresa tus nombres'
+                  : null,
             ),
             _SheetField(
               controller: _lastName,

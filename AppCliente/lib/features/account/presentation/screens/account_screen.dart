@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
+import 'package:nexum_client/app/theme/contraste.dart';
 import 'package:nexum_client/app/theme/theme_provider.dart';
 import 'package:nexum_client/core/config/api_config.dart';
 import 'package:nexum_client/core/constants/app_constants.dart';
@@ -27,6 +28,11 @@ import 'package:nexum_client/features/account/presentation/screens/privacy_scree
 import 'package:nexum_client/features/auth/presentation/providers/auth_provider.dart';
 import 'package:nexum_client/features/moderacion/presentation/bloqueados_screen.dart';
 import 'package:nexum_client/shared/widgets/hoja_deslizable.dart';
+
+/// Número de compilación (lo pone el CI). Visible para que cada persona sepa
+/// exactamente qué versión tiene: «1.0.0» es igual en todas.
+const String _kBuild =
+    String.fromEnvironment('BUILD_TAG', defaultValue: 'dev');
 
 /// Pestaña "Cuenta": perfil del cliente y preferencias.
 class AccountScreen extends ConsumerWidget {
@@ -53,11 +59,49 @@ class AccountScreen extends ConsumerWidget {
         ),
         children: [
           _ProfileHeader(client: client),
-          const SizedBox(height: AppConstants.spacingL),
+          const SizedBox(height: AppConstants.spacingM),
+          // Lo que más se busca, a un toque y sin bajar.
+          Row(
+            children: [
+              Expanded(
+                child: _Atajo(
+                  icon: Icons.location_on_rounded,
+                  label: 'Direcciones',
+                  onTap: () => context.push(AppRoutes.addresses),
+                ),
+              ),
+              const SizedBox(width: AppConstants.spacingS),
+              Expanded(
+                child: _Atajo(
+                  icon: Icons.account_balance_wallet_rounded,
+                  label: 'Pagos',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const PaymentMethodsScreen(),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppConstants.spacingS),
+              Expanded(
+                child: _Atajo(
+                  icon: Icons.support_agent_rounded,
+                  label: 'Ayuda',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          const SupportTicketsScreen(basePath: '/client'),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const _Seccion('Tu cuenta'),
           _SettingsGroup(
             children: [
               _SettingTile(
-                icon: Icons.location_on_rounded,
+                icon: Icons.home_work_rounded,
                 title: 'Mis direcciones',
                 subtitle: ref.watch(defaultAddressProvider)?.fullAddress ??
                     'Sin dirección guardada',
@@ -70,17 +114,18 @@ class AccountScreen extends ConsumerWidget {
                 onTap: () => context.push(AppRoutes.pedidosMesa),
               ),
               _SettingTile(
-                icon: Icons.account_balance_wallet_rounded,
-                title: 'Métodos de pago',
-                subtitle: 'Efectivo o pago en línea (Wompi)',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const PaymentMethodsScreen(),
-                  ),
-                ),
+                icon: Icons.card_giftcard_rounded,
+                title: 'Invita y gana',
+                subtitle: 'Tu código de referido y cupones',
+                onTap: () => _showPromosSheet(context),
               ),
+            ],
+          ),
+          const _Seccion('Seguridad'),
+          _SettingsGroup(
+            children: [
               _SettingTile(
-                icon: Icons.verified_user_outlined,
+                icon: Icons.verified_user_rounded,
                 title: 'Verificar mi identidad',
                 subtitle: 'Da confianza al conductor · viaja más seguro',
                 onTap: () => Navigator.of(context).push(
@@ -90,47 +135,35 @@ class AccountScreen extends ConsumerWidget {
                 ),
               ),
               _SettingTile(
-                icon: Icons.shield_outlined,
+                icon: Icons.shield_rounded,
                 title: 'Contacto de confianza',
                 subtitle: 'Para el botón SOS durante un viaje',
                 onTap: () => context.push(AppRoutes.trustedContact),
               ),
-              _SettingTile(
-                icon: Icons.card_giftcard_rounded,
-                title: 'Invita y gana',
-                subtitle: 'Tu código de referido y cupones',
-                onTap: () => _showPromosSheet(context),
-              ),
-              const _DarkModeTile(),
-            ],
-          ),
-          const SizedBox(height: AppConstants.spacingM),
-          _SettingsGroup(
-            children: [
               // Ver y deshacer los bloqueos. Un bloqueo sin vuelta atrás es
               // una trampa: la gente se arrepiente, y en un pueblo con pocos
               // conductores un malentendido deja a alguien sin servicio.
               _SettingTile(
-                icon: Icons.block_outlined,
+                icon: Icons.block_rounded,
                 title: 'Personas bloqueadas',
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const BloqueadosScreen()),
-                ),
-              ),
-              _SettingTile(
-                icon: Icons.help_outline_rounded,
-                title: 'Ayuda y soporte',
-                onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => const SupportTicketsScreen(basePath: '/client'),
+                    builder: (_) => const BloqueadosScreen(),
                   ),
                 ),
               ),
+            ],
+          ),
+          const _Seccion('Preferencias'),
+          const _SettingsGroup(children: [_DarkModeTile()]),
+          const _Seccion('Legal'),
+          _SettingsGroup(
+            children: [
               // El documento VIGENTE del servidor, no una copia en la app: es
               // el mismo texto (y la misma versión) que quedó en la constancia
               // de aceptación al registrarse.
               _SettingTile(
-                icon: Icons.description_outlined,
+                icon: Icons.description_rounded,
                 title: 'Términos de servicio',
                 subtitle: 'Lo que aceptaste al registrarte',
                 onTap: () => Navigator.of(context).push(
@@ -140,7 +173,7 @@ class AccountScreen extends ConsumerWidget {
                 ),
               ),
               _SettingTile(
-                icon: Icons.privacy_tip_outlined,
+                icon: Icons.privacy_tip_rounded,
                 title: 'Privacidad y datos',
                 subtitle: 'Cómo cuidamos tu información',
                 onTap: () => Navigator.of(context).push(
@@ -150,17 +183,14 @@ class AccountScreen extends ConsumerWidget {
                 ),
               ),
               _SettingTile(
-                icon: Icons.info_outline_rounded,
+                icon: Icons.info_rounded,
                 title: 'Acerca de ZIPA',
-                subtitle: 'Versión ${AppConstants.appVersion}',
-                onTap: () => AppSnackbar.showInfo(
-                  context,
-                  'ZIPA — Domicilios con cadena de custodia',
-                ),
+                subtitle: 'Versión ${AppConstants.appVersion} · build $_kBuild',
+                onTap: () => _acercaDe(context),
               ),
             ],
           ),
-          const SizedBox(height: AppConstants.spacingM),
+          const SizedBox(height: AppConstants.spacingL),
           _SettingsGroup(
             children: [
               _LogoutTile(
@@ -169,9 +199,10 @@ class AccountScreen extends ConsumerWidget {
               // Eliminar la cuenta tiene que estar EN la app, no en un correo
               // a soporte: App Store y Play lo exigen así.
               _SettingTile(
-                icon: Icons.delete_forever_outlined,
+                icon: Icons.delete_forever_rounded,
                 title: 'Eliminar mi cuenta',
                 subtitle: 'Borra tus datos de ZIPA de forma permanente',
+                peligro: true,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const DeleteAccountScreen(),
@@ -183,6 +214,18 @@ class AccountScreen extends ConsumerWidget {
           const SizedBox(height: AppConstants.spacingL),
         ],
       ),
+    );
+  }
+
+  /// Antes era un aviso con un lema viejo; ahora dice qué versión tienes,
+  /// que es lo que hay que contestar cuando algo falla.
+  void _acercaDe(BuildContext context) {
+    showAboutDialog(
+      context: context,
+      applicationName: 'ZIPA',
+      applicationVersion:
+          'Versión ${AppConstants.appVersion} · build $_kBuild',
+      applicationLegalese: 'Taxi, comida, envíos y mandados.',
     );
   }
 
@@ -250,12 +293,33 @@ class _ProfileHeader extends ConsumerWidget {
     final phone = telefono.isNotEmpty ? telefono : (profile?.email ?? '');
     final avatarUrl = profile?.avatarUrl;
 
-    return Row(
+    return Container(
+      padding: const EdgeInsets.all(AppConstants.spacingM),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.primary.withValues(alpha: 0.18),
+            AppColors.primary.withValues(alpha: 0.03),
+          ],
+        ),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.18)),
+      ),
+      child: Row(
       children: [
         Stack(
+          clipBehavior: Clip.none,
           alignment: Alignment.bottomRight,
           children: [
-            CircleAvatar(
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: context.surfaceColor,
+                shape: BoxShape.circle,
+              ),
+              child: CircleAvatar(
               radius: 32,
               backgroundColor: AppColors.primaryContainer,
               foregroundImage: avatarUrl != null
@@ -271,6 +335,7 @@ class _ProfileHeader extends ConsumerWidget {
                 ),
               ),
             ),
+            ),
             GestureDetector(
               onTap: () => _pickAndUploadPhoto(context, ref),
               child: Container(
@@ -279,11 +344,12 @@ class _ProfileHeader extends ConsumerWidget {
                 decoration: BoxDecoration(
                   color: AppColors.primary,
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2),
+                  border: Border.all(color: context.surfaceColor, width: 2),
                 ),
+                // Blanco sobre el verde no se lee: la letra va oscura.
                 child: const Icon(
                   Icons.camera_alt_rounded,
-                  color: Colors.white,
+                  color: textoSobreMarca,
                   size: 12,
                 ),
               ),
@@ -301,7 +367,7 @@ class _ProfileHeader extends ConsumerWidget {
                   fontFamily: 'Inter',
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: faltaNombre ? AppColors.primary : null,
+                  color: faltaNombre ? context.primaryTextColor : null,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -331,6 +397,7 @@ class _ProfileHeader extends ConsumerWidget {
           ),
         ),
       ],
+      ),
     );
   }
 
@@ -428,18 +495,21 @@ class _SettingTile extends StatelessWidget {
     required this.title,
     required this.onTap,
     this.subtitle,
+    this.peligro = false,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
   final VoidCallback onTap;
+  final bool peligro;
 
   @override
   Widget build(BuildContext context) {
+    final color = peligro ? AppColors.error : context.primaryTextColor;
     return ListTile(
       onTap: onTap,
-      leading: Icon(icon, color: AppColors.primary),
+      leading: _IconoCuadro(icon: icon, color: color),
       title: Text(
         title,
         style: const TextStyle(
@@ -475,7 +545,10 @@ class _LogoutTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       onTap: onTap,
-      leading: const Icon(Icons.logout_rounded, color: AppColors.error),
+      leading: const _IconoCuadro(
+        icon: Icons.logout_rounded,
+        color: AppColors.error,
+      ),
       title: const Text(
         'Cerrar sesión',
         style: TextStyle(
@@ -737,9 +810,9 @@ class _DarkModeTile extends ConsumerWidget {
     return SwitchListTile(
       value: ref.watch(themeProvider) == ThemeMode.dark,
       onChanged: (v) => ref.read(themeProvider.notifier).setDark(dark: v),
-      secondary: const Icon(
-        Icons.dark_mode_rounded,
-        color: AppColors.primary,
+      secondary: _IconoCuadro(
+        icon: Icons.dark_mode_rounded,
+        color: context.primaryTextColor,
       ),
       title: const Text(
         'Modo oscuro',
@@ -750,6 +823,96 @@ class _DarkModeTile extends ConsumerWidget {
         ),
       ),
       subtitle: const Text('Tema oscuro en toda la app'),
+    );
+  }
+}
+
+/// Icono sobre un cuadro tenue de su color: da peso a cada fila sin gritar.
+class _IconoCuadro extends StatelessWidget {
+  const _IconoCuadro({required this.icon, required this.color});
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Icon(icon, color: color, size: 20),
+    );
+  }
+}
+
+/// Título de un grupo de ajustes.
+class _Seccion extends StatelessWidget {
+  const _Seccion(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+      child: Text(
+        texto.toUpperCase(),
+        style: TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+          color: context.textSecondaryColor,
+        ),
+      ),
+    );
+  }
+}
+
+/// Atajo cuadrado de la parte de arriba.
+class _Atajo extends StatelessWidget {
+  const _Atajo({required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color: isDark ? AppColors.cardDark : context.cardColor2,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? AppColors.outlineDark : context.outlineColor,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, color: context.primaryTextColor, size: 24),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

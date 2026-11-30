@@ -18,6 +18,8 @@ const ALLOWED_TYPES: DocumentType[] = [
   DocumentType.SOAT,
   DocumentType.PROPERTY_CARD,
   DocumentType.PROFILE_PHOTO,
+  DocumentType.BACKGROUND_CHECK,
+  DocumentType.VEHICLE_PHOTO,
 ];
 
 const ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
