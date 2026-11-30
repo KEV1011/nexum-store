@@ -38,11 +38,57 @@ class ErrandState {
 // ── Notifier ──────────────────────────────────────────────────────────────────
 
 class ErrandNotifier extends StateNotifier<ErrandState> {
-  ErrandNotifier(this._dio, this._wsService) : super(const ErrandState()) {
+  ErrandNotifier(this._dio, this._wsService, {bool restaurar = true})
+      : super(const ErrandState()) {
     _listenToWs();
+    if (restaurar) {
+      unawaited(_restaurarActivo());
+    } else {
+      _cargado.complete();
+    }
   }
 
   final Dio _dio;
+
+  /// Se completa cuando ya se preguntó al servidor por un mandado abierto.
+  /// Lo espera el arranque para devolver al cliente a su mandado.
+  final _cargado = Completer<void>();
+  Future<void> get cargado => _cargado.future;
+
+  /// El mandado abierto vivía SOLO en memoria: si el sistema cerraba la app a
+  /// mitad de una compra, al volver el cliente no veía su mandado ni el PIN
+  /// que tiene que dictarle al repartidor en la puerta. El servidor sí lo
+  /// tiene (`/client/errands/active`, con el PIN); se adopta al arrancar.
+  Future<void> _restaurarActivo() async {
+    try {
+      final res =
+          await _dio.get<Map<String, dynamic>>('/client/errands/active');
+      final data = res.data?['data'] as Map<String, dynamic>?;
+      // Si mientras tanto el cliente ya creó o abrió otro, ese manda.
+      if (data != null && mounted && state.active == null) {
+        await _adoptar(data);
+      }
+    } catch (_) {
+      // Sin red: se arranca sin mandado; el cliente puede volver a abrir.
+    } finally {
+      if (!_cargado.isCompleted) _cargado.complete();
+    }
+  }
+
+  /// Empieza a seguir un mandado tal como lo devuelve el servidor.
+  Future<void> _adoptar(Map<String, dynamic> data) async {
+    final errandId = data['id'] as String;
+    _clearTimers();
+    _activeServerId = errandId;
+    state = state.copyWith(active: ErrandEntity.fromServer(data));
+    final wsOk = await _wsService.connect();
+    if (!mounted || _activeServerId != errandId) return;
+    if (wsOk) {
+      _wsService.subscribeErrand(errandId);
+    } else {
+      _startPolling(errandId);
+    }
+  }
   final TransportWsService _wsService;
   StreamSubscription<ErrandUpdateEvent>? _sub;
 
@@ -127,15 +173,7 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
           await _dio.get<Map<String, dynamic>>('/client/errands/$errandId');
       final data = res.data?['data'] as Map<String, dynamic>?;
       if (data == null || !mounted) return false;
-      _clearTimers();
-      _activeServerId = errandId;
-      state = state.copyWith(active: ErrandEntity.fromServer(data));
-      final wsOk = await _wsService.connect();
-      if (wsOk) {
-        _wsService.subscribeErrand(errandId);
-      } else {
-        _startPolling(errandId);
-      }
+      await _adoptar(data);
       return true;
     } catch (_) {
       return false;
@@ -358,6 +396,8 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
 
   @override
   void dispose() {
+    // Quien espera `cargado` es el arranque: nunca dejarlo colgado.
+    if (!_cargado.isCompleted) _cargado.complete();
     _clearTimers();
     _sub?.cancel();
     super.dispose();

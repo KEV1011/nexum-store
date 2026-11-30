@@ -16,7 +16,7 @@
 // probar sin arrancar la app entera.
 
 /// Qué clase de servicio sigue abierto.
-enum TipoServicioAbierto { viaje, pedido }
+enum TipoServicioAbierto { viaje, pedido, mandado }
 
 /// Un servicio del pasajero que todavía no ha terminado.
 class ServicioAbierto {
@@ -46,6 +46,7 @@ String? rutaDeReanudacion(
   List<ServicioAbierto> abiertos, {
   String Function(String id) rutaViaje = _rutaViaje,
   String Function(String id) rutaPedido = _rutaPedido,
+  String Function(String id) rutaMandado = _rutaMandado,
 }) {
   if (abiertos.isEmpty) return null;
 
@@ -61,8 +62,11 @@ String? rutaDeReanudacion(
   return switch (elegido.tipo) {
     TipoServicioAbierto.viaje => rutaViaje(elegido.id),
     TipoServicioAbierto.pedido => rutaPedido(elegido.id),
+    TipoServicioAbierto.mandado => rutaMandado(elegido.id),
   };
 }
 
 String _rutaViaje(String id) => '/transport/tracking/$id';
 String _rutaPedido(String id) => '/order/$id';
+// La pantalla del mandado sigue el mandado activo del provider: no lleva id.
+String _rutaMandado(String id) => '/errand/status';
