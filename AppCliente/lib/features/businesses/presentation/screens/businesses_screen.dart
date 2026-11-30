@@ -210,6 +210,20 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
                   const SliverToBoxAdapter(child: SizedBox(height: 14)),
                 ],
               ],
+              // El título va ANTES de las píldoras: son el filtro de esa
+              // lista, y debajo de ella se leían como parte de la sección de
+              // arriba.
+              SliverToBoxAdapter(
+                child: _TituloSeccion(
+                  texto: _tituloLista(),
+                  onQuitarFiltro: _filtro == null && _antojo == null
+                      ? null
+                      : () => setState(() {
+                            _filtro = null;
+                            _antojo = null;
+                          }),
+                ),
+              ),
               // Las píldoras de categoría van FUERA del bloque de explorar, al
               // revés que las puertas: con un filtro puesto son la única forma
               // de saltar a otro rubro sin quitarlo primero. Y se arman con lo
@@ -227,19 +241,8 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
                     }),
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 6)),
+                const SliverToBoxAdapter(child: SizedBox(height: 12)),
               ],
-              SliverToBoxAdapter(
-                child: _TituloSeccion(
-                  texto: _tituloLista(),
-                  onQuitarFiltro: _filtro == null && _antojo == null
-                      ? null
-                      : () => setState(() {
-                            _filtro = null;
-                            _antojo = null;
-                          }),
-                ),
-              ),
               comerciosAsync.when(
                 loading: () => const SliverPadding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 0),

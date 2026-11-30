@@ -4,6 +4,7 @@ import 'package:nexum_client/app/theme/zipa_icon.dart';
 import 'package:nexum_client/app/theme/zipa_tokens.dart';
 import 'package:nexum_client/core/config/api_config.dart';
 import 'package:nexum_client/core/utils/currency_formatter.dart';
+import 'package:nexum_client/features/businesses/domain/antojos.dart';
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
 
@@ -20,11 +21,7 @@ import 'package:nexum_client/features/businesses/domain/entities/'
 /// alguien piense que cerró para siempre, o que la app está rota porque «ayer
 /// estaba y hoy no». Y saber que existe y abre mañana es información útil.
 class FilaComercio extends StatelessWidget {
-  const FilaComercio({
-    required this.comercio,
-    required this.onTap,
-    super.key,
-  });
+  const FilaComercio({required this.comercio, required this.onTap, super.key});
 
   final BusinessEntity comercio;
   final VoidCallback onTap;
@@ -60,7 +57,7 @@ class FilaComercio extends StatelessWidget {
                 // ilegible no ayuda a nadie a reconocer el sitio.
                 Opacity(
                   opacity: abierto ? 1 : 0.45,
-                  child: _Miniatura(url: comercio.imageUrl),
+                  child: _Miniatura(comercio: comercio),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -83,10 +80,33 @@ class FilaComercio extends StatelessWidget {
                         _meta(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12.5, color: context.zTexto3),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: context.zTexto3,
+                        ),
                       ),
                       const SizedBox(height: 6),
-                      _Insignia(abierto: abierto, motivo: comercio.cerradoMotivo),
+                      // Abierto NO lleva insignia: con todos los de la lista
+                      // abiertos, seis píldoras verdes iguales no dicen nada y
+                      // le quitan el sitio a la nota, que sí distingue un local
+                      // de otro. Cerrado sí la lleva (y la fila se atenúa).
+                      Row(
+                        children: [
+                          _Nota(
+                            rating: comercio.rating,
+                            votos: comercio.ratingCount,
+                          ),
+                          if (!abierto) ...[
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: _Insignia(
+                                abierto: false,
+                                motivo: comercio.cerradoMotivo,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -111,47 +131,125 @@ class FilaComercio extends StatelessWidget {
 }
 
 class _Miniatura extends StatelessWidget {
-  const _Miniatura({required this.url});
+  const _Miniatura({required this.comercio});
 
-  final String? url;
+  final BusinessEntity comercio;
 
   @override
   Widget build(BuildContext context) {
+    final url = comercio.imageUrl;
+    final sinFoto = _SinFoto(ilustracion: ilustracionDeComercio(comercio));
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: SizedBox(
         width: 76,
         height: 64,
-        child: url == null || url!.isEmpty
-            ? const _SinFoto()
+        child: url == null || url.isEmpty
+            ? sinFoto
             : Image.network(
-                ApiConfig.resolveUrl(url!),
+                ApiConfig.resolveUrl(url),
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const _SinFoto(),
+                errorBuilder: (_, __, ___) => sinFoto,
                 loadingBuilder: (context, hijo, progreso) =>
-                    progreso == null ? hijo : const _SinFoto(),
+                    progreso == null ? hijo : sinFoto,
               ),
       ),
     );
   }
 }
 
-/// El hueco de una foto que no hay.
+/// La ilustración que ocupa el sitio de la foto que el local no ha subido.
 ///
-/// Gris neutro con el icono de imagen, NO un degradado de colores con unos
-/// cubiertos: eso se lee como si fuera la foto del local, y hace que un sitio
-/// sin foto parezca uno que eligió esa. El hueco tiene que verse como un
-/// hueco.
+/// Lo que vende el local —su antojo («Pieros Pizza» → pizza) o, si no se
+/// sabe, su rubro—, en el render 3D de la casa. Antes era un recuadro gris con
+/// el icono de «imagen», y con la mayoría de locales sin foto la lista entera
+/// se leía como fotos que no cargaron.
+///
+/// Un dibujo 3D no se confunde con una foto del sitio, que era lo que se
+/// quería evitar con el recuadro gris (un degradado con cubiertos sí lo
+/// parecía): nadie cree que la pizzería sea una pizza animada.
+String ilustracionDeComercio(BusinessEntity c) {
+  final antojo = antojoDelLocal(c);
+  if (antojo != null) return antojo.ilustracion;
+  switch (c.category) {
+    case BusinessCategory.restaurant:
+      return 'assets/servicios/restaurantes.png';
+    case BusinessCategory.supermarket:
+      return 'assets/mandados/mercado.png';
+    case BusinessCategory.pharmacy:
+      return 'assets/mandados/drogueria.png';
+    case BusinessCategory.store:
+      return 'assets/servicios/tiendas.png';
+    case BusinessCategory.other:
+      return 'assets/mandados/compras.png';
+  }
+}
+
 class _SinFoto extends StatelessWidget {
-  const _SinFoto();
+  const _SinFoto({required this.ilustracion});
+
+  final String ilustracion;
 
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
       color: context.zHundida,
-      child: Center(
-        child: ZipaIcon(ZipaIconName.sinFoto, color: context.zTexto3),
+      child: Padding(
+        padding: const EdgeInsets.all(9),
+        child: Image.asset(
+          ilustracion,
+          fit: BoxFit.contain,
+          // Si el archivo faltara, el hueco vuelve a verse como hueco.
+          errorBuilder: (_, __, ___) => Center(
+            child: ZipaIcon(ZipaIconName.sinFoto, color: context.zTexto3),
+          ),
+        ),
       ),
+    );
+  }
+}
+
+/// La nota del local, o «Nuevo» si nadie lo ha calificado.
+///
+/// Sin votos NO se pinta un número: un 0 o unas estrellas vacías se leen como
+/// una mala nota, y es otra cosa — todavía nadie opinó. El conteo va al lado
+/// porque un 4,9 con dos votos y otro con doscientos no dicen lo mismo.
+class _Nota extends StatelessWidget {
+  const _Nota({required this.rating, required this.votos});
+
+  final double? rating;
+  final int votos;
+
+  @override
+  Widget build(BuildContext context) {
+    if (rating == null || votos == 0) {
+      return Text(
+        'Nuevo',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: context.zMarcaTexto,
+        ),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ZipaIcon(
+          ZipaIconName.estrella,
+          size: ZipaIconSize.inline,
+          color: context.zTexto,
+        ),
+        const SizedBox(width: 2),
+        Text(
+          '${rating!.toStringAsFixed(1).replaceAll('.', ',')} ($votos)',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: context.zTexto,
+          ),
+        ),
+      ],
     );
   }
 }
