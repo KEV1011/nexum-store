@@ -6,7 +6,7 @@ import {
   ErrandRequestDTO,
 } from '../types';
 import { DriverStatus, ErrandStatus as ErrandStatusDb } from '@prisma/client';
-import { fichaPorConductor, type DriverCardFields } from '../lib/driver-card';
+import { fichaPorConductor, fichasPorConductores, type DriverCardFields } from '../lib/driver-card';
 import { ERRAND_SERVICE_FEE, INTERCITY_CITY_COORDS } from '../config/constants';
 import { prisma } from '../lib/prisma';
 import {
@@ -452,6 +452,28 @@ export async function getActiveClientErrand(
     ..._toDTO(errand, await fichaPorConductor(errand.driverId)),
     deliveryPin: errand.deliveryPin ?? undefined,
   };
+}
+
+/**
+ * Los mandados del cliente, del más nuevo al más viejo, para «Mis pedidos».
+ *
+ * Existe por la compra a un local que no atiende directo (sin portal o sin
+ * pago): ese pedido se hace como MANDADO, y «Mis pedidos» solo leía la tabla
+ * de pedidos — el cliente compraba, recibía y no lo encontraba en ningún
+ * historial. El PIN de entrega NO va en la lista: solo lo trae el detalle del
+ * mandado abierto, que es donde se dicta.
+ */
+export async function listClientErrands(
+  clientId: string,
+  limite = 50,
+): Promise<ClientErrandDTO[]> {
+  const mandados = await prisma.errand.findMany({
+    where: { userId: clientId },
+    orderBy: { createdAt: 'desc' },
+    take: limite,
+  });
+  const fichas = await fichasPorConductores(mandados.map((m) => m.driverId));
+  return mandados.map((m) => _toDTO(m, (m.driverId && fichas.get(m.driverId)) || {}));
 }
 
 export async function getClientErrandById(

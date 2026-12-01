@@ -89,6 +89,7 @@ import {
   requestClientErrand,
   getActiveClientErrand,
   getClientErrandById,
+  listClientErrands,
   cancelClientErrand,
   reabrirBusquedaMandado,
 } from '../services/errand.service';
@@ -1069,6 +1070,12 @@ router.post('/errands/request', clientAuthMiddleware, clientRequestRateLimit, as
   } catch (err) {
     res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Failed to request errand' });
   }
+});
+
+// GET /client/errands — historial de mandados del cliente («Mis pedidos»):
+// ahí sale la compra a un local sin portal o sin pago, que se hace como mandado.
+router.get('/errands', clientAuthMiddleware, async (req, res) => {
+  res.json({ success: true, data: await listClientErrands(req.clientId!) });
 });
 
 router.get('/errands/active', clientAuthMiddleware, async (req, res) => {
