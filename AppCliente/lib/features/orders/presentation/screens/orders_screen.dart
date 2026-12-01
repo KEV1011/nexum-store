@@ -8,29 +8,51 @@ import 'package:nexum_client/core/constants/app_constants.dart';
 import 'package:nexum_client/core/utils/currency_formatter.dart';
 import 'package:nexum_client/core/utils/date_formatter.dart';
 import 'package:nexum_client/core/widgets/empty_state.dart';
+import 'package:nexum_client/features/errands/domain/entities/errand_entity.dart';
 import 'package:nexum_client/features/orders/domain/entities/'
     'customer_order_entity.dart';
 import 'package:nexum_client/features/orders/presentation/providers/'
+    'compras_por_mandado_provider.dart';
+import 'package:nexum_client/features/orders/presentation/providers/'
     'orders_provider.dart';
+import 'package:nexum_client/features/orders/presentation/widgets/'
+    'compra_por_mandado_card.dart';
 import 'package:nexum_client/features/orders/presentation/widgets/'
     'rating_bottom_sheet.dart';
 import 'package:nexum_client/shared/widgets/skeleton_loader.dart';
 
 /// Pestaña "Pedidos": activos arriba, historial debajo.
+///
+/// Junta dos cosas: los pedidos a locales que atienden por la app y los
+/// MANDADOS, que es como se hace la compra a un local sin portal o sin pago.
+/// Antes solo salían los primeros y esas compras no aparecían en ningún lado.
 class OrdersScreen extends ConsumerWidget {
   const OrdersScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(ordersProvider);
+    final mandados =
+        ref.watch(comprasPorMandadoProvider).valueOrNull ?? const [];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Mis pedidos')),
       body: state.isLoading
           ? _buildLoading()
-          : state.orders.isEmpty
-              ? const _EmptyOrders()
-              : _buildList(context, state),
+          : RefreshIndicator(
+              onRefresh: () => ref.refresh(comprasPorMandadoProvider.future),
+              child: state.orders.isEmpty && mandados.isEmpty
+                  ? LayoutBuilder(
+                      builder: (context, c) => SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        child: SizedBox(
+                          height: c.maxHeight,
+                          child: const _EmptyOrders(),
+                        ),
+                      ),
+                    )
+                  : _buildList(context, state, mandados),
+            ),
     );
   }
 
@@ -44,30 +66,51 @@ class OrdersScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildList(BuildContext context, OrdersState state) {
-    final active = state.active;
-    final past = state.past;
+  Widget _buildList(
+    BuildContext context,
+    OrdersState state,
+    List<ErrandEntity> mandados,
+  ) {
+    // Pedidos y mandados en una sola lista, ordenada por fecha: para quien
+    // pidió, los dos son «un pedido», y no tiene por qué saber cuál es cuál.
+    List<Widget> juntar(
+      List<CustomerOrderEntity> pedidos,
+      List<ErrandEntity> compras,
+    ) {
+      final filas = <(DateTime, Widget)>[
+        for (final o in pedidos) (o.createdAt, _OrderCard(order: o)),
+        for (final e in compras)
+          (e.createdAt, CompraPorMandadoCard(mandado: e)),
+      ]..sort((a, b) => b.$1.compareTo(a.$1));
+      return [
+        for (final f in filas)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppConstants.spacingM),
+            child: f.$2,
+          ),
+      ];
+    }
+
+    final enCurso = juntar(
+      state.active,
+      mandados.where((e) => e.isActive).toList(),
+    );
+    final historial = juntar(
+      state.past,
+      mandados.where((e) => !e.isActive).toList(),
+    );
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(AppConstants.spacingM),
       children: [
-        if (active.isNotEmpty) ...[
+        if (enCurso.isNotEmpty) ...[
           const _SectionLabel(label: 'En curso'),
-          ...active.map(
-            (o) => Padding(
-              padding: const EdgeInsets.only(bottom: AppConstants.spacingM),
-              child: _OrderCard(order: o),
-            ),
-          ),
+          ...enCurso,
         ],
-        if (past.isNotEmpty) ...[
+        if (historial.isNotEmpty) ...[
           const _SectionLabel(label: 'Historial'),
-          ...past.map(
-            (o) => Padding(
-              padding: const EdgeInsets.only(bottom: AppConstants.spacingM),
-              child: _OrderCard(order: o),
-            ),
-          ),
+          ...historial,
         ],
       ],
     );
