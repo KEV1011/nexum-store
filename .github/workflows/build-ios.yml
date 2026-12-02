@@ -91,7 +91,20 @@ jobs:
             exit 0
           fi
           P="$RUNNER_TEMP/GoogleService-Info.plist"
-          echo "$PLIST_B64" | base64 --decode > "$P"
+          # Se limpian espacios y saltos de línea antes de decodificar: en
+          # Windows, PowerShell 5.1 añade un salto (\r\n) al copiar con
+          # Set-Clipboard, y ese \r hace fallar al base64 del Mac con un
+          # «error decoding base64 input stream» que no dice nada.
+          LIMPIO="$(printf '%s' "$PLIST_B64" | tr -d ' \r\n\t')"
+          if printf '%s' "$LIMPIO" | LC_ALL=C grep -q '[^A-Za-z0-9+/=]'; then
+            echo "::error::El secret ${{ matrix.firebase }} no es el archivo en base64. Vuelve a copiarlo con el comando de PowerShell de docs/PUBLICAR_EN_APP_STORE.md."
+            exit 1
+          fi
+          printf '%s' "$LIMPIO" | base64 --decode > "$P"
+          if ! /usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" "$P" >/dev/null 2>&1; then
+            echo "::error::El secret ${{ matrix.firebase }} se decodificó pero no es un GoogleService-Info.plist. Descárgalo de nuevo en Firebase."
+            exit 1
+          fi
           leer() { /usr/libexec/PlistBuddy -c "Print :$1" "$P"; }
           BUNDLE="$(leer BUNDLE_ID)"
           # Mismo criterio que tools/preparar-google-services.sh en Android:
@@ -202,7 +215,17 @@ jobs:
             fi
           done
           KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY"
+          # Misma limpieza que el plist de Firebase (ver arriba).
+          LIMPIO="$(printf '%s' "$ASC_KEY_P8_BASE64" | tr -d ' \r\n\t')"
+          if printf '%s' "$LIMPIO" | LC_ALL=C grep -q '[^A-Za-z0-9+/=]'; then
+            echo "::error::El secret ASC_KEY_P8_BASE64 no es el .p8 en base64. Vuelve a copiarlo con el comando de PowerShell."
+            exit 1
+          fi
+          printf '%s' "$LIMPIO" | base64 --decode > "$KEY"
+          if ! grep -q "BEGIN PRIVATE KEY" "$KEY"; then
+            echo "::error::ASC_KEY_P8_BASE64 se decodificó pero no es una llave .p8 (falta BEGIN PRIVATE KEY)."
+            exit 1
+          fi
           {
             echo "ASC_KEY_PATH=$KEY"
             echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
