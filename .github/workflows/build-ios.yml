@@ -282,11 +282,15 @@ jobs:
           # llave de App Store Connect en el paso siguiente.
           flutter build ios --config-only --release --no-codesign "${ARGS[@]}"
 
-      # CODE_SIGN_IDENTITY="Apple Distribution": sin él, Xcode archiva con un
-      # perfil de DESARROLLO, y Apple no lo crea si la cuenta no tiene ningún
-      # iPhone registrado («Your team has no devices from which to generate a
-      # provisioning profile»). Para TestFlight y la App Store el perfil es de
-      # distribución, que no pide dispositivos.
+      # Sin identidad de distribución, Xcode archiva con un perfil de
+      # DESARROLLO, y Apple no lo crea si la cuenta no tiene ningún iPhone
+      # registrado. Se pone SOLO en el Release de la app: por línea de
+      # comandos alcanzaría también a los paquetes de Swift y el archivo
+      # fallaría (ver la cabecera del script).
+      - name: Firmar para distribución
+        if: ${{ inputs.testflight }}
+        run: python3 -I tools/firma-distribucion-ios.py "${{ matrix.dir }}/ios/Runner.xcodeproj/project.pbxproj" "${{ matrix.bundle }}"
+
       - name: Archivar
         if: ${{ inputs.testflight }}
         working-directory: ${{ matrix.dir }}/ios
@@ -299,7 +303,6 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
             archive
           test -d "$RUNNER_TEMP/Runner.xcarchive" || { echo "::error::No se generó el archivo"; exit 1; }
 
