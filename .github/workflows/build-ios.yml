@@ -233,6 +233,40 @@ jobs:
             echo "ASC_ISSUER_ID=$ASC_ISSUER_ID"
           } >> "$GITHUB_ENV"
 
+      # Pregunta a la API de App Store Connect con la MISMA llave antes de
+      # compilar. Si Apple la rechaza aquí, el problema es la llave (Key ID,
+      # Issuer ID, rol o pestaña equivocada); si aquí responde 200 y luego
+      # falla xcodebuild, el problema es de Xcode. Imprime solo el código de
+      # respuesta, el mensaje de Apple y los Bundle ID de las apps: nada secreto.
+      - name: Comprobar la llave con Apple
+        if: ${{ inputs.testflight }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, subprocess, time, urllib.request, urllib.error
+          def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+          kid, iss, path = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY_PATH"]
+          print("Key ID: %d caracteres · Issuer ID: %d caracteres (con guiones: %s)" % (len(kid), len(iss), "-" in iss))
+          head = b64(json.dumps({"alg": "ES256", "kid": kid, "typ": "JWT"}).encode())
+          now = int(time.time())
+          body = b64(json.dumps({"iss": iss, "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"}).encode())
+          der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", path], input=f"{head}.{body}".encode(), capture_output=True, check=True).stdout
+          # DER (SEQUENCE de dos INTEGER) -> r||s de 32 bytes cada uno.
+          i = 2 if der[1] < 0x80 else 3
+          def entero(j):
+              n = der[j + 1]; v = der[j + 2:j + 2 + n]
+              return v[-32:].rjust(32, b"\0"), j + 2 + n
+          r, j = entero(i); s_, _ = entero(j)
+          token = f"{head}.{body}.{b64(r + s_)}"
+          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?limit=10&fields[apps]=bundleId", headers={"Authorization": "Bearer " + token})
+          try:
+              with urllib.request.urlopen(req) as res:
+                  apps = [a["attributes"]["bundleId"] for a in json.load(res)["data"]]
+                  print("Apple aceptó la llave (200). Apps en App Store Connect:", apps or "NINGUNA")
+          except urllib.error.HTTPError as e:
+              print("::error::Apple RECHAZÓ la llave (HTTP %d). Respuesta: %s" % (e.code, e.read().decode()[:500]))
+              raise SystemExit(1)
+          PY
+
       # --config-only deja listo el proyecto (Generated.xcconfig con los
       # dart-define y el número de build, pods instalados) sin compilar dos
       # veces: el archivo lo hace xcodebuild con la firma.
@@ -248,6 +282,14 @@ jobs:
           # llave de App Store Connect en el paso siguiente.
           flutter build ios --config-only --release --no-codesign "${ARGS[@]}"
 
+      # Se archiva SIN firmar y firma la exportación. Por qué: con firma
+      # automática, Xcode archiva con un perfil de DESARROLLO, y Apple no lo
+      # crea si la cuenta no tiene ningún iPhone registrado («Your team has no
+      # devices…»); y forzar «Apple Distribution» en el archivo no se puede
+      # con firma automática («conflicting provisioning settings»). La
+      # exportación con method=app-store-connect firma con el certificado de
+      # distribución gestionado por Apple y un perfil de App Store, que no
+      # piden dispositivos.
       - name: Archivar
         if: ${{ inputs.testflight }}
         working-directory: ${{ matrix.dir }}/ios
@@ -255,17 +297,35 @@ jobs:
           xcodebuild -workspace Runner.xcworkspace -scheme Runner \
             -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             archive
           test -d "$RUNNER_TEMP/Runner.xcarchive" || { echo "::error::No se generó el archivo"; exit 1; }
 
-      # destination=upload: exportar ES subir. El build aparece en App Store
-      # Connect → TestFlight tras unos minutos de procesamiento.
-      - name: Subir a TestFlight
+      # Un archivo sin firmar no lleva entitlements, y la exportación los toma
+      # de la firma que ya trae la app: sin este paso salía sin avisos
+      # (aps-environment) aunque el App ID tenga Push activado. Una firma ad
+      # hoc con Runner.entitlements los deja dentro; la exportación la
+      # reemplaza por la de distribución y los conserva. aps-environment va
+      # en «production», el único que admite un perfil de App Store.
+      - name: Poner los permisos en la app archivada
+        if: ${{ inputs.testflight }}
+        run: |
+          ENT="$RUNNER_TEMP/Runner.entitlements"
+          cp "${{ matrix.dir }}/ios/Runner/Runner.entitlements" "$ENT"
+          plutil -replace aps-environment -string production "$ENT"
+          APP="$RUNNER_TEMP/Runner.xcarchive/Products/Applications/Runner.app"
+          test -d "$APP" || { echo "::error::No está Runner.app en el archivo"; exit 1; }
+          # Las librerías que llegan ya firmadas por su fabricante (Sentry, de
+          # paquete binario) conservaban esa firma en la exportación y Apple
+          # rechazaba la subida («Sentry.framework is not properly signed»).
+          # Con firma ad hoc, la exportación las vuelve a firmar con la tuya.
+          find "$APP/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 2>/dev/null |
+            while IFS= read -r -d '' F; do codesign --force --sign - "$F"; done
+          codesign --force --sign - --entitlements "$ENT" "$APP"
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -c "<key>" | xargs echo "Permisos puestos:"
+
+      - name: Exportar firmado para App Store
         if: ${{ inputs.testflight }}
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
@@ -274,7 +334,7 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
+            <key>destination</key><string>export</string>
             <key>teamID</key><string>$APPLE_TEAM_ID</string>
             <key>signingStyle</key><string>automatic</string>
             <key>uploadSymbols</key><true/>
@@ -290,4 +350,42 @@ jobs:
             -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          IPA="$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)"
+          test -f "$IPA" || { echo "::error::La exportación no produjo un .ipa"; exit 1; }
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+
+      # Un archivo sin firmar no lleva entitlements dentro. Antes de subir se
+      # comprueba que la app firmada tenga TODOS los de Runner.entitlements
+      # (avisos, Iniciar con Apple, dominios del QR): si faltara alguno, la
+      # app pasaría la revisión sin recibir avisos y nadie lo notaría.
+      - name: Comprobar permisos de la app firmada
+        if: ${{ inputs.testflight }}
+        run: |
+          D="$RUNNER_TEMP/ipa"; rm -rf "$D"; mkdir -p "$D"
+          unzip -q "$IPA" -d "$D"
+          codesign -d --entitlements :- "$D"/Payload/*.app > "$RUNNER_TEMP/firmados.plist" 2>/dev/null
+          python3 - "${{ matrix.dir }}/ios/Runner/Runner.entitlements" "$RUNNER_TEMP/firmados.plist" <<'PY'
+          import plistlib, sys
+          esperados = plistlib.load(open(sys.argv[1], "rb"))
+          firmados = plistlib.load(open(sys.argv[2], "rb"))
+          print("Firmados:", {k: firmados[k] for k in firmados if not k.startswith("com.apple.developer.team")})
+          faltan = [k for k in esperados if k not in firmados]
+          if faltan:
+              print("::error::La app firmada NO tiene: %s. No se sube." % ", ".join(faltan))
+              raise SystemExit(1)
+          if firmados.get("aps-environment") not in (None, "production"):
+              print("::error::aps-environment es '%s', debería ser 'production'." % firmados.get("aps-environment"))
+              raise SystemExit(1)
+          print("Permisos completos")
+          PY
+
+      # El build aparece en App Store Connect → TestFlight tras unos minutos
+      # de procesamiento.
+      - name: Subir a TestFlight
+        if: ${{ inputs.testflight }}
+        run: |
+          mkdir -p "$HOME/private_keys"
+          cp "$ASC_KEY_PATH" "$HOME/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          xcrun altool --upload-app --type ios --file "$IPA" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
           echo "Build ${{ github.run_number }} de ${{ matrix.bundle }} enviado a App Store Connect"
