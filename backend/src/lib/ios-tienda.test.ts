@@ -125,3 +125,30 @@ describe('el workflow de iOS', () => {
     expect(WORKFLOW).not.toMatch(/^\s*mapfile\b/m);
   });
 });
+
+// La app congelada en la pantalla de inicio (build 17 de TestFlight): todo lo
+// que se `await`-ea antes de `runApp()` es una espera que, si no vuelve, deja
+// el iPhone mirando el logo para siempre — sin error y sin cierre. En la app
+// del pasajero (ciclo de escenas) `getInitialMessage()` no respondía nunca.
+describe('el arranque no se queda esperando a los avisos', () => {
+  const SERVICIO_PUSH = {
+    AppCliente: 'lib/core/services/push_notification_service.dart',
+    AppTransport: 'lib/shared/services/push_notification_service.dart',
+  } as const;
+
+  for (const app of APPS) {
+    it(`${app.dir}: main() no espera a PushNotificationService().init()`, () => {
+      const main = leer(app.dir, 'lib', 'main.dart');
+      expect(main).not.toMatch(/await\s+PushNotificationService\(\)\s*\.init\(\)/);
+      expect(main).toMatch(/unawaited\(PushNotificationService\(\)\.init\(\)\)/);
+    });
+
+    it(`${app.dir}: getInitialMessage() lleva tope`, () => {
+      const push = leer(app.dir, SERVICIO_PUSH[app.dir]);
+      const codigo = push.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+      const llamadas = codigo.match(/getInitialMessage\(\)[\s\S]{0,80}/g) ?? [];
+      expect(llamadas.length).toBeGreaterThan(0);
+      for (const l of llamadas) expect(l).toMatch(/\.timeout\(/);
+    });
+  }
+});
