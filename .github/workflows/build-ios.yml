@@ -242,7 +242,11 @@ jobs:
         run: |
           # Sin mapfile: el bash de macOS es el 3.2 y no lo tiene.
           ARGS=(); while IFS= read -r l; do if [ -n "$l" ]; then ARGS+=("$l"); fi; done <<< "$DEFINES"
-          flutter build ios --config-only --release "${ARGS[@]}"
+          # --no-codesign: sin él, flutter busca un certificado instalado en
+          # este Mac y se detiene con «No valid code signing certificates were
+          # found». Aquí no hay ninguno ni hace falta: firma xcodebuild con la
+          # llave de App Store Connect en el paso siguiente.
+          flutter build ios --config-only --release --no-codesign "${ARGS[@]}"
 
       - name: Archivar
         if: ${{ inputs.testflight }}
