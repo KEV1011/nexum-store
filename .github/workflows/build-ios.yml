@@ -233,6 +233,40 @@ jobs:
             echo "ASC_ISSUER_ID=$ASC_ISSUER_ID"
           } >> "$GITHUB_ENV"
 
+      # Pregunta a la API de App Store Connect con la MISMA llave antes de
+      # compilar. Si Apple la rechaza aquí, el problema es la llave (Key ID,
+      # Issuer ID, rol o pestaña equivocada); si aquí responde 200 y luego
+      # falla xcodebuild, el problema es de Xcode. Imprime solo el código de
+      # respuesta, el mensaje de Apple y los Bundle ID de las apps: nada secreto.
+      - name: Comprobar la llave con Apple
+        if: ${{ inputs.testflight }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, subprocess, time, urllib.request, urllib.error
+          def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+          kid, iss, path = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY_PATH"]
+          print("Key ID: %d caracteres · Issuer ID: %d caracteres (con guiones: %s)" % (len(kid), len(iss), "-" in iss))
+          head = b64(json.dumps({"alg": "ES256", "kid": kid, "typ": "JWT"}).encode())
+          now = int(time.time())
+          body = b64(json.dumps({"iss": iss, "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"}).encode())
+          der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", path], input=f"{head}.{body}".encode(), capture_output=True, check=True).stdout
+          # DER (SEQUENCE de dos INTEGER) -> r||s de 32 bytes cada uno.
+          i = 2 if der[1] < 0x80 else 3
+          def entero(j):
+              n = der[j + 1]; v = der[j + 2:j + 2 + n]
+              return v[-32:].rjust(32, b"\0"), j + 2 + n
+          r, j = entero(i); s_, _ = entero(j)
+          token = f"{head}.{body}.{b64(r + s_)}"
+          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?limit=10&fields[apps]=bundleId", headers={"Authorization": "Bearer " + token})
+          try:
+              with urllib.request.urlopen(req) as res:
+                  apps = [a["attributes"]["bundleId"] for a in json.load(res)["data"]]
+                  print("Apple aceptó la llave (200). Apps en App Store Connect:", apps or "NINGUNA")
+          except urllib.error.HTTPError as e:
+              print("::error::Apple RECHAZÓ la llave (HTTP %d). Respuesta: %s" % (e.code, e.read().decode()[:500]))
+              raise SystemExit(1)
+          PY
+
       # --config-only deja listo el proyecto (Generated.xcconfig con los
       # dart-define y el número de build, pods instalados) sin compilar dos
       # veces: el archivo lo hace xcodebuild con la firma.
