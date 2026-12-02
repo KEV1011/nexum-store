@@ -91,7 +91,14 @@ class PushNotificationService {
       // App CERRADA: la notificación que la lanzó. Se consulta una sola vez y
       // se navega en cuanto el árbol esté montado — aquí todavía no lo está,
       // porque init() corre antes de runApp().
-      final inicial = await FirebaseMessaging.instance.getInitialMessage();
+      //
+      // Con tope: en iPhone con el ciclo de escenas (UIScene) el plugin se
+      // registra DESPUÉS de `didFinishLaunching`, y entonces esta llamada no
+      // responde nunca. Esperarla sin tope dejó la app congelada en la
+      // pantalla de inicio (build 17 de TestFlight).
+      final inicial = await FirebaseMessaging.instance
+          .getInitialMessage()
+          .timeout(const Duration(seconds: 3), onTimeout: () => null);
       if (inicial != null) _abrirDesdeNotificacion(inicial);
 
       if (_esIos) {
@@ -107,6 +114,10 @@ class PushNotificationService {
       } else {
         _fcmToken = await FirebaseMessaging.instance.getToken();
         debugPrint('[FCM] Token obtained: ${_fcmToken != null}');
+        // init() ya no frena el arranque: la sesión pudo restaurarse antes
+        // de tener el token. Si es así, se registra ahora.
+        final dio = _dio;
+        if (dio != null) await syncTokenToBackend(dio);
       }
 
       // Si FCM rota el token, re-registrarlo en el backend.

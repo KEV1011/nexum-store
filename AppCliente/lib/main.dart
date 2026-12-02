@@ -50,8 +50,13 @@ Future<void> _arrancar() async {
 
   if (!kIsWeb) {
     try {
-      await Firebase.initializeApp(options: opcionesFirebase());
-      await PushNotificationService().init();
+      await Firebase.initializeApp(options: opcionesFirebase())
+          .timeout(const Duration(seconds: 8));
+      // Los avisos NO frenan el arranque: pedir permiso y consultar la
+      // notificación de apertura esperan al sistema, y en iPhone una de
+      // esas esperas no volvía nunca — la app se quedaba en la pantalla
+      // de inicio. Lo que necesita el árbol de widgets ya lo espera solo.
+      unawaited(PushNotificationService().init());
     } catch (_) {
       // La app funciona sin Firebase si google-services.json no está.
     }
