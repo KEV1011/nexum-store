@@ -403,6 +403,12 @@ class _MatchedView extends StatelessWidget {
 
   Future<void> _call(String phone) async {
     final uri = Uri.parse('tel:${phone.replaceAll(' ', '')}');
-    if (await canLaunchUrl(uri)) await launchUrl(uri);
+    // Sin preguntar antes con `canLaunchUrl`: en iPhone esa pregunta exige
+    // declarar `tel` en LSApplicationQueriesSchemes y, sin eso, responde
+    // «no» siempre — el botón no hacía nada. Las otras llamadas de la app ya
+    // abren el marcador directo.
+    try {
+      await launchUrl(uri);
+    } catch (_) {}
   }
 }
