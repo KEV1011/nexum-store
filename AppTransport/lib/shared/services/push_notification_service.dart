@@ -116,8 +116,7 @@ class PushNotificationService {
         debugPrint('[FCM] Token obtained: ${_fcmToken != null}');
         // init() ya no frena el arranque: la sesión pudo restaurarse antes
         // de tener el token. Si es así, se registra ahora.
-        final dio = _dio;
-        if (dio != null) await syncTokenToBackend(dio);
+        await syncTokenToBackend();
       }
 
       // Si FCM rota el token, re-registrarlo en el backend.
