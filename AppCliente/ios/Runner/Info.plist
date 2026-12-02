@@ -60,6 +60,15 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>ZIPA usa tu ubicación para fijar el punto de recogida, mostrar conductores cercanos y seguir tu viaje en tiempo real.</string>
+	<!--
+		ZIPA solo pide «mientras se usa». Esta clave está porque el código de
+		geolocator incluye la llamada a «Siempre» y Apple revisa el binario: sin
+		ella cada build llega con ITMS-90683 («Missing purpose string»). No
+		cambia el diálogo: geolocator pide «mientras se usa» siempre que exista
+		la clave de arriba. Ver el Info.plist del conductor.
+	-->
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>ZIPA usa tu ubicación para fijar el punto de recogida, mostrar conductores cercanos y seguir tu viaje en tiempo real.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>ZIPA usa la cámara para leer el QR de tu mesa y para adjuntar fotos en pedidos y soporte.</string>
 	<key>FlutterDeepLinkingEnabled</key>
