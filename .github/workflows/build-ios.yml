@@ -282,15 +282,14 @@ jobs:
           # llave de App Store Connect en el paso siguiente.
           flutter build ios --config-only --release --no-codesign "${ARGS[@]}"
 
-      # Sin identidad de distribución, Xcode archiva con un perfil de
-      # DESARROLLO, y Apple no lo crea si la cuenta no tiene ningún iPhone
-      # registrado. Se pone SOLO en el Release de la app: por línea de
-      # comandos alcanzaría también a los paquetes de Swift y el archivo
-      # fallaría (ver la cabecera del script).
-      - name: Firmar para distribución
-        if: ${{ inputs.testflight }}
-        run: python3 -I tools/firma-distribucion-ios.py "${{ matrix.dir }}/ios/Runner.xcodeproj/project.pbxproj" "${{ matrix.bundle }}"
-
+      # Se archiva SIN firmar y firma la exportación. Por qué: con firma
+      # automática, Xcode archiva con un perfil de DESARROLLO, y Apple no lo
+      # crea si la cuenta no tiene ningún iPhone registrado («Your team has no
+      # devices…»); y forzar «Apple Distribution» en el archivo no se puede
+      # con firma automática («conflicting provisioning settings»). La
+      # exportación con method=app-store-connect firma con el certificado de
+      # distribución gestionado por Apple y un perfil de App Store, que no
+      # piden dispositivos.
       - name: Archivar
         if: ${{ inputs.testflight }}
         working-directory: ${{ matrix.dir }}/ios
@@ -298,17 +297,12 @@ jobs:
           xcodebuild -workspace Runner.xcworkspace -scheme Runner \
             -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             archive
           test -d "$RUNNER_TEMP/Runner.xcarchive" || { echo "::error::No se generó el archivo"; exit 1; }
 
-      # destination=upload: exportar ES subir. El build aparece en App Store
-      # Connect → TestFlight tras unos minutos de procesamiento.
-      - name: Subir a TestFlight
+      - name: Exportar firmado para App Store
         if: ${{ inputs.testflight }}
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
@@ -317,7 +311,7 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
+            <key>destination</key><string>export</string>
             <key>teamID</key><string>$APPLE_TEAM_ID</string>
             <key>signingStyle</key><string>automatic</string>
             <key>uploadSymbols</key><true/>
@@ -333,4 +327,42 @@ jobs:
             -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          IPA="$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)"
+          test -f "$IPA" || { echo "::error::La exportación no produjo un .ipa"; exit 1; }
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+
+      # Un archivo sin firmar no lleva entitlements dentro. Antes de subir se
+      # comprueba que la app firmada tenga TODOS los de Runner.entitlements
+      # (avisos, Iniciar con Apple, dominios del QR): si faltara alguno, la
+      # app pasaría la revisión sin recibir avisos y nadie lo notaría.
+      - name: Comprobar permisos de la app firmada
+        if: ${{ inputs.testflight }}
+        run: |
+          D="$RUNNER_TEMP/ipa"; rm -rf "$D"; mkdir -p "$D"
+          unzip -q "$IPA" -d "$D"
+          codesign -d --entitlements :- "$D"/Payload/*.app > "$RUNNER_TEMP/firmados.plist" 2>/dev/null
+          python3 - "${{ matrix.dir }}/ios/Runner/Runner.entitlements" "$RUNNER_TEMP/firmados.plist" <<'PY'
+          import plistlib, sys
+          esperados = plistlib.load(open(sys.argv[1], "rb"))
+          firmados = plistlib.load(open(sys.argv[2], "rb"))
+          print("Firmados:", {k: firmados[k] for k in firmados if not k.startswith("com.apple.developer.team")})
+          faltan = [k for k in esperados if k not in firmados]
+          if faltan:
+              print("::error::La app firmada NO tiene: %s. No se sube." % ", ".join(faltan))
+              raise SystemExit(1)
+          if firmados.get("aps-environment") not in (None, "production"):
+              print("::error::aps-environment es '%s', debería ser 'production'." % firmados.get("aps-environment"))
+              raise SystemExit(1)
+          print("Permisos completos")
+          PY
+
+      # El build aparece en App Store Connect → TestFlight tras unos minutos
+      # de procesamiento.
+      - name: Subir a TestFlight
+        if: ${{ inputs.testflight }}
+        run: |
+          mkdir -p "$HOME/private_keys"
+          cp "$ASC_KEY_PATH" "$HOME/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          xcrun altool --upload-app --type ios --file "$IPA" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
           echo "Build ${{ github.run_number }} de ${{ matrix.bundle }} enviado a App Store Connect"
