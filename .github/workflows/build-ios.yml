@@ -302,6 +302,23 @@ jobs:
             archive
           test -d "$RUNNER_TEMP/Runner.xcarchive" || { echo "::error::No se generó el archivo"; exit 1; }
 
+      # Un archivo sin firmar no lleva entitlements, y la exportación los toma
+      # de la firma que ya trae la app: sin este paso salía sin avisos
+      # (aps-environment) aunque el App ID tenga Push activado. Una firma ad
+      # hoc con Runner.entitlements los deja dentro; la exportación la
+      # reemplaza por la de distribución y los conserva. aps-environment va
+      # en «production», el único que admite un perfil de App Store.
+      - name: Poner los permisos en la app archivada
+        if: ${{ inputs.testflight }}
+        run: |
+          ENT="$RUNNER_TEMP/Runner.entitlements"
+          cp "${{ matrix.dir }}/ios/Runner/Runner.entitlements" "$ENT"
+          plutil -replace aps-environment -string production "$ENT"
+          APP="$RUNNER_TEMP/Runner.xcarchive/Products/Applications/Runner.app"
+          test -d "$APP" || { echo "::error::No está Runner.app en el archivo"; exit 1; }
+          codesign --force --sign - --entitlements "$ENT" "$APP"
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -c "<key>" | xargs echo "Permisos puestos:"
+
       - name: Exportar firmado para App Store
         if: ${{ inputs.testflight }}
         run: |
