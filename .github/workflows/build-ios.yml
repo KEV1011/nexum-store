@@ -316,6 +316,12 @@ jobs:
           plutil -replace aps-environment -string production "$ENT"
           APP="$RUNNER_TEMP/Runner.xcarchive/Products/Applications/Runner.app"
           test -d "$APP" || { echo "::error::No está Runner.app en el archivo"; exit 1; }
+          # Las librerías que llegan ya firmadas por su fabricante (Sentry, de
+          # paquete binario) conservaban esa firma en la exportación y Apple
+          # rechazaba la subida («Sentry.framework is not properly signed»).
+          # Con firma ad hoc, la exportación las vuelve a firmar con la tuya.
+          find "$APP/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 2>/dev/null |
+            while IFS= read -r -d '' F; do codesign --force --sign - "$F"; done
           codesign --force --sign - --entitlements "$ENT" "$APP"
           codesign -d --entitlements :- "$APP" 2>/dev/null | grep -c "<key>" | xargs echo "Permisos puestos:"
 
