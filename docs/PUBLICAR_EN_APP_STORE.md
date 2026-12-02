@@ -190,7 +190,24 @@ Verificado en el repo, no supuesto. Lo vigila `backend/src/lib/ios-tienda.test.t
   bloquear, textos de permisos, clave de cifrado de exportación, ubicación de
   fondo sin pedir «Siempre».
 
-**Lo que no se ha probado nunca**: la ruta firmada del workflow (sin cuenta de
-Apple no se puede ejecutar) ni la app en un iPhone real. El primer build de
-TestFlight es la prueba de las dos cosas; si la firma falla, el error del paso
-«Archivar» dice qué falta.
+**Probado de punta a punta el 2 de diciembre de 2026**: build 17 de las dos
+apps subido a App Store Connect. Cómo firma el workflow, y por qué así (cada
+punto fue un fallo real del primer intento):
+
+- **Comprueba la llave con Apple antes de compilar** (`/v1/apps`): un `401`
+  de xcodebuild no distingue una llave mal pegada de un problema de Xcode.
+  Ojo: la llave de App Store Connect y la de avisos (APNs) son dos archivos
+  `AuthKey_*.p8` idénticos a la vista; a GitHub va la de App Store Connect.
+- **Archiva SIN firmar** y firma la exportación (`app-store-connect`): con
+  firma automática el archivo pide un perfil de desarrollo, que Apple no
+  crea si la cuenta no tiene ningún iPhone registrado.
+- **Firma ad hoc con `Runner.entitlements`** antes de exportar (avisos,
+  Iniciar con Apple, dominios del QR): un archivo sin firmar no los lleva
+  y la exportación salía sin `aps-environment`.
+- **Refirma ad hoc los frameworks** para que la exportación los firme con
+  tu certificado: Sentry llegaba con la firma de su fabricante y Apple
+  rechazaba la subida.
+- **Antes de subir, compara los permisos de la app firmada** con
+  `Runner.entitlements` y no sube si falta alguno.
+
+Sigue sin probarse la app en un iPhone real: eso es TestFlight.
