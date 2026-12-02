@@ -152,3 +152,17 @@ describe('el arranque no se queda esperando a los avisos', () => {
     });
   }
 });
+
+// firebase_messaging hace su trabajo de iOS al recibir el aviso de «la app
+// terminó de arrancar». Un plugin registrado después (motor implícito del ciclo
+// de escenas) no lo recibe: sin token de APNs, ningún aviso llega al iPhone.
+describe('los plugins se registran a tiempo para los avisos', () => {
+  for (const app of APPS) {
+    it(`${app.dir}: AppDelegate registra los plugins en didFinishLaunching`, () => {
+      const delegado = leer(app.dir, 'ios', 'Runner', 'AppDelegate.swift')
+        .split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+      expect(delegado).toMatch(/didFinishLaunchingWithOptions[\s\S]*GeneratedPluginRegistrant\.register\(with: self\)/);
+      expect(delegado).not.toMatch(/FlutterImplicitEngineDelegate|didInitializeImplicitFlutterEngine/);
+    });
+  }
+});
