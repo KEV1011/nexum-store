@@ -173,6 +173,11 @@ export function modoPush(): 'firebase' | 'credenciales-invalidas' | 'apagado' {
 const _cuentas = { enviados: 0, sinToken: 0, fallidos: 0 };
 let _ultimoError: string | null = null;
 let _ultimoEnvio: string | null = null;
+/** Por app: «al conductor le llega y al pasajero no» solo se ve separado. */
+const _porApp: Record<AppDestino, { enviados: number; fallidos: number; ultimoError: string | null }> = {
+  conductor: { enviados: 0, fallidos: 0, ultimoError: null },
+  cliente: { enviados: 0, fallidos: 0, ultimoError: null },
+};
 
 export function estadisticasPush(): {
   enviados: number; sinToken: number; fallidos: number;
@@ -215,6 +220,7 @@ async function _sendToToken(
       ...entregaConVoz(payload.voz, app),
     });
     _cuentas.enviados++;
+    _porApp[app].enviados++;
     _ultimoEnvio = new Date().toISOString();
     console.log(`[Push] Sent ${logRef}`);
     return 'ok';
@@ -222,6 +228,8 @@ async function _sendToToken(
     // Token inválido/expirado es esperable (app desinstalada); no es fatal.
     _cuentas.fallidos++;
     _ultimoError = err instanceof Error ? err.message : 'error desconocido';
+    _porApp[app].fallidos++;
+    _porApp[app].ultimoError = _ultimoError;
     console.warn(`[Push] Send failed ${logRef}:`, _ultimoError);
     return tokenMuerto(err) ? 'muerto' : 'fallo';
   }
@@ -308,6 +316,8 @@ export interface PushProbe {
   envios: string;
   /** Último error de envío, si lo hubo. */
   ultimoError: string | null;
+  /** Envíos separados por app: conductor y pasajero. */
+  porApp: string;
   /** Resumen accionable en español. */
   veredicto: string;
 }
@@ -332,8 +342,14 @@ export async function probePush(): Promise<PushProbe> {
     conductoresConToken: condConToken,
     enviados: stats.enviados,
     fallidos: stats.fallidos,
-    ultimoError: stats.ultimoError,
+    ultimoError: _porApp.conductor.ultimoError ?? stats.ultimoError,
+    clientesTotal: cliTotal,
+    clientesConToken: cliConToken,
+    ultimoErrorCliente: _porApp.cliente.ultimoError,
   });
+  const linea = (a: AppDestino) =>
+    `${_porApp[a].enviados} enviados · ${_porApp[a].fallidos} fallidos`
+    + (_porApp[a].ultimoError ? ` (último: ${_porApp[a].ultimoError})` : '');
 
   return {
     mode: activo ? 'firebase' : 'apagado',
@@ -341,8 +357,40 @@ export async function probePush(): Promise<PushProbe> {
     clientes: `${cliConToken}/${cliTotal}`,
     envios,
     ultimoError: stats.ultimoError,
+    porApp: `Conductor: ${linea('conductor')} · Pasajero: ${linea('cliente')}`,
     veredicto,
   };
+}
+
+/**
+ * Envío de prueba a un PASAJERO, desde el panel: el mismo cierre de ciclo que
+ * el del conductor, por el canal de la app cliente.
+ */
+export async function enviarPushDePruebaACliente(userId: string): Promise<{ enviado: boolean; motivo: string }> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { fcmToken: true, name: true, deletedAt: true },
+  });
+  if (!user || user.deletedAt) return { enviado: false, motivo: 'Cliente no encontrado.' };
+  const nombre = user.name ?? 'El pasajero';
+  if (!user.fcmToken) {
+    return {
+      enviado: false,
+      motivo: `${nombre} no tiene token registrado. Que abra la app cliente con sesión iniciada y acepte las notificaciones.`,
+    };
+  }
+  if (!_getMessaging()) {
+    return { enviado: false, motivo: 'Firebase no está configurado: no saldría nada.' };
+  }
+  const antes = _porApp.cliente.fallidos;
+  await _sendToToken(user.fcmToken, {
+    title: 'Prueba de ZIPA',
+    body: 'Si ves esto, las notificaciones te están llegando bien.',
+    data: { type: 'prueba' },
+  }, `user=${userId} type=prueba`, 'cliente');
+  return _porApp.cliente.fallidos > antes
+    ? { enviado: false, motivo: _porApp.cliente.ultimoError ?? 'Falló el envío.' }
+    : { enviado: true, motivo: `Enviado a ${nombre}. Mira su teléfono.` };
 }
 
 /**
