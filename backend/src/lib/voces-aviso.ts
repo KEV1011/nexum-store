@@ -29,3 +29,32 @@ export function canalDeVoz(voz: VozAviso): string {
 export function sonidoIosDeVoz(voz: VozAviso): string {
   return `zipa_voz_${voz}.wav`;
 }
+
+// ── El canal por defecto de cada app, y cuándo se usa la voz ─────────────────
+//
+// Reportado: «las notificaciones solo suenan dentro de la app». Con la app
+// abierta el aviso lo pinta la propia app, en su canal con sonido; con la app
+// cerrada lo pinta el SISTEMA, en el canal que diga el mensaje. Y el mensaje
+// no decía ninguno (o uno de voz que la app no tiene: ningún build trae los
+// audios todavía), así que Android caía al canal de reserva de Firebase,
+// que según el teléfono no suena ni se ve.
+//
+// Estos son los canales con sonido que cada app ya crea (los mismos de
+// `_onForegroundMessage`). Mandarlos en el mensaje arregla también las apps
+// YA instaladas: el canal existe desde el primer aviso que vieron abiertas.
+
+export type AppDestino = 'conductor' | 'cliente';
+
+export const CANAL_POR_DEFECTO: Record<AppDestino, string> = {
+  conductor: 'nexum_trips',
+  cliente: 'nexum_client',
+};
+
+/**
+ * Si los avisos van con voz. Apagado hasta que las apps instaladas traigan
+ * los audios (workflow «Generar voces» + un build nuevo): un canal de voz que
+ * la app no tiene deja el aviso sin su canal, y eso es lo que lo dejaba mudo.
+ */
+export function vocesActivas(): boolean {
+  return process.env['VOCES_AVISO_ACTIVAS'] === 'true';
+}

@@ -37,3 +37,12 @@ editar ese archivo y volver a correr el workflow.
 - **iPhone**: todavía suena el sonido normal. Para la voz hay que meter los
   audios en el paquete de iOS registrándolos en el proyecto de Xcode; queda
   pendiente.
+
+## Encender las voces (último paso)
+
+Los avisos NO usan los canales de voz hasta que en Render exista
+`VOCES_AVISO_ACTIVAS=true`. Ponla **solo cuando las apps instaladas ya traigan los audios**
+(workflow «Generar voces» + un build nuevo de las dos apps): un canal de voz que la app no tiene
+deja el aviso sin canal y, con la app cerrada, muchos teléfonos lo muestran sin sonido. Mientras
+tanto, cada aviso va al canal con sonido de su app (`nexum_trips` en el conductor,
+`nexum_client` en el pasajero) y en iPhone con el sonido normal.
