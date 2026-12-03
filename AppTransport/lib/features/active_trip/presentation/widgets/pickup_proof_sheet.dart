@@ -152,7 +152,12 @@ class _PickupProofSheetState extends State<PickupProofSheet> {
             ? 'Debes fotografiar el paquete para continuar.'
             : 'Debes fotografiar el pedido para continuar.';
 
-    return Container(
+    // El teclado empuja la hoja hacia arriba y el scroll de abajo se encoge:
+    // sin esto el teclado tapaba el campo y el botón de confirmar, y como el
+    // scroll medía lo mismo que antes, no había forma de bajar hasta ellos.
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.92,
       ),
@@ -278,6 +283,10 @@ class _PickupProofSheetState extends State<PickupProofSheet> {
           // ── Scrollable body ──────────────────────────────────────
           Flexible(
             child: SingleChildScrollView(
+              // Arrastrar el contenido baja el teclado: el numérico del
+              // iPhone no tiene botón para cerrarlo.
+              keyboardDismissBehavior:
+                  ScrollViewKeyboardDismissBehavior.onDrag,
               padding:
                   const EdgeInsets.all(AppConstants.spacingL),
               child: Column(
@@ -328,6 +337,8 @@ class _PickupProofSheetState extends State<PickupProofSheet> {
                     ),
                     const SizedBox(height: AppConstants.spacingM),
                     TextField(
+                      onTapOutside: (_) =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
                       controller: _costCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: false),
                       decoration: InputDecoration(
@@ -358,6 +369,8 @@ class _PickupProofSheetState extends State<PickupProofSheet> {
                   ),
                   const SizedBox(height: AppConstants.spacingM),
                   TextField(
+                    onTapOutside: (_) =>
+                        FocusManager.instance.primaryFocus?.unfocus(),
                     controller: _orderRefCtrl,
                     keyboardType: TextInputType.text,
                     textCapitalization:
@@ -446,6 +459,7 @@ class _PickupProofSheetState extends State<PickupProofSheet> {
           ),
         ],
       ),
+    ),
     );
   }
 }
