@@ -1,3 +1,5 @@
+import { cierreLoDejaDormido } from '../lib/conductor-dormido';
+import { marcarDormido, olvidarDormido } from '../services/conductores-dormidos.service';
 import { WebSocketServer, WebSocket } from 'ws';
 import { motivoParaNoConectar } from '../services/driver-online-guard';
 import { IncomingMessage } from 'http';
@@ -224,6 +226,8 @@ function handleDriverAuth(ws: WebSocket, token: string, workMode: WorkMode): voi
     // Este es el punto donde la transición ocurre de verdad —la app no llama a
     // esa ruta— así que si la comprobación no está aquí, no está en ninguna
     // parte: la app puede tener el perfil en caché o no ser la nuestra.
+    // Volvió: ya no está dormido.
+    olvidarDormido(payload.driverId);
     void (async () => {
       const motivo = await motivoParaNoConectar(payload.driverId);
       if (motivo) {
@@ -1591,7 +1595,7 @@ function onMessage(ws: WebSocket, raw: string): void {
 
 // ─── Cleanup on close ─────────────────────────────────────────────────────────
 
-function onClose(ws: WebSocket): void {
+function onClose(ws: WebSocket, code?: number): void {
   // Pooled-ride subscriptions may live on a driver or client socket.
   const pooledMap = pooledSubs.get(ws);
   if (pooledMap) { for (const fn of pooledMap.values()) fn(); pooledSubs.delete(ws); }
@@ -1635,6 +1639,13 @@ function onClose(ws: WebSocket): void {
   // (no pisa ON_TRIP: un corte breve no tumba el viaje activo). Antes se leía
   // driverIdByWs DESPUÉS de borrarlo, así que nunca se marcaba offline.
   if (driverId && eraLaVigente) void getTripService().noteDriverDisconnected(driverId);
+  // ¿Cerró la app sin desconectarse? Entonces se le puede DESPERTAR cuando un
+  // servicio cerca no encuentre a nadie en línea (ver lib/conductor-dormido).
+  // Quien tocó «Desconectarse» cierra con trama (1000/1005) y no se despierta.
+  if (driverId && eraLaVigente) {
+    if (cierreLoDejaDormido(code)) marcarDormido(driverId);
+    else olvidarDormido(driverId);
+  }
 
   if (ws === driverSocket) {
     driverSocket = null;
@@ -1833,7 +1844,7 @@ export function setupWebSocket(wss: WebSocketServer): void {
       }, MS_PARA_AUTENTICARSE),
     );
     ws.on('message', (data) => onMessage(ws, data.toString()));
-    ws.on('close', () => { cancelarRelojAuth(ws); onClose(ws); });
+    ws.on('close', (code: number) => { cancelarRelojAuth(ws); onClose(ws, code); });
     ws.on('error', (err) => {
       console.error('[WS] Error:', err.message);
       cancelarRelojAuth(ws);
