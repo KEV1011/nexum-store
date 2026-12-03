@@ -64,22 +64,30 @@ void main() {
   });
 
   group('permisos: ni más ni menos', () {
-    test('pide «mientras se usa» y NO «siempre»', () {
-      // geolocator decide qué diálogo enseña MIRANDO EL PLIST: con la clave de
-      // «Siempre» presente pide el permiso más sensible que hay. No nos hace
-      // falta —el modo de fondo ya nos da el rastreo con la app minimizada— y
-      // pedir de más es motivo de rechazo.
-      expect(plist.contains('NSLocationWhenInUseUsageDescription'), isTrue);
+    test('pide «mientras se usa» aunque declare también la clave de «Siempre»', () {
+      // La clave de «Siempre» TIENE que estar: geolocator lleva la llamada a
+      // «Siempre» en el binario y Apple revisa el binario, no lo que la app
+      // pide. Sin ella el build 19 llegó con ITMS-90683 («Missing purpose
+      // string»), que es motivo de rechazo.
+      //
+      // Y no cambia el diálogo: geolocator (PermissionHandler.m) pide
+      // «mientras se usa» SIEMPRE que exista NSLocationWhenInUseUsageDescription
+      // y solo cae a «Siempre» cuando esa falta. Por eso lo que se vigila es
+      // que las dos estén: quitar la de «mientras se usa» sí convertiría el
+      // diálogo en el de «Siempre».
+      expect(plist.contains('<key>NSLocationWhenInUseUsageDescription</key>'), isTrue,
+          reason: 'Sin esta clave geolocator pediría «Siempre».');
       expect(
         plist.contains('<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>'),
-        isFalse,
-        reason: 'Volver a pedir «Siempre» exige antes una pantalla que lo explique.',
+        isTrue,
+        reason: 'Sin esta clave Apple marca el build con ITMS-90683.',
       );
     });
 
     test('cada permiso declarado dice para qué, en español', () {
       for (final clave in [
         'NSLocationWhenInUseUsageDescription',
+        'NSLocationAlwaysAndWhenInUseUsageDescription',
         'NSCameraUsageDescription',
         'NSPhotoLibraryUsageDescription',
       ]) {
