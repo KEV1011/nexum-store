@@ -7,6 +7,7 @@ import { seDespacha } from '../lib/modo-pedido';
 import { stopsFromDb } from '../lib/trip-stops';
 import { TripRequestDTO } from '../types';
 import { sendPushToDriver, sendPushToClient } from '../services/push.service';
+import { despertarConductoresCercanos } from './conductores-dormidos.service';
 import { avisarEstadoMandado, getErrandOfferInfo } from './errand.service';
 import { getOrderOfferInfo } from './order-offer.service';
 import { evaluateGeoJump } from './fraud.service';
@@ -908,6 +909,10 @@ export async function startMatchingCycle(
       `[Matching] Sin conductores a ${SEARCH_RADIUS_M} m del viaje ${tripId} ` +
       `(intento ${attempt + 1}/${TRIP_MAX_RETRIES})`,
     );
+    // Nadie en línea: se despierta a quien cerró la app cerca. Una sola vez
+    // por búsqueda (el primer intento); la búsqueda sigue un minuto, que es lo
+    // que le da tiempo a abrir la app y conectarse.
+    if (attempt === 0) void despertarConductoresCercanos('trip', originLat, originLng, tripId, vehicleTypes);
     _retryOrSurrenderTrip(tripId, originLat, originLng, attempt);
     return;
   }
@@ -1179,6 +1184,8 @@ export async function startErrandMatchingCycle(
       `[Matching] No drivers available within ${SEARCH_RADIUS_M}m for errand ${errandId} ` +
         `(intento ${attempt + 1}/${MAX_SEARCH_RETRIES})`,
     );
+    // La ráfaga la frena el propio aviso (uno cada pocos minutos por conductor).
+    void despertarConductoresCercanos('errand', pickupLat, pickupLng, errandId);
     _retryOrSurrenderErrand(errandId, pickupLat, pickupLng, attempt);
     return;
   }
@@ -1434,6 +1441,7 @@ export async function startOrderMatchingCycle(orderId: string, attempt = 0): Pro
       `[Matching] No drivers available within ${SEARCH_RADIUS_M}m for order ${orderId} ` +
         `(intento ${attempt + 1}/${MAX_SEARCH_RETRIES})`,
     );
+    void despertarConductoresCercanos('order', info.lat, info.lng, orderId);
     _retryOrSurrenderOrder(orderId, attempt);
     return;
   }

@@ -10,6 +10,8 @@ void main() {
     test('una solicitud lleva al home, que es donde se pinta la oferta', () {
       for (final t in [
         'trip_request', 'errand_request', 'order_request', 'intercity_request',
+        // Cerró la app y hay un servicio cerca: el home lo reconecta solo.
+        'servicio_cerca',
       ]) {
         expect(rutaDeNotificacion({'type': t}), AppRoutes.home, reason: t);
       }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { veredictoPush, type EntradaVeredictoPush } from './veredicto-push';
+import { esErrorDeApns, veredictoPush, type EntradaVeredictoPush } from './veredicto-push';
 
 const base: EntradaVeredictoPush = {
   activo: true,
@@ -75,5 +75,34 @@ describe('el veredicto del push', () => {
     const v = veredictoPush({ ...base, enviados: 0, fallidos: 3, ultimoError: null });
     expect(v).toContain('sin detalle');
     expect(v).not.toContain('null');
+  });
+});
+
+describe('el veredicto también mira a los pasajeros', () => {
+  it('cero pasajeros con token NO se reporta como todo bien', () => {
+    const v = veredictoPush({ ...base, clientesTotal: 30, clientesConToken: 0 });
+    expect(v).toMatch(/NINGÚN pasajero/);
+  });
+
+  it('con pasajeros con token dice cuántos', () => {
+    const v = veredictoPush({ ...base, clientesTotal: 30, clientesConToken: 12 });
+    expect(v).toMatch(/12 de 30/);
+  });
+
+  it('sin datos de pasajeros habla como antes', () => {
+    expect(veredictoPush(base)).toBe('Push operativo: todos los conductores tienen token registrado.');
+  });
+});
+
+describe('iPhone sin la llave de APNs', () => {
+  it('reconoce el rechazo de Apple y dice qué subir y dónde', () => {
+    expect(esErrorDeApns('Auth error from APNS or Web Push Service')).toBe(true);
+    expect(esErrorDeApns('messaging/third-party-auth-error')).toBe(true);
+    expect(esErrorDeApns('Requested entity was not found.')).toBe(false);
+    const v = veredictoPush({
+      ...base, fallidos: 3, ultimoErrorCliente: 'Auth error from APNS or Web Push Service',
+    });
+    expect(v).toMatch(/APNs/);
+    expect(v).toMatch(/Cloud Messaging/);
   });
 });

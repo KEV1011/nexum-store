@@ -98,6 +98,18 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
     ref.listen<AuthState>(authProvider, _handleAuthState);
 
     final isLoading = ref.watch(authProvider) is AuthLoading;
+    // ¿Se ofrece entrar con el número? Lo dice el servidor: sin SMS
+    // (Twilio) el código no llegaría, y una puerta rota en la primera
+    // pantalla es peor que no tenerla (`lib/acceso-telefono.ts`). Si no
+    // se pudo preguntar, se ofrece: es la puerta de siempre. Y vuelve si
+    // Google falla por configuración en este teléfono.
+    final conNumero = ref.watch(telefonoDeRespaldoProvider)
+        ? true
+        : ref.watch(proveedoresAccesoProvider).when(
+              data: (p) => p.ofreceTelefono as bool?,
+              loading: () => null,
+              error: (_, __) => true,
+            );
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final surface = isDark ? AppColors.cardDark : context.surfaceColor;
@@ -147,8 +159,12 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                         ),
                         const SizedBox(height: AppConstants.spacingXS),
                         Text(
-                          'Con tu número de celular. Te enviamos un código por '
-                          'SMS; si es tu primera vez, la cuenta se crea sola.',
+                          conNumero == false
+                              ? 'Con tu cuenta de Google o Apple. Si es tu '
+                                  'primera vez, la cuenta se crea sola.'
+                              : 'Con tu número de celular. Te enviamos un '
+                                  'código por SMS; si es tu primera vez, la '
+                                  'cuenta se crea sola.',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: context.textSecondaryColor,
                             height: 1.45,
@@ -156,6 +172,22 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                         ),
                         const SizedBox(height: AppConstants.spacingXL),
 
+                        if (conNumero == null)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(
+                              vertical: AppConstants.spacingL,
+                            ),
+                            child: Center(
+                              child: SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.4,
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (conNumero) ...[
                         // Etiqueta
                         Text(
                           'NÚMERO DE CELULAR',
@@ -267,6 +299,7 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                           ),
                         ),
 
+                        ],
                         const SizedBox(height: AppConstants.spacingM),
                         // Clickwrap: aceptación EXPLÍCITA (no preseleccionada)
                         // de términos (con cláusula de arbitraje) y privacidad.
@@ -292,6 +325,7 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
 
                         // Google / Apple: solo si el servidor los anuncia.
                         BotonesAccesoSocial(
+                          separador: conNumero ?? true,
                           terminosAceptados: _acceptedTerms,
                           onFaltanTerminos: () => AppSnackbar.showInfo(
                             context,

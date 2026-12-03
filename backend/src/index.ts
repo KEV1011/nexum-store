@@ -1,3 +1,5 @@
+import { isSmsConfigured } from './services/sms.service';
+import { modoTelefonoCliente } from './lib/acceso-telefono';
 import { modoDomicilio } from './lib/tarifa-domicilio';
 import 'dotenv/config';
 // ANTES que cualquier fichero de rutas: parchea el Router para que un handler
@@ -227,6 +229,8 @@ app.get('/health', async (_req, res) => {
     domicilio: modoDomicilio(),
     // Qué botones de acceso existen: «google+apple», «google» o «apagado».
     accesoSocial: modoAccesoSocial(),
+    // ¿La app del pasajero ofrece entrar con número? (lib/acceso-telefono)
+    telefonoCliente: modoTelefonoCliente(process.env['CLIENT_PHONE_LOGIN'], isSmsConfigured()),
     background: backgroundProviderName() === 'none' ? 'apagado' : backgroundProviderName(),
     // Clickwrap legal: 'activo' = el registro exige aceptar términos.
     legalConsent: legalConsentEnforced() ? 'activo' : 'apagado',

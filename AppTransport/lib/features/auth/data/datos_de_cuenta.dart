@@ -26,6 +26,8 @@ const clavesDeCuenta = <String>[
   // Fotos y firmas de entrega esperando a subir: son de servicios de ESTA
   // cuenta y con otra sesión el servidor las rechazaría igual.
   'nexum_pruebas_pendientes_v1',
+  // Estaba en línea al cerrar la app: con otra cuenta entraría conectado.
+  'zipa_quiere_en_linea',
 ];
 
 /// Claves del TELÉFONO: sobreviven al cambio de cuenta a propósito.

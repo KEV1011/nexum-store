@@ -39,6 +39,7 @@ import 'package:nexum_driver/features/trip_requests/domain/entities/errand_detai
 import 'package:nexum_driver/features/trip_requests/domain/entities/trip_request_entity.dart';
 import 'package:nexum_driver/shared/services/notification_service.dart';
 import 'package:nexum_driver/shared/services/driver_ws_service.dart';
+import 'package:nexum_driver/shared/services/en_linea_recordado.dart';
 import 'package:nexum_driver/shared/models/oferta_mapper.dart';
 import 'package:nexum_driver/features/active_trip/presentation/widgets/pedidos_en_curso_sheet.dart';
 import 'package:nexum_driver/shared/services/servicios_abiertos.dart';
@@ -259,6 +260,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         if ((ws.isConnected || ws.quiereConexion) && mounted) {
           setState(() => _state = _state.copyWith(isOnline: true));
           _connectWs();
+        } else {
+          // La app se cerró estando EN LÍNEA (y quizá se abre tocando el aviso
+          // de un servicio cerca): se vuelve a conectar sola, con las mismas
+          // comprobaciones del botón. Ver `en_linea_recordado.dart`.
+          unawaited(_restaurarEnLineaRecordado());
         }
       },
     );
@@ -285,6 +291,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   // ── Online toggle ──────────────────────────────────────────────────────
+
+  Future<void> _restaurarEnLineaRecordado() async {
+    if (!await estabaEnLinea() || !mounted || _state.isOnline) return;
+    // Se olvida antes de intentarlo: si no puede conectarse (documentos,
+    // ubicación), no se le vuelve a intentar en cada apertura. Si conecta,
+    // `_toggleOnline` lo recuerda otra vez.
+    await recordarEnLinea(enLinea: false);
+    if (!mounted) return;
+    await _toggleOnline();
+  }
 
   Future<void> _toggleOnline() async {
     final goingOnline = !_state.isOnline;
@@ -344,6 +360,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _state = _state.copyWith(isOnline: goingOnline, clearPending: true);
     });
 
+    unawaited(recordarEnLinea(enLinea: goingOnline));
     if (goingOnline) {
       AppSnackbar.showSuccess(
         context,
@@ -466,6 +483,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _wsBlockedSub = DriverWsService().blockedReasons.listen((motivo) {
       if (!mounted) return;
       setState(() => _state = _state.copyWith(isOnline: false));
+      unawaited(recordarEnLinea(enLinea: false));
       LocationService().stopTracking();
       DriverWsService().disconnect();
       ScaffoldMessenger.of(context).showSnackBar(

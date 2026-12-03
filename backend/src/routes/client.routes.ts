@@ -1,3 +1,5 @@
+import { isSmsConfigured } from '../services/sms.service';
+import { telefonoClienteActivo } from '../lib/acceso-telefono';
 import express, { Router } from 'express';
 import { clientAuthMiddleware } from '../middleware/client-auth.middleware';
 import { pedidosEnMesaDelCliente } from '../services/mesa.service';
@@ -221,6 +223,8 @@ router.get('/auth/providers', (_req, res) => {
     data: {
       google: c.google ? { clientId: c.google.clientId } : null,
       apple: c.apple ? { web: c.apple.web } : null,
+      // Ver lib/acceso-telefono: sin Twilio el SMS no llega y la app lo esconde.
+      telefono: telefonoClienteActivo(process.env['CLIENT_PHONE_LOGIN'], isSmsConfigured()),
     },
   });
 });

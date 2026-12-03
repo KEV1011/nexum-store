@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -7,6 +9,38 @@ import 'package:nexum_client/features/auth/presentation/widgets/acceso_social.da
 /// a la app: un JSON raro no puede tumbarla, y un botón que el servidor no
 /// anunció no puede aparecer (siempre fallaría).
 void main() {
+  group('ingreso con número (se apaga mientras no hay SMS)', () {
+    test('un servidor anterior no manda el campo: el número sigue', () {
+      expect(ProveedoresAcceso.fromJson(const {}).telefono, isTrue);
+      expect(
+        ProveedoresAcceso.fromJson(const {'telefono': 'raro'}).telefono,
+        isTrue,
+      );
+    });
+
+    test('apagado con Google disponible: solo Google', () {
+      final p = ProveedoresAcceso.fromJson(const {
+        'google': {'clientId': 'abc.apps.googleusercontent.com'},
+        'telefono': false,
+      });
+      expect(p.ofreceTelefono, isFalse);
+    });
+
+    test('apagado SIN otro botón: el número vuelve (nadie queda afuera)', () {
+      final p = ProveedoresAcceso.fromJson(const {'telefono': false});
+      expect(p.ofreceTelefono, isTrue);
+    });
+
+    test('la pantalla obedece al servidor y al respaldo de Google', () {
+      final f = File(
+        'lib/features/auth/presentation/screens/phone_input_screen.dart',
+      ).readAsStringSync();
+      expect(f, contains('p.ofreceTelefono'));
+      expect(f, contains('telefonoDeRespaldoProvider'));
+      expect(f, contains('else if (conNumero) ...['));
+    });
+  });
+
   test('sin nada anunciado, ningún botón', () {
     expect(ProveedoresAcceso.fromJson(const {}).alguno, isFalse);
     expect(

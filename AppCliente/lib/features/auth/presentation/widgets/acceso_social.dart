@@ -43,6 +43,7 @@ class ProveedoresAcceso {
     this.appleActivo = false,
     this.appleServicesId,
     this.appleRedirectUri,
+    this.telefono = true,
   });
 
   /// Sin casteos directos: esto se lee en la pantalla por la que se ENTRA a la
@@ -57,6 +58,9 @@ class ProveedoresAcceso {
       appleActivo: a is Map,
       appleServicesId: web is Map ? texto(web['servicesId']) : null,
       appleRedirectUri: web is Map ? texto(web['redirectUri']) : null,
+      // Solo un `false` explícito lo apaga: un servidor anterior no manda el
+      // campo, y ahí el número es la única puerta que existe.
+      telefono: j['telefono'] != false,
     );
   }
 
@@ -64,6 +68,10 @@ class ProveedoresAcceso {
   final bool appleActivo;
   final String? appleServicesId;
   final String? appleRedirectUri;
+
+  /// ¿El servidor ofrece entrar con el número? Se apaga mientras no hay SMS
+  /// (ver `backend/src/lib/acceso-telefono.ts`): sin Twilio el código no llega.
+  final bool telefono;
 
   /// Google en iPhone pide DOS cosas que en Android no hacen falta, y por eso
   /// no basta con que el servidor lo anuncie:
@@ -90,7 +98,16 @@ class ProveedoresAcceso {
   }
 
   bool get alguno => google || apple;
+
+  /// Se ofrece el número si el servidor lo dice — o si no queda otra puerta:
+  /// una pantalla de ingreso sin ningún botón deja a todos afuera.
+  bool get ofreceTelefono => telefono || !alguno;
 }
+
+/// Google falló por CONFIGURACIÓN en este teléfono (la app no está registrada
+/// en la consola de Google): se vuelve a ofrecer el número, aunque el
+/// servidor lo tenga apagado, para que nadie quede sin poder entrar.
+final telefonoDeRespaldoProvider = StateProvider<bool>((ref) => false);
 
 final proveedoresAccesoProvider = FutureProvider<ProveedoresAcceso>((ref) async {
   final json = await ref.read(authRepositoryProvider).proveedoresAcceso();
@@ -121,6 +138,10 @@ Future<void> _iniciarGoogle(String clientId) {
   });
 }
 
+const kGoogleNoDisponible =
+    'Entrar con Google no está disponible en esta versión de la app. '
+    'Mientras lo resolvemos, entra con tu número.';
+
 const kGoogleFalloGenerico =
     'No pudimos entrar con Google. Intenta de nuevo o usa tu número.';
 
@@ -143,8 +164,7 @@ String? motivoDeFalloGoogle(GoogleSignInExceptionCode code, String? descripcion)
   if (appNoReconocida ||
       code == GoogleSignInExceptionCode.clientConfigurationError ||
       code == GoogleSignInExceptionCode.providerConfigurationError) {
-    return 'Entrar con Google no está disponible en esta versión de la app. '
-        'Mientras lo resolvemos, entra con tu número.';
+    return kGoogleNoDisponible;
   }
   if (code == GoogleSignInExceptionCode.canceled ||
       code == GoogleSignInExceptionCode.interrupted) {
@@ -161,11 +181,15 @@ class BotonesAccesoSocial extends ConsumerStatefulWidget {
   const BotonesAccesoSocial({
     required this.terminosAceptados,
     required this.onFaltanTerminos,
+    this.separador = true,
     super.key,
   });
 
   final bool terminosAceptados;
   final VoidCallback onFaltanTerminos;
+
+  /// «o continúa con»: sobra cuando no hay número encima.
+  final bool separador;
 
   @override
   ConsumerState<BotonesAccesoSocial> createState() => _BotonesAccesoSocialState();
@@ -228,6 +252,9 @@ class _BotonesAccesoSocialState extends ConsumerState<BotonesAccesoSocial> {
     final motivo = e is GoogleSignInException
         ? motivoDeFalloGoogle(e.code, e.description)
         : kGoogleFalloGenerico;
+    if (motivo == kGoogleNoDisponible) {
+      ref.read(telefonoDeRespaldoProvider.notifier).state = true;
+    }
     if (motivo != null) _mostrar(motivo);
   }
 
@@ -302,20 +329,25 @@ class _BotonesAccesoSocialState extends ConsumerState<BotonesAccesoSocial> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 20),
-        Row(
-          children: [
-            Expanded(child: Divider(color: context.outlineColor)),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                'o continúa con',
-                style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
+        if (widget.separador) ...[
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(child: Divider(color: context.outlineColor)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  'o continúa con',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: context.textSecondaryColor,
+                  ),
+                ),
               ),
-            ),
-            Expanded(child: Divider(color: context.outlineColor)),
-          ],
-        ),
+              Expanded(child: Divider(color: context.outlineColor)),
+            ],
+          ),
+        ],
         const SizedBox(height: 16),
         if (p.google)
           if (kIsWeb && widget.terminosAceptados && _googleWebListo)

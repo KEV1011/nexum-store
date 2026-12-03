@@ -85,6 +85,32 @@ Sin esa cuenta no se puede activar. Cuando exista (https://developer.apple.com):
    (Cuando haya app iOS, agrega su bundle id a `APPLE_CLIENT_IDS`, separado por
    coma.) **App Store exige Apple si la app iOS ofrece Google** (regla 4.8).
 
+## Entrar con número: apagado mientras no haya Twilio
+
+Sin Twilio no sale ningún SMS: quien escribe su número espera un código que
+nunca llega. Por eso la app del pasajero **esconde el número** y deja solo
+Google y Apple. Lo decide el servidor con la variable `CLIENT_PHONE_LOGIN`
+(Render → nexum-api → Environment):
+
+- sin poner (o `auto`): el número aparece solo cuando Twilio está configurado;
+- `on`: el número aparece siempre (por ejemplo, para que el equipo pruebe);
+- `off`: no aparece nunca.
+
+Cambiarla no necesita otra versión de la app: basta con redesplegar el
+servidor. `/health` dice cuál rige en `telefonoCliente`
+(`apagado` · `sms` · `encendido`).
+
+Dos salvaguardas, para que nadie quede afuera:
+
+- si el servidor no anuncia ni Google ni Apple, el número se muestra igual;
+- si en un teléfono Google falla por configuración (la huella de la firma no
+  está registrada), la app vuelve a mostrar el número en esa pantalla.
+
+**Revisores de las tiendas:** en «Acceso a la app» de Play Console y en las
+notas de App Store Connect, indica que se entra con Google (Android) o con
+Apple (iPhone). Las rutas del código siguen funcionando, así que la cuenta de
+prueba por número sirve si pones `CLIENT_PHONE_LOGIN=on` durante la revisión.
+
 ## Lo que NO cambia
 
 - El login por teléfono sigue. Mientras no haya SMS, **sigue siendo la puerta

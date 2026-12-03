@@ -4,7 +4,12 @@ import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
+    show
+        TargetPlatform,
+        debugPrint,
+        defaultTargetPlatform,
+        kIsWeb,
+        visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:nexum_client/core/voces/canales_voz.dart';
 import 'package:go_router/go_router.dart';
@@ -181,14 +186,26 @@ class PushNotificationService {
     _dio = dio;
     final token = _fcmToken;
     if (token == null || token.isEmpty) return;
-    try {
-      await dio.put<Map<String, dynamic>>(
-        '/client/fcm-token',
-        data: {'token': token},
-      );
-      debugPrint('[FCM] Token registered with backend');
-    } on DioException {
-      // Sin sesión o sin red: se reintentará en el próximo arranque.
+    // Se intenta hasta 4 veces. Antes era UNA: si justo al iniciar sesión el
+    // servidor estaba despertando (Render tarda en arrancar) o la señal se
+    // cortaba, el token no quedaba registrado y al pasajero no le llegaba
+    // ningún aviso hasta volver a abrir la app — sin que nada lo dijera.
+    for (var intento = 0; intento < 4; intento++) {
+      if (intento > 0) {
+        await Future<void>.delayed(Duration(seconds: 5 * intento * intento));
+        // Mientras se esperaba llegó otro token: lo registra esa otra llamada.
+        if (_fcmToken != token) return;
+      }
+      try {
+        await dio.put<Map<String, dynamic>>(
+          '/client/fcm-token',
+          data: {'token': token},
+        );
+        debugPrint('[FCM] Token registered with backend');
+        return;
+      } on DioException catch (e) {
+        if (!reintentarRegistroDeToken(e.response?.statusCode)) return;
+      }
     }
   }
 
@@ -262,4 +279,15 @@ class PushNotificationService {
       ),
     );
   }
+}
+
+/// ¿Vale la pena reintentar registrar el token tras este fallo?
+///
+/// Sin respuesta (red, servidor despertando), 5xx, 408 y 429: sí. Un 401/403
+/// es que no hay sesión, y un 400 que el servidor rechaza el token: insistir
+/// no cambia nada.
+@visibleForTesting
+bool reintentarRegistroDeToken(int? status) {
+  if (status == null) return true;
+  return status >= 500 || status == 408 || status == 429;
 }

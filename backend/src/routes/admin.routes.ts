@@ -44,7 +44,7 @@ import {
   versionDelDia,
 } from '../services/legal.service';
 import { contactoLegalConfigurado, contactos } from '../lib/contacto';
-import { probePush, enviarPushDePrueba } from '../services/push.service';
+import { probePush, enviarPushDePrueba, enviarPushDePruebaACliente } from '../services/push.service';
 import {
   getAdminMetrics,
   getMetricasNegocio,
@@ -331,6 +331,14 @@ router.get('/diagnostics', async (_req: Request, res: Response): Promise<void> =
 // Esto lo manda y el admin mira la pantalla.
 router.post('/drivers/:id/push-prueba', async (req: Request, res: Response): Promise<void> => {
   const r = await enviarPushDePrueba(req.params['id']!);
+  res.status(r.enviado ? 200 : 400).json(
+    r.enviado ? { success: true, data: r } : { success: false, error: r.motivo },
+  );
+});
+
+// POST /admin/clients/:id/push-prueba — lo mismo, a la app del pasajero.
+router.post('/clients/:id/push-prueba', async (req: Request, res: Response): Promise<void> => {
+  const r = await enviarPushDePruebaACliente(req.params['id']!);
   res.status(r.enviado ? 200 : 400).json(
     r.enviado ? { success: true, data: r } : { success: false, error: r.motivo },
   );
@@ -2121,7 +2129,7 @@ function loadDiagnostics() {
       // perfecto y cero tokens da el mismo resultado que no tener push.
       row('Notificaciones (push)', d.push.mode,
           'conductores con token: ' + d.push.conductores + ' · clientes: ' + d.push.clientes +
-          ' · ' + d.push.envios,
+          ' · ' + d.push.envios + (d.push.porApp ? ' · ' + d.push.porApp : ''),
           d.push.veredicto,
           d.push.ultimoError ? 'último error: ' + d.push.ultimoError : '');
   }).catch((e) => { box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
@@ -2222,6 +2230,11 @@ function loadDrivers() {
       '</td></tr>';
     }).join('');
   }).catch((e) => showMsg(e.message, true));
+}
+function pushPruebaCliente(id) {
+  api('/admin/clients/' + id + '/push-prueba', { method: 'POST' })
+    .then((r) => showMsg(r.motivo, false))
+    .catch((e) => showMsg(e.message, true));
 }
 function pushPrueba(id) {
   api('/admin/drivers/' + id + '/push-prueba', { method: 'POST' })
@@ -2378,7 +2391,9 @@ function buscarClientes(ev) {
     if (!rows.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">Ningún cliente coincide.</td></tr>'; return; }
     tb.innerHTML = rows.map((c) => '<tr><td><strong>' + esc(c.name || 'Sin nombre') + '</strong></td><td>' +
       esc(c.phone || '—') + '</td><td>' + esc(c.email || '—') + '</td><td>' + c.viajes + '</td><td>' +
-      when(c.createdAt) + '</td><td><button class="btn-sm btn-borrar" data-nombre="' + esc(c.name || c.phone || '') +
+      when(c.createdAt) + '</td><td><button class="btn-sm" style="background:#0f766e;color:#fff" ' +
+      'onclick="pushPruebaCliente(\\'' + c.id + '\\')" title="Manda un aviso real a su teléfono">🔔</button> ' +
+      '<button class="btn-sm btn-borrar" data-nombre="' + esc(c.name || c.phone || '') +
       '" onclick="eliminarCliente(\\'' + c.id + '\\', this.dataset.nombre)">Eliminar</button></td></tr>').join('');
   }).catch((e) => { tb.innerHTML = ''; showMsg(e.message, true); });
 }

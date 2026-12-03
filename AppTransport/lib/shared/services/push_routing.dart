@@ -26,6 +26,9 @@ String? rutaDeNotificacion(Map<String, dynamic> data) {
     case 'errand_request':
     case 'order_request':
     case 'intercity_request':
+    // Cerró la app y hay un servicio cerca sin nadie en línea: al inicio, que
+    // lo vuelve a conectar solo (`en_linea_recordado.dart`) y ahí le llega.
+    case 'servicio_cerca':
       return AppRoutes.home;
 
     // El pasajero canceló mientras iba en camino. Al home: el viaje ya no
