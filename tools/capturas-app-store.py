@@ -21,6 +21,8 @@ SUBIDAS = Path('/root/.claude/uploads/f974d00d-4341-5314-99bd-4429b64112fa')
 SALIDA = RAIZ / 'docs/app-store/capturas-cliente'
 
 ANCHO, ALTO = 1290, 2796
+# iPhone de pantalla mediana con isla: 6,3" (16 Pro/17) y 6,1" (15/16).
+MEDIANAS = [(1206, 2622), (1179, 2556)]
 FONDO = (9, 12, 18)
 GRIS = (170, 178, 195)
 
@@ -178,9 +180,21 @@ def componer(archivo, blanca, color_txt, bajada, color, n) -> None:
     lienzo.alpha_composite(sombra, (x - 120, arriba - 120))
     lienzo.alpha_composite(tel, (x, arriba))
 
+    final = lienzo.convert('RGB')
     destino = SALIDA / f'{n}-cliente-1290x2796.png'
-    lienzo.convert('RGB').save(destino, optimize=True)
+    final.save(destino, optimize=True)
     print(destino)
+    # Los mismos diseños en los tamaños de iPhone de pantalla MEDIANA
+    # (App Store Connect los pide aparte y rechaza 1290 x 2796 ahí). Se
+    # escala para cubrir y se recorta el sobrante del centro (unos px).
+    for w, h in MEDIANAS:
+        escala = max(w / ANCHO, h / ALTO)
+        tw, th = round(ANCHO * escala), round(ALTO * escala)
+        im = final.resize((tw, th), Image.LANCZOS)
+        x0, y0 = (tw - w) // 2, (th - h) // 2
+        carpeta = SALIDA / f'mediana-{w}x{h}'
+        carpeta.mkdir(exist_ok=True)
+        im.crop((x0, y0, x0 + w, y0 + h)).save(carpeta / f'{n}-cliente-{w}x{h}.png', optimize=True)
 
 
 if __name__ == '__main__':
