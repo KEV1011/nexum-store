@@ -74,6 +74,19 @@ class PushNotificationService {
         // al suyo. Crearlo de nuevo no hace nada si ya existe.
         final android = _local.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
+        // El canal con sonido, creado YA y no al primer aviso con la app
+        // abierta: con la app cerrada el aviso lo pinta el sistema en el
+        // canal que diga el servidor (o el del manifiesto), y si ese canal no
+        // existe cae al de reserva de Firebase, que en muchos teléfonos es
+        // mudo. Es el mismo de `_onForegroundMessage`.
+        await android?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            'nexum_trips',
+            'Solicitudes de viaje',
+            description: 'Alertas de nuevas solicitudes de viaje',
+            importance: Importance.high,
+          ),
+        );
         for (final canal in canalesDeVoz()) {
           await android?.createNotificationChannel(canal);
         }

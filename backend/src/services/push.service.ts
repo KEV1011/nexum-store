@@ -1,5 +1,12 @@
 import { prisma } from '../lib/prisma';
-import { canalDeVoz, sonidoIosDeVoz, type VozAviso } from '../lib/voces-aviso';
+import {
+  CANAL_POR_DEFECTO,
+  canalDeVoz,
+  sonidoIosDeVoz,
+  vocesActivas,
+  type AppDestino,
+  type VozAviso,
+} from '../lib/voces-aviso';
 import { veredictoPush } from '../lib/veredicto-push';
 import { tokenMuerto } from '../lib/token-muerto';
 
@@ -65,8 +72,21 @@ const APNS = {
  * el sonido es del canal y no del mensaje; el canal lo crea la app) y en iOS el
  * archivo del paquete. Exportada para probarla sin Firebase.
  */
-export function entregaConVoz(voz?: VozAviso): Pick<Parameters<Messaging['send']>[0], 'android' | 'apns'> {
-  if (!voz) return { android: { priority: 'high' }, apns: APNS };
+export function entregaConVoz(
+  voz: VozAviso | undefined,
+  app: AppDestino,
+): Pick<Parameters<Messaging['send']>[0], 'android' | 'apns'> {
+  if (!voz || !vocesActivas()) {
+    return {
+      android: {
+        priority: 'high',
+        // Sin canal en el mensaje, con la app cerrada Android lo pinta en el
+        // canal de reserva de Firebase, que en muchos teléfonos es mudo.
+        notification: { channelId: CANAL_POR_DEFECTO[app], sound: 'default' },
+      },
+      apns: APNS,
+    };
+  }
   return {
     android: {
       priority: 'high',
@@ -180,6 +200,7 @@ async function _sendToToken(
   token: string,
   payload: PushPayload,
   logRef: string,
+  app: AppDestino,
 ): Promise<ResultadoEnvio> {
   const messaging = _getMessaging();
   if (!messaging) {
@@ -191,7 +212,7 @@ async function _sendToToken(
       token,
       notification: { title: payload.title, body: payload.body },
       data: payload.data,
-      ...entregaConVoz(payload.voz),
+      ...entregaConVoz(payload.voz, app),
     });
     _cuentas.enviados++;
     _ultimoEnvio = new Date().toISOString();
@@ -225,7 +246,7 @@ export async function sendPushToDriver(driverId: string, payload: PushPayload): 
   });
   if (!driver?.fcmToken) { _anotarSinToken(`driver=${driverId}`); return; }
   const r = await _sendToToken(
-    driver.fcmToken, payload, `driver=${driverId} type=${payload.data?.['type'] ?? 'generic'}`,
+    driver.fcmToken, payload, `driver=${driverId} type=${payload.data?.['type'] ?? 'generic'}`, 'conductor',
   );
   if (r === 'muerto') await _olvidarToken('driver', driverId, driver.fcmToken);
 }
@@ -237,7 +258,7 @@ export async function sendPushToClient(userId: string, payload: PushPayload): Pr
   });
   if (!user?.fcmToken) { _anotarSinToken(`user=${userId}`); return; }
   const r = await _sendToToken(
-    user.fcmToken, payload, `user=${userId} type=${payload.data?.['type'] ?? 'generic'}`,
+    user.fcmToken, payload, `user=${userId} type=${payload.data?.['type'] ?? 'generic'}`, 'cliente',
   );
   if (r === 'muerto') await _olvidarToken('user', userId, user.fcmToken);
 }
@@ -350,7 +371,7 @@ export async function enviarPushDePrueba(driverId: string): Promise<{ enviado: b
     title: 'Prueba de ZIPA',
     body: 'Si ves esto, las notificaciones te están llegando bien.',
     data: { type: 'prueba' },
-  }, `driver=${driverId} type=prueba`);
+  }, `driver=${driverId} type=prueba`, 'conductor');
   const fallo = estadisticasPush().fallidos > antes;
   return fallo
     ? { enviado: false, motivo: estadisticasPush().ultimoError ?? 'Falló el envío.' }

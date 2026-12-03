@@ -113,6 +113,13 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- El canal donde Android pinta un aviso con la app CERRADA cuando el
+             mensaje no dice otro (o dice uno que la app no tiene). Sin esto
+             cae al canal de reserva de Firebase, que en muchos teléfonos no
+             suena. La app lo crea al arrancar (push_notification_service). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="nexum_client" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { canalDeVoz, sonidoIosDeVoz, VOCES_AVISO } from './voces-aviso';
+import { afterEach, describe, expect, it } from 'vitest';
+import { CANAL_POR_DEFECTO, canalDeVoz, sonidoIosDeVoz, VOCES_AVISO } from './voces-aviso';
 import { avisoCancelacionAlConductor, avisoDeEstado } from './avisos-viaje';
 import { entregaConVoz } from '../services/push.service';
 
@@ -32,14 +32,32 @@ describe('las voces que pide el servidor existen en las frases', () => {
 });
 
 describe('cómo viaja la voz en el aviso', () => {
-  it('sin voz, el envío es exactamente el de siempre', () => {
-    const e = entregaConVoz();
-    expect(e.android).toEqual({ priority: 'high' });
+  const antes = process.env['VOCES_AVISO_ACTIVAS'];
+  afterEach(() => {
+    if (antes === undefined) delete process.env['VOCES_AVISO_ACTIVAS'];
+    else process.env['VOCES_AVISO_ACTIVAS'] = antes;
+  });
+
+  it('sin voz va al canal CON SONIDO de cada app (con la app cerrada lo pinta el sistema)', () => {
+    const c = entregaConVoz(undefined, 'conductor');
+    expect(c.android).toEqual({
+      priority: 'high',
+      notification: { channelId: 'nexum_trips', sound: 'default' },
+    });
+    expect(entregaConVoz(undefined, 'cliente').android.notification?.channelId).toBe('nexum_client');
+    expect(c.apns.payload.aps.sound).toBe('default');
+  });
+
+  it('con las voces apagadas, un aviso con voz suena como cualquier otro', () => {
+    delete process.env['VOCES_AVISO_ACTIVAS'];
+    const e = entregaConVoz('conductor_llego', 'cliente');
+    expect(e.android.notification).toEqual({ channelId: 'nexum_client', sound: 'default' });
     expect(e.apns.payload.aps.sound).toBe('default');
   });
 
-  it('con voz: canal de Android y archivo de iOS de esa frase', () => {
-    const e = entregaConVoz('conductor_llego');
+  it('con las voces encendidas: canal de Android y archivo de iOS de esa frase', () => {
+    process.env['VOCES_AVISO_ACTIVAS'] = 'true';
+    const e = entregaConVoz('conductor_llego', 'cliente');
     expect(e.android.notification).toEqual({
       channelId: 'zipa_voz_conductor_llego',
       sound: 'zipa_voz_conductor_llego',
@@ -49,6 +67,18 @@ describe('cómo viaja la voz en el aviso', () => {
     expect(e.android.priority).toBe('high');
     expect(e.apns.payload.aps.contentAvailable).toBe(true);
     expect(sonidoIosDeVoz('conductor_llego')).toBe(`${canalDeVoz('conductor_llego')}.wav`);
+  });
+
+  it('el canal por defecto es el que cada app crea y usa con la app abierta', () => {
+    const fuente = (app: string, ruta: string) => readFileSync(join(__dirname, '../../..', app, ruta), 'utf8');
+    expect(fuente('AppTransport', 'lib/shared/services/push_notification_service.dart'))
+      .toContain(`'${CANAL_POR_DEFECTO.conductor}'`);
+    expect(fuente('AppCliente', 'lib/core/services/push_notification_service.dart'))
+      .toContain(`'${CANAL_POR_DEFECTO.cliente}'`);
+    for (const [app, canal] of [['AppTransport', CANAL_POR_DEFECTO.conductor], ['AppCliente', CANAL_POR_DEFECTO.cliente]]) {
+      expect(fuente(app!, 'android/app/src/main/AndroidManifest.xml'))
+        .toMatch(new RegExp(`default_notification_channel_id"\\s+android:value="${canal}"`));
+    }
   });
 
   it('«tu conductor llegó» habla; en un envío, el repartidor', () => {
