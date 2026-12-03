@@ -29,24 +29,27 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>ZIPA Conductor usa tu ubicación para recibir viajes cercanos y compartir tu posición con el pasajero durante el servicio.</string>
 	<!--
-		NO se pide «Siempre», a propósito.
+		NO se pide «Siempre», a propósito, y aun así esta clave TIENE que estar.
 
-		Aquí estaba `NSLocationAlwaysAndWhenInUseUsageDescription`. Se retira
-		porque no hace falta: con «mientras se usa» MÁS el modo de fondo
-		`location` de abajo y `allowBackgroundLocationUpdates`, iOS sigue
-		entregando posiciones con la app minimizada y la pantalla apagada,
-		mostrando el indicador azul. Eso es todo lo que necesita el despacho.
+		El despacho solo necesita «mientras se usa»: con ese permiso MÁS el modo
+		de fondo `location` de abajo y `allowBackgroundLocationUpdates`, iOS
+		sigue entregando posiciones con la app minimizada y la pantalla apagada,
+		mostrando el indicador azul.
 
-		«Siempre» solo añadiría relanzar la app después de que el sistema la
-		cierre del todo, y a cambio pide el permiso más sensible que hay: es de
-		los que Apple cuestiona y de los que el conductor deniega. Si algún día
-		se necesita, hay que volver a poner esta clave Y la pantalla que
-		explique el porqué ANTES de pedirlo.
+		Pero el código de geolocator incluye la llamada a «Siempre», y Apple
+		revisa el binario, no lo que la app pide de verdad: sin esta clave cada
+		build llega con ITMS-90683 («Missing purpose string»), y es motivo de
+		rechazo en la revisión. Pasó con el build 19.
 
-		Ojo con el orden: geolocator mira el plist para decidir qué pide. Con
-		esta clave presente pide «Siempre»; sin ella, «mientras se usa». O sea
-		que borrarla no es cosmética, cambia el diálogo que ve el conductor.
+		Tenerla NO cambia el diálogo: geolocator (PermissionHandler.m) pide
+		«mientras se usa» siempre que exista NSLocationWhenInUseUsageDescription,
+		y solo cae a «Siempre» cuando esa falta. Por eso las dos claves juntas.
+		(Quitar la llamada del binario con BYPASS_PERMISSION_LOCATION_ALWAYS no
+		sirve aquí: geolocator se compila con Swift Package Manager y el Podfile
+		no le llega.)
 	-->
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>ZIPA Conductor usa tu ubicación mientras estás en línea para recibir viajes cercanos y compartir tu posición con el pasajero durante el servicio, también con la app en segundo plano.</string>
 	<!--
 		UIBackgroundModes: `location` es la mitad que faltaba.
 

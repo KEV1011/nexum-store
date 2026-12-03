@@ -71,6 +71,15 @@ describe.each(APPS)('$dir en iPhone', ({ dir, bundle, opciones }) => {
     );
   });
 
+  // geolocator trae la llamada a «Siempre» en el binario y Apple la detecta
+  // (ITMS-90683, build 19 del conductor). Las dos claves juntas: con la de
+  // «mientras se usa» presente, geolocator pide esa y no «Siempre».
+  it('declara las dos claves de ubicación (sin la de «Siempre», ITMS-90683)', () => {
+    const plist = leer(dir, 'ios', 'Runner', 'Info.plist').replace(/<!--[\s\S]*?-->/g, '');
+    expect(plist).toMatch(/<key>NSLocationWhenInUseUsageDescription<\/key>\s*<string>[^<]{20,}<\/string>/);
+    expect(plist).toMatch(/<key>NSLocationAlwaysAndWhenInUseUsageDescription<\/key>\s*<string>[^<]{20,}<\/string>/);
+  });
+
   it('solo iPhone: con iPad, Apple exige capturas de iPad y la revisa en iPad', () => {
     expect(pbx).not.toContain('TARGETED_DEVICE_FAMILY = "1,2"');
     expect(pbx).toMatch(/TARGETED_DEVICE_FAMILY = 1;/);

@@ -9,6 +9,13 @@ import {
 import { listarReportesCarta, reporteCartaCompleto } from '../services/carta-reporte.service';
 import { Router, Request, Response, NextFunction } from 'express';
 import { esTipoAtascado } from '../lib/servicio-atascado';
+import { esTipoEnCurso } from '../lib/servicio-en-curso-admin';
+import {
+  AdminServicioError,
+  cancelarServicioAdmin,
+  liberarServicioAdmin,
+  listarServiciosEnCurso,
+} from '../services/admin-servicios.service';
 import { DocumentStatus, PayoutStatus } from '@prisma/client';
 import { avisosDeReserva } from '../services/reservas.service';
 import {
@@ -378,6 +385,42 @@ router.post('/stuck/:tipo/:id/cancel', async (req: Request, res: Response): Prom
   const r = await cancelarServicioAtascado(tipo, req.params['id']!);
   if (!r.ok) { res.status(400).json({ success: false, error: r.motivo ?? 'No se pudo cancelar' }); return; }
   res.json({ success: true, data: r });
+});
+
+// GET /admin/servicios-en-curso?q= — viajes, envíos, pedidos y mandados con
+// conductor, uno a uno, con los códigos que el conductor necesita para
+// avanzar. «Liberar conductor» cancela TODO lo que lleva; esto actúa sobre uno.
+router.get('/servicios-en-curso', async (req: Request, res: Response): Promise<void> => {
+  const q = typeof req.query['q'] === 'string' ? req.query['q'].slice(0, 80) : undefined;
+  res.json({ success: true, data: await listarServiciosEnCurso(q) });
+});
+
+// POST /admin/servicios-en-curso/:tipo/:id/liberar — se lo quita a su conductor
+// y busca otro. POST …/cancelar — lo cierra y avisa a todos.
+router.post('/servicios-en-curso/:tipo/:id/:accion', async (req: Request, res: Response): Promise<void> => {
+  const { tipo, id, accion } = req.params as { tipo: string; id: string; accion: string };
+  if (!esTipoEnCurso(tipo)) {
+    res.status(400).json({ success: false, error: 'Tipo de servicio desconocido' });
+    return;
+  }
+  if (accion !== 'liberar' && accion !== 'cancelar') {
+    res.status(404).json({ success: false, error: 'Acción desconocida' });
+    return;
+  }
+  try {
+    if (accion === 'liberar') await liberarServicioAdmin(tipo, id);
+    else await cancelarServicioAdmin(tipo, id);
+    res.json({ success: true });
+  } catch (e) {
+    if (e instanceof AdminServicioError) {
+      res.status(e.status).json({ success: false, error: e.message });
+      return;
+    }
+    // Express 4 no atrapa el rechazo de un manejador async: sin esto la
+    // petición se quedaba colgada y el panel sin respuesta.
+    console.error(`[Admin] ${accion} ${tipo} ${id} falló:`, e);
+    res.status(500).json({ success: false, error: 'No se pudo completar la acción. Intenta de nuevo.' });
+  }
 });
 
 // POST /admin/drivers/:id/compliance/clear — desbloqueo manual del kill-switch
@@ -1277,6 +1320,7 @@ const PANEL_HTML = `<!DOCTYPE html>
     <div id="msg"></div>
     <nav class="tabs">
       <button data-tab="metrics" class="active" onclick="show('metrics')">Métricas</button>
+      <button data-tab="encurso" onclick="show('encurso')">En curso</button>
       <button data-tab="docs" onclick="show('docs')">Verificaciones</button>
       <button data-tab="drivers" onclick="show('drivers')">Conductores</button>
       <button data-tab="clients" onclick="show('clients')">Clientes</button>
@@ -1316,6 +1360,21 @@ const PANEL_HTML = `<!DOCTYPE html>
       </p>
       <button class="btn-sm" onclick="loadDiagnostics()">Probar ahora</button>
       <div id="diagnostics" style="margin-top:12px"></div>
+    </section>
+
+    <section id="tab-encurso" style="display:none">
+      <p style="color:#64748b;font-size:13px;margin:0 0 10px">
+        Viajes, envíos, pedidos y mandados que tienen conductor y todavía no terminan.
+        Si el cliente o el negocio no contesta, aquí está el <strong>código</strong> que el
+        conductor necesita para avanzar. <strong>Liberar</strong> se lo quita a ese conductor y
+        busca otro (solo antes de recoger); <strong>Cancelar</strong> lo cierra y avisa a todos.
+      </p>
+      <form class="inline" onsubmit="event.preventDefault(); loadEnCurso()">
+        <div><label>Buscar por referencia, cliente o conductor</label><input id="encurso-q" placeholder="Ej: NX-7754, Ana, 3001112233…" /></div>
+        <div><button type="submit" style="width:auto">Buscar</button></div>
+      </form>
+      <table><thead><tr><th>Servicio</th><th>Estado</th><th>Conductor</th><th>Cliente</th><th>Qué es</th><th>Códigos</th><th>Acciones</th></tr></thead>
+      <tbody id="encurso-body"><tr><td colspan="7" class="empty">Cargando…</td></tr></tbody></table>
     </section>
 
     <section id="tab-docs" style="display:none">
@@ -1689,7 +1748,7 @@ function show(tab) {
   const sec = document.getElementById('tab-' + tab);
   if (sec) sec.style.display = 'block';
   for (const b of document.querySelectorAll('nav.tabs button')) b.classList.toggle('active', b.dataset.tab === tab);
-  const cargar = ({ metrics: loadMetrics, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
+  const cargar = ({ metrics: loadMetrics, encurso: loadEnCurso, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
   // Sin la guarda, añadir una pestaña y olvidar su cargador reventaba show()
   // ENTERO: no se abría ninguna sección y no aparecía ningún mensaje. Ahora
   // la pestaña se abre y dice qué falta.
@@ -2205,6 +2264,68 @@ function loadClients() {
         '</td><td>' + (KYC_LABEL[c.kycStatus] || c.kycStatus) + '</td><td>' + when(c.createdAt) + '</td><td>' + btns + '</td></tr>';
     }).join('');
   }).catch((e) => showMsg(e.message, true));
+}
+// ── Servicios en curso ──────────────────────────────────────────────────────
+// Uno a uno, con los códigos. «Liberar conductor» (pestaña Conductores) cancela
+// TODO lo que lleva; aquí se actúa sobre un solo servicio.
+function loadEnCurso() {
+  const tb = document.getElementById('encurso-body');
+  const q = (document.getElementById('encurso-q').value || '').trim();
+  api('/admin/servicios-en-curso' + (q ? '?q=' + encodeURIComponent(q) : '')).then((rows) => {
+    rows = Array.isArray(rows) ? rows : [];
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="7" class="empty">' +
+        (q ? 'Nada coincide con esa búsqueda.' : 'No hay servicios en curso ahora mismo.') + '</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map((f) => {
+      const codigos = (f.codigos || []).length
+        ? f.codigos.map((c) => '<div style="margin-bottom:4px"><span class="muted">' + esc(c.etiqueta) +
+            '</span><br><strong style="font-size:20px;letter-spacing:3px;font-family:monospace">' + esc(c.valor) +
+            '</strong><br><span class="muted" style="font-size:11px">lo da ' + esc(c.quienLoDa) + '</span></div>').join('')
+        : '<span class="muted">No necesita código</span>';
+      const liberar = f.motivoNoLiberar
+        ? '<button class="btn-sm" disabled title="' + esc(f.motivoNoLiberar) + '" style="opacity:.45">Liberar</button>'
+        : '<button class="btn-sm" style="background:#e0f2f1;color:#00695c" data-tipo="' + esc(f.tipo) +
+          '" data-id="' + esc(f.id) + '" data-ref="' + esc(f.ref) + '" onclick="liberarEnCurso(this)">Liberar</button>';
+      const cancelar = f.motivoNoCancelar
+        ? '<button class="btn-sm" disabled title="' + esc(f.motivoNoCancelar) + '" style="opacity:.45">Cancelar</button>'
+        : '<button class="btn-sm" style="background:#dc2626;color:#fff" data-tipo="' + esc(f.tipo) +
+          '" data-id="' + esc(f.id) + '" data-ref="' + esc(f.ref) + '" onclick="cancelarEnCurso(this)">Cancelar</button>';
+      const nota = f.motivoNoLiberar
+        ? '<div class="muted" style="font-size:11px;margin-top:4px;max-width:240px">' + esc(f.motivoNoLiberar) + '</div>'
+        : '';
+      return '<tr><td><strong>' + esc(f.nombre) + '</strong><br><span class="muted">' + esc(f.ref) + '</span></td>' +
+        '<td>' + esc(f.estadoLegible) + '<br><span class="muted">hace ' + esc(minutosLegibles(f.minutos)) + '</span></td>' +
+        '<td>' + esc(f.conductor.nombre) + '<br><span class="muted">' + esc(f.conductor.telefono) + '</span></td>' +
+        '<td>' + esc(f.cliente.nombre) + '<br><span class="muted">' + esc(f.cliente.telefono) + '</span></td>' +
+        '<td>' + esc(f.detalle) + '</td><td>' + codigos + '</td>' +
+        '<td>' + liberar + ' ' + cancelar + nota + '</td></tr>';
+    }).join('');
+  }).catch((e) => {
+    tb.innerHTML = '<tr><td colspan="7" class="empty" style="color:#b91c1c">No se pudo cargar: ' + esc(e.message) + '</td></tr>';
+  });
+}
+function accionEnCurso(btn, accion) {
+  btn.disabled = true;
+  api('/admin/servicios-en-curso/' + btn.dataset.tipo + '/' + encodeURIComponent(btn.dataset.id) + '/' + accion, { method: 'POST' })
+    .then(() => {
+      showMsg(accion === 'liberar'
+        ? 'Listo: se le quitó al conductor y ya se está buscando otro.'
+        : 'Servicio cancelado. Se avisó al cliente y al conductor.', false);
+      loadEnCurso();
+    })
+    .catch((e) => { btn.disabled = false; showMsg(e.message, true); });
+}
+function liberarEnCurso(btn) {
+  if (!confirm('¿Liberar ' + btn.dataset.ref + '? Se le quita a este conductor y se busca otro. ' +
+               'Al cliente le llega un aviso de que buscamos otro conductor.')) return;
+  accionEnCurso(btn, 'liberar');
+}
+function cancelarEnCurso(btn) {
+  if (!confirm('¿Cancelar ' + btn.dataset.ref + '? Queda cerrado y se les avisa al cliente y al conductor. ' +
+               'No se puede deshacer.')) return;
+  accionEnCurso(btn, 'cancelar');
 }
 function setClientKyc(id, status) {
   api('/admin/clients/' + id + '/kyc', { method: 'POST', body: JSON.stringify({ status: status }) })

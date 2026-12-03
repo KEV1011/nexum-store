@@ -1062,7 +1062,7 @@ describe('el panel actuando sobre lo que muestra', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas };`,
+      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
     const fn = crear(documentoFalso, {}, fetchFalso, almacen(), almacen(), () => 0);
     return { fn, el, documentoFalso };
@@ -1084,6 +1084,38 @@ describe('el panel actuando sobre lo que muestra', () => {
     expect(html).toContain('Ana');
     expect(html).toContain("cancelarAtascado('mandado','e1')");
     expect(html).toContain('1 día 1 h');
+  });
+
+  it('«En curso» enseña el código y apaga «Liberar» cuando ya recogió', async () => {
+    const base = {
+      conductor: { id: 'd1', nombre: 'Steve', telefono: '+573001112233' },
+      cliente: { nombre: 'Ana', telefono: '+573009998877' }, minutos: 30, motivoNoCancelar: null,
+    };
+    const { fn, el } = montar({
+      '/admin/servicios-en-curso': [
+        {
+          ...base, tipo: 'order', nombre: 'Pedido', id: 'o1', ref: 'NX-7754', estado: 'IN_TRANSIT',
+          estadoLegible: 'Llevando el pedido', detalle: "D'Luis → Calle 5",
+          codigos: [{ etiqueta: 'Código de entrega', valor: '4821', quienLoDa: 'el cliente' }],
+          motivoNoLiberar: 'El repartidor ya recogió el pedido: no se puede pasar a otro.',
+        },
+        {
+          ...base, tipo: 'errand', nombre: 'Mandado', id: 'e1', ref: 'MD-1', estado: 'ACCEPTED',
+          estadoLegible: 'Va a comprar', detalle: 'Acetaminofén', codigos: [], motivoNoLiberar: null,
+        },
+      ],
+    }, ['encurso-body', 'encurso-q']);
+    fn['loadEnCurso']!();
+    await esperar();
+    const html = el['encurso-body']!.innerHTML;
+    expect(html).toContain('4821');
+    expect(html).toContain('lo da el cliente');
+    // El pedido ya recogido: «Liberar» apagado y con el porqué a la vista.
+    expect(html).toMatch(/<button class="btn-sm" disabled title="El repartidor ya recogió[^"]*"[^>]*>Liberar/);
+    // El mandado sin recoger: se puede liberar, por data-* (sin texto en el onclick).
+    expect(html).toContain('data-tipo="errand" data-id="e1" data-ref="MD-1" onclick="liberarEnCurso(this)"');
+    expect(html).toContain('No necesita código');
+    expect(html).not.toMatch(/onclick="[^"]*D&#39;Luis/);
   });
 
   it('dice el tiempo de espera en palabras', () => {
