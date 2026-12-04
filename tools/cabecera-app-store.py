@@ -6,7 +6,7 @@ direcciones) que `capturas-app-store.py`, para que el encabezado y las
 capturas se vean de la misma familia. Nada de ilustraciones estiradas: los
 renders de la app miden 192 px y a este tamaño saldrían borrosos.
 
-La marca se dibuja con los trazos de `zipa-mark.svg` (vector), no con el PNG.
+La marca es el ícono real de la app (`AppCliente/assets/icons/app_icon.png`).
 
 Uso: python3.13 tools/cabecera-app-store.py
 """
@@ -33,33 +33,17 @@ TELEFONOS = [
 
 
 def marca(lado: int) -> Image.Image:
-    """El ícono de la app: cuadro verde redondeado con la Z y la corona.
-
-    Coordenadas de `zipa-mark.svg` (64 x 64), dibujadas 4 veces más grandes
-    y reducidas, para que los bordes salgan limpios.
+    """El ícono REAL de la app (el que sale en la tienda), con las esquinas
+    redondeadas como lo dibuja iOS. Uno dibujado aparte acabaría con otro
+    verde: pasó, y el encabezado no se parecía al ícono de al lado.
     """
-    s = lado * 4 / 64
-    im = Image.new('RGBA', (lado * 4, lado * 4), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle([0, 0, lado * 4 - 1, lado * 4 - 1], round(lado * 4 * 0.225), fill=cap.VERDE)
-    grosor = round(9 * s)
-
-    def trazo(p0, p1, color):
-        a = (p0[0] * s, p0[1] * s)
-        b = (p1[0] * s, p1[1] * s)
-        d.line([a, b], fill=color, width=grosor)
-        r = grosor / 2
-        for x, y in (a, b):  # puntas redondas, como stroke-linecap="round"
-            d.ellipse([x - r, y - r, x + r, y + r], fill=color)
-
-    trazo((17, 20), (47, 20), (255, 255, 255))
-    trazo((45, 22), (19, 42), (234, 247, 241))
-    trazo((17, 44), (47, 44), (214, 239, 228))
-    d.polygon([(x * s, y * s) for x, y in ((21, 14.5), (26, 7), (32, 12.5), (38, 7), (43, 14.5))],
-              fill=(242, 199, 92))
-    r = 1.6 * s
-    d.ellipse([32 * s - r, 10 * s - r, 32 * s + r, 10 * s + r], fill=(255, 246, 220))
-    return im.resize((lado, lado), Image.LANCZOS)
+    icono = Image.open(RAIZ / 'AppCliente/assets/icons/app_icon.png').convert('RGBA')
+    icono = icono.resize((lado, lado), Image.LANCZOS)
+    mascara = Image.new('L', (lado * 4, lado * 4), 0)
+    ImageDraw.Draw(mascara).rounded_rectangle(
+        [0, 0, lado * 4 - 1, lado * 4 - 1], round(lado * 4 * 0.225), fill=255)
+    icono.putalpha(mascara.resize((lado, lado), Image.LANCZOS))
+    return icono
 
 
 def fondo(ancho: int, alto: int) -> Image.Image:
