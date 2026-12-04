@@ -10,7 +10,7 @@ Datos personales: las direcciones que se ven en las capturas NO se publican.
 Se tapan con el color exacto del fondo de su tarjeta (un borrón se ve como
 una mancha) y, donde la tarjeta quedaría vacía, se escribe un lugar público.
 
-Uso: python3.13 tools/capturas-app-store.py
+Uso: python3.13 tools/capturas-app-store.py [cliente|conductor]
 """
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -18,7 +18,6 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 RAIZ = Path(__file__).resolve().parent.parent
 FUENTES = RAIZ / 'AppCliente/assets/fonts'
 SUBIDAS = Path('/root/.claude/uploads/f974d00d-4341-5314-99bd-4429b64112fa')
-SALIDA = RAIZ / 'docs/app-store/capturas-cliente'
 
 ANCHO, ALTO = 1290, 2796
 # iPhone de pantalla mediana con isla: 6,3" (16 Pro/17) y 6,1" (15/16).
@@ -33,7 +32,8 @@ AZUL = (92, 124, 255)
 
 # Retoques de cada captura, en px de la captura original (1170 x 2532).
 #   ('tapar', (x0, y0, x1, y1), color)       → rectángulo del color del fondo
-#   ('texto', (x, y), texto, tamaño, color)  → texto encima
+#   ('texto', (x, y), texto, tamaño, color[, fuente, ancla]) → texto encima
+#   ('placa', (x0, y0, x1, y1), texto)       → placa del vehículo reescrita
 RETOQUES = {
     '571e3c7d-image.png': [
         ('tapar', (176, 424, 945, 472), (57, 73, 171)),
@@ -47,10 +47,24 @@ RETOQUES = {
         ('barra', (40, 2232, 163, 2290)),
         ('barra', (1070, 2232, 1135, 2290)),
     ],
+    # App del conductor: el nombre y la placa son de un conductor real.
+    # Medidos contra la captura (Inter Bold 49 y ExtraBold 43 con 6 px de
+    # espacio entre letras) para que el texto nuevo no se note.
+    '45f5557b-image.png': [
+        ('tapar', (440, 1885, 640, 1950), (26, 29, 39)),
+        ('texto', (448, 1931), 'Carlos', 49, (226, 232, 240), 'Inter-Bold.ttf', 'ls'),
+    ],
+    'ce6b8802-image.png': [
+        ('tapar', (440, 316, 640, 381), (26, 29, 39)),
+        ('texto', (448, 362), 'Carlos', 49, (226, 232, 240), 'Inter-Bold.ttf', 'ls'),
+    ],
+    '65bb3658-image.png': [
+        ('placa', (805, 915, 1045, 976), 'ZPA123'),
+    ],
 }
 
 # (archivo, línea blanca, línea de color, bajada, color del brillo)
-CAPTURAS = [
+CAPTURAS_CLIENTE = [
     ('d74523fc-image.png', 'Todo tu día,', 'en una sola app',
      'Taxi, comida, envíos y mandados', VERDE),
     ('571e3c7d-image.png', 'Pide tu taxi', 'en segundos',
@@ -62,6 +76,22 @@ CAPTURAS = [
     ('05af7000-image.png', 'Viaja tranquilo,', 'siempre acompañado',
      'Contacto de confianza y botón SOS', VERDE),
 ]
+
+CAPTURAS_CONDUCTOR = [
+    ('45f5557b-image.png', 'Recibe viajes', 'cerca de ti',
+     'Pasajeros, pedidos y mandados en tu ciudad', AMARILLO),
+    ('ce6b8802-image.png', 'Tú decides', 'qué recibes',
+     'Viajes por puestos, reservas y encargos', AZUL),
+    ('710323bd-image.png', 'Tus ganancias,', 'al día',
+     'Ve lo que ganas en cada viaje', VERDE),
+    ('65bb3658-image.png', 'Tus documentos,', 'desde la app',
+     'Sube tus papeles y la foto de tu vehículo', NARANJA),
+]
+
+APPS = {
+    'cliente': (CAPTURAS_CLIENTE, RAIZ / 'docs/app-store/capturas-cliente'),
+    'conductor': (CAPTURAS_CONDUCTOR, RAIZ / 'docs/app-store/capturas-conductor'),
+}
 
 
 def fuente(nombre: str, tam: int) -> ImageFont.FreeTypeFont:
@@ -113,9 +143,21 @@ def retocar(captura: Image.Image, archivo: str) -> Image.Image:
             d.rectangle(paso[1], fill=paso[2])
         elif paso[0] == 'barra':
             repintar_barra(captura, paso[1])
+        elif paso[0] == 'placa':
+            _, caja, texto = paso
+            d.rectangle(caja, fill=(255, 214, 10))
+            f = fuente('Inter-ExtraBold.ttf', 43)
+            espacio = 6
+            ancho = sum(f.getlength(c) for c in texto) + espacio * (len(texto) - 1)
+            x = (caja[0] + caja[2]) / 2 - ancho / 2
+            for c in texto:
+                d.text((x, 962), c, font=f, fill=(17, 24, 39), anchor='ls')
+                x += f.getlength(c) + espacio
         else:
-            _, pos, texto, tam, color = paso
-            d.text(pos, texto, font=fuente('Inter-Regular.ttf', tam), fill=color)
+            _, pos, texto, tam, color, *resto = paso
+            nombre = resto[0] if resto else 'Inter-Regular.ttf'
+            ancla = resto[1] if len(resto) > 1 else 'la'
+            d.text(pos, texto, font=fuente(nombre, tam), fill=color, anchor=ancla)
     return captura
 
 
@@ -149,7 +191,7 @@ def telefono(captura: Image.Image, ancho_pantalla: int) -> Image.Image:
     return cuerpo
 
 
-def componer(archivo, blanca, color_txt, bajada, color, n) -> None:
+def componer(archivo, blanca, color_txt, bajada, color, n, app, salida) -> None:
     captura = retocar(Image.open(SUBIDAS / archivo).convert('RGB'), archivo)
     lienzo = fondo(color).convert('RGBA')
     d = ImageDraw.Draw(lienzo)
@@ -181,7 +223,7 @@ def componer(archivo, blanca, color_txt, bajada, color, n) -> None:
     lienzo.alpha_composite(tel, (x, arriba))
 
     final = lienzo.convert('RGB')
-    destino = SALIDA / f'{n}-cliente-1290x2796.png'
+    destino = salida / f'{n}-{app}-1290x2796.png'
     final.save(destino, optimize=True)
     print(destino)
     # Los mismos diseños en los tamaños de iPhone de pantalla MEDIANA
@@ -192,12 +234,15 @@ def componer(archivo, blanca, color_txt, bajada, color, n) -> None:
         tw, th = round(ANCHO * escala), round(ALTO * escala)
         im = final.resize((tw, th), Image.LANCZOS)
         x0, y0 = (tw - w) // 2, (th - h) // 2
-        carpeta = SALIDA / f'mediana-{w}x{h}'
+        carpeta = salida / f'mediana-{w}x{h}'
         carpeta.mkdir(exist_ok=True)
-        im.crop((x0, y0, x0 + w, y0 + h)).save(carpeta / f'{n}-cliente-{w}x{h}.png', optimize=True)
+        im.crop((x0, y0, x0 + w, y0 + h)).save(carpeta / f'{n}-{app}-{w}x{h}.png', optimize=True)
 
 
 if __name__ == '__main__':
-    SALIDA.mkdir(parents=True, exist_ok=True)
-    for i, (a, b, c, baj, col) in enumerate(CAPTURAS, start=1):
-        componer(a, b, c, baj, col, i)
+    import sys
+    for app in (sys.argv[1:] or ['cliente', 'conductor']):
+        capturas, salida = APPS[app]
+        salida.mkdir(parents=True, exist_ok=True)
+        for i, (a, b, c, baj, col) in enumerate(capturas, start=1):
+            componer(a, b, c, baj, col, i, app, salida)
