@@ -8,7 +8,7 @@ renders de la app miden 192 px y a este tamaño saldrían borrosos.
 
 La marca es el ícono real de la app (`AppCliente/assets/icons/app_icon.png`).
 
-Uso: python3.13 tools/cabecera-app-store.py
+Uso: python3.13 tools/cabecera-app-store.py [cliente|conductor]
 """
 import importlib.util
 from pathlib import Path
@@ -20,24 +20,33 @@ _spec = importlib.util.spec_from_file_location('capturas', RAIZ / 'tools/captura
 cap = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cap)
 
-SALIDA = RAIZ / 'docs/app-store/cabecera-cliente'
 BLANCO = (255, 255, 255)
 
-# (captura, color del brillo detrás) — de izquierda a derecha; la del
-# centro va delante.
-TELEFONOS = [
-    ('571e3c7d-image.png', cap.AMARILLO),
-    ('d74523fc-image.png', cap.VERDE),
-    ('64f2e9b9-image.png', cap.NARANJA),
-]
+# Por app: ícono, capturas (izquierda, centro —va delante—, derecha) y textos.
+APPS = {
+    'cliente': {
+        'icono': 'AppCliente/assets/icons/app_icon.png',
+        'telefonos': ['571e3c7d-image.png', 'd74523fc-image.png', '64f2e9b9-image.png'],
+        'blanca': 'Todo tu día,', 'color': 'en una sola app',
+        'bajada': 'Taxi, comida, envíos y mandados en tu ciudad',
+        'bajada_corta': 'Taxi, comida, envíos y mandados',
+    },
+    'conductor': {
+        'icono': 'AppTransport/assets/icons/app_icon.png',
+        'telefonos': ['45f5557b-image.png', 'ce6b8802-image.png', '710323bd-image.png'],
+        'blanca': 'Recibe viajes', 'color': 'cerca de ti',
+        'bajada': 'Pasajeros, pedidos y mandados en tu ciudad',
+        'bajada_corta': 'Pasajeros, pedidos y mandados',
+    },
+}
 
 
-def marca(lado: int) -> Image.Image:
+def marca(lado: int, ruta: str = 'AppCliente/assets/icons/app_icon.png') -> Image.Image:
     """El ícono REAL de la app (el que sale en la tienda), con las esquinas
     redondeadas como lo dibuja iOS. Uno dibujado aparte acabaría con otro
     verde: pasó, y el encabezado no se parecía al ícono de al lado.
     """
-    icono = Image.open(RAIZ / 'AppCliente/assets/icons/app_icon.png').convert('RGBA')
+    icono = Image.open(RAIZ / ruta).convert('RGBA')
     icono = icono.resize((lado, lado), Image.LANCZOS)
     mascara = Image.new('L', (lado * 4, lado * 4), 0)
     ImageDraw.Draw(mascara).rounded_rectangle(
@@ -73,16 +82,16 @@ def poner_telefono(lienzo: Image.Image, archivo: str, ancho_pantalla: int, x_cen
     lienzo.alpha_composite(tel, (x, arriba))
 
 
-def tres_telefonos(lienzo, x_centro, ancho_frente, arriba_frente, separacion):
+def tres_telefonos(lienzo, telefonos, x_centro, ancho_frente, arriba_frente, separacion):
     ancho_lado = round(ancho_frente * 0.88)
     baja = round(ancho_frente * 0.16)
-    (izq, _), (centro, _), (der, _) = TELEFONOS
+    izq, centro, der = telefonos
     poner_telefono(lienzo, izq, ancho_lado, x_centro - separacion, arriba_frente + baja)
     poner_telefono(lienzo, der, ancho_lado, x_centro + separacion, arriba_frente + baja)
     poner_telefono(lienzo, centro, ancho_frente, x_centro, arriba_frente)
 
 
-def grande() -> Image.Image:
+def grande(a: dict) -> Image.Image:
     """5244 x 2950: todo centrado (marca, titular, y los teléfonos debajo)."""
     W, H = 5244, 2950
     lienzo = fondo(W, H).convert('RGBA')
@@ -91,25 +100,25 @@ def grande() -> Image.Image:
     f_tit = cap.fuente('Sora-ExtraBold.ttf', 200)
     f_baj = cap.fuente('Inter-SemiBold.ttf', 92)
     lado = 230
-    blanca, verde = 'Todo tu día, ', 'en una sola app'
+    blanca, verde = a['blanca'] + ' ', a['color']
     w_tit = d.textlength(blanca, font=f_tit) + d.textlength(verde, font=f_tit)
     hueco = 70
     total = lado + hueco + w_tit
     x = (W - total) / 2
     y = 170
-    lienzo.alpha_composite(marca(lado), (round(x), y))
+    lienzo.alpha_composite(marca(lado, a['icono']), (round(x), y))
     x_txt = x + lado + hueco
     y_txt = y + (lado - 230) / 2
     d.text((x_txt, y_txt), blanca, font=f_tit, fill=BLANCO)
     d.text((x_txt + d.textlength(blanca, font=f_tit), y_txt), verde, font=f_tit, fill=cap.VERDE)
-    bajada = 'Taxi, comida, envíos y mandados en tu ciudad'
+    bajada = a['bajada']
     d.text(((W - d.textlength(bajada, font=f_baj)) / 2, y + lado + 70), bajada, font=f_baj, fill=cap.GRIS)
 
-    tres_telefonos(lienzo, W // 2, 1080, 760, 1260)
+    tres_telefonos(lienzo, a['telefonos'], W // 2, 1080, 760, 1260)
     return lienzo
 
 
-def ancho() -> Image.Image:
+def ancho(a: dict) -> Image.Image:
     """3840 x 1646: texto a la izquierda, teléfonos a la derecha."""
     W, H = 3840, 1646
     lienzo = fondo(W, H).convert('RGBA')
@@ -117,23 +126,27 @@ def ancho() -> Image.Image:
 
     x = 230
     lado = 200
-    lienzo.alpha_composite(marca(lado), (x, 330))
+    lienzo.alpha_composite(marca(lado, a['icono']), (x, 330))
     f_tit = cap.fuente('Sora-ExtraBold.ttf', 150)
     f_baj = cap.fuente('Inter-SemiBold.ttf', 68)
     y = 330 + lado + 70
-    d.text((x, y), 'Todo tu día,', font=f_tit, fill=BLANCO)
+    d.text((x, y), a['blanca'], font=f_tit, fill=BLANCO)
     y += 178
-    d.text((x, y), 'en una sola app', font=f_tit, fill=cap.VERDE)
+    d.text((x, y), a['color'], font=f_tit, fill=cap.VERDE)
     y += 210
-    d.text((x, y), 'Taxi, comida, envíos y mandados', font=f_baj, fill=cap.GRIS)
+    d.text((x, y), a['bajada_corta'], font=f_baj, fill=cap.GRIS)
 
-    tres_telefonos(lienzo, 2660, 700, 200, 720)
+    tres_telefonos(lienzo, a['telefonos'], 2660, 700, 200, 720)
     return lienzo
 
 
 if __name__ == '__main__':
-    SALIDA.mkdir(parents=True, exist_ok=True)
-    for nombre, im in (('cabecera-5244x2950.png', grande()), ('cabecera-3840x1646.png', ancho())):
-        destino = SALIDA / nombre
-        im.convert('RGB').save(destino, optimize=True)
-        print(destino, im.size)
+    import sys
+    for app in (sys.argv[1:] or list(APPS)):
+        salida = RAIZ / f'docs/app-store/cabecera-{app}'
+        salida.mkdir(parents=True, exist_ok=True)
+        a = APPS[app]
+        for nombre, im in (('cabecera-5244x2950.png', grande(a)), ('cabecera-3840x1646.png', ancho(a))):
+            destino = salida / nombre
+            im.convert('RGB').save(destino, optimize=True)
+            print(destino, im.size)
