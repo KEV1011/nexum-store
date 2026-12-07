@@ -118,5 +118,24 @@ export function liquidarViaje(
   const bruto = precioCategoria(
     tarifa, distanceKm, minutes, surgeMultiplier, recargos,
   ).fare;
-  return desglosar(conTope(bruto, distanceKm, minutes), tasaComision);
+  return repartirConServicio(
+    conTope(bruto, distanceKm, minutes), tarifa.tarifaServicio, tasaComision,
+  );
+}
+
+/**
+ * Reparte la carrera cuando la categoría tiene tarifa de servicio (el taxi).
+ *
+ * El pasajero paga carrera + servicio. La carrera entera es del conductor y
+ * el servicio entero es de ZIPA: ESA es la comisión, y reemplaza a la
+ * porcentual. Sin tarifa de servicio, el reparto de siempre.
+ */
+export function repartirConServicio(
+  carrera: number,
+  servicio: number,
+  tasaComision?: number,
+): FareBreakdown {
+  if (!(servicio > 0)) return desglosar(carrera, tasaComision);
+  const fee = Math.round(servicio);
+  return { grossFare: carrera + fee, commission: fee, netEarning: carrera };
 }

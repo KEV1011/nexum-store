@@ -63,6 +63,12 @@ export interface TarifaCategoria {
    * taxi, y solo si el municipio lo cargó. Ver `lib/tarifa-decreto.ts`.
    */
   sobre: SobreDelDecreto | null;
+  /**
+   * Tarifa de servicio de ZIPA que paga el PASAJERO aparte de la carrera.
+   * Solo el taxi la tiene: ahí ZIPA es un intermediario tecnológico y la
+   * carrera entera es del taxista (ver `tarifaServicioTaxi`). Cero = no hay.
+   */
+  tarifaServicio: number;
 }
 
 // ─── Lectura de la tarifa del decreto desde el entorno ────────────────────────
@@ -84,6 +90,29 @@ export function tarifaTaxiDelDecreto(): {
   // El tiempo es opcional: muchos decretos solo tarifan distancia.
   const porMin = leerNumeroEnv('TAXI_POR_MIN_COP') ?? 0;
   return { banderazo, porKm, porMin, minimo };
+}
+
+/**
+ * Tarifa de servicio de ZIPA en cada viaje de taxi, en pesos.
+ *
+ * DECISIÓN DEL DUEÑO (diciembre de 2026): en el taxi ZIPA actúa como
+ * intermediario tecnológico. El pasajero paga la tarifa del decreto, que es
+ * ENTERA del taxista, y además $500 por usar la plataforma, que son de ZIPA y
+ * reemplazan la comisión porcentual en esta categoría. Se le muestra aparte y
+ * por su nombre: un precio $500 más alto que la tabla del taxi, sin
+ * explicación, se lee como un cobro de más.
+ *
+ * Por variable para poder apagarla (0) o cambiarla sin desplegar código. Se
+ * advirtió el riesgo: el decreto no tiene un renglón por pedir el taxi por
+ * aplicación.
+ */
+/** «$1.500»: con punto de miles, como se escribe en Colombia. */
+function pesos(valor: number): string {
+  return `$${String(Math.round(valor)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
+}
+
+export function tarifaServicioTaxi(): number {
+  return Math.round(leerNumeroEnv('TAXI_TARIFA_SERVICIO_COP') ?? 500);
 }
 
 export type ModoTarifaTaxi = 'decreto-por-km' | 'decreto-por-zonas' | 'generica';
@@ -111,6 +140,7 @@ export function modoTarifaTaxi(): ModoTarifaTaxi {
 export function tablaTarifas(): Record<CategoriaViaje, TarifaCategoria> {
   const decreto = tarifaTaxiDelDecreto();
   const sobre = sobreDelDecreto();
+  const servicio = tarifaServicioTaxi();
 
   return {
     TAXI: {
@@ -120,13 +150,18 @@ export function tablaTarifas(): Record<CategoriaViaje, TarifaCategoria> {
       // REALMENTE cargada. Con la genérica, decirlo sería afirmar que el
       // precio es el oficial del municipio cuando lo estamos poniendo
       // nosotros — y eso, en un servicio público regulado, no es un matiz.
-      descripcion: decreto != null
-        ? 'Servicio público con tarifa autorizada'
-        : sobre != null
-          // Dentro del rango del decreto, pero no es su casilla exacta: la
-          // tabla de sectores necesita saber en qué barrio cae cada punta.
-          ? 'Servicio público · precio dentro de la tarifa oficial'
-          : 'Servicio público',
+      // Con tarifa de servicio se dice en la misma línea: la app instalada
+      // pinta esta descripción tal cual, y es lo que explica por qué el
+      // precio es $500 más alto que la tabla que lleva el taxista.
+      descripcion: servicio > 0
+        ? `${decreto != null ? 'Tarifa autorizada' : sobre != null ? 'Tarifa oficial' : 'Servicio público'} + ${pesos(servicio)} de servicio ZIPA`
+        : decreto != null
+          ? 'Servicio público con tarifa autorizada'
+          : sobre != null
+            // Dentro del rango del decreto, pero no es su casilla exacta: la
+            // tabla de sectores necesita saber en qué barrio cae cada punta.
+            ? 'Servicio público · precio dentro de la tarifa oficial'
+            : 'Servicio público',
       capacidad: 4,
       banderazo: decreto?.banderazo ?? FARE_BASE,
       porKm: decreto?.porKm ?? FARE_PER_KM,
@@ -140,6 +175,7 @@ export function tablaTarifas(): Record<CategoriaViaje, TarifaCategoria> {
       regulada: decreto != null || sobre != null,
       tiposVehiculo: ['TAXI'],
       sobre,
+      tarifaServicio: servicio,
     },
     PARTICULAR: {
       categoria: 'PARTICULAR',
@@ -155,6 +191,7 @@ export function tablaTarifas(): Record<CategoriaViaje, TarifaCategoria> {
       regulada: false,
       tiposVehiculo: ['PARTICULAR'],
       sobre: null,
+      tarifaServicio: 0,
     },
     MOTO: {
       categoria: 'MOTO',
@@ -172,6 +209,7 @@ export function tablaTarifas(): Record<CategoriaViaje, TarifaCategoria> {
       regulada: false,
       tiposVehiculo: ['MOTO'],
       sobre: null,
+      tarifaServicio: 0,
     },
   };
 }

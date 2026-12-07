@@ -1587,7 +1587,15 @@ class _CategoryCard extends StatelessWidget {
                     // La tarifa del taxi la fija el decreto municipal. Decirlo
                     // es parte de por qué el servicio es legal, y explica que
                     // su precio no baje aunque otra categoría cueste menos.
-                    if (opcion.regulada)
+                    if (opcion.tarifaServicio > 0)
+                      Text(
+                        'Incluye ${CurrencyFormatter.format(
+                          opcion.tarifaServicio.toDouble(),
+                        )} de servicio',
+                        style: TextStyle(
+                            fontSize: 10, color: context.textTertiaryColor),
+                      )
+                    else if (opcion.regulada)
                       Text(
                         'Tarifa autorizada',
                         style: TextStyle(
