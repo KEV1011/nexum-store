@@ -4,7 +4,8 @@
  *
  * DE DÓNDE SALE ESTO
  * ------------------
- * Del **Decreto 003 del 9 de enero de 2026** de la Alcaldía de Pamplona, que
+ * Del **Decreto del 9 de enero de 2026** de la Alcaldía de Pamplona (la tabla que
+ * llevan los taxis dice «Decreto 004»; aquí se había anotado 003), que
  * DEROGA el 049 de 2023 con el que se escribió este archivo («deroga todas las
  * disposiciones que le sean contrarias y anteriores», artículo séptimo). Es el
  * que rige el taxi en la plaza donde arranca la operación. Leerlo obligó a
@@ -17,7 +18,7 @@
  *
  * Los valores vigentes (2026), en nueve filas con seis precios distintos:
  * $6.000, $7.000, $8.000, $9.000, $10.000 y $12.000. Carrera mínima $6.000,
- * servicio por hora $35.000, recargo nocturno $1.000 desde las 9:00 PM todos
+ * servicio por hora $33.000, recargo nocturno $1.000 desde las 9:00 PM todos
  * los días y recargo de domingos y festivos $1.000 por carrera.
  *
  * NINGUNO DE ESOS NÚMEROS ESTÁ ESCRITO EN EL CÓDIGO, y es deliberado: viven en
