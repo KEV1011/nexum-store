@@ -20,6 +20,7 @@ class TripOptionEntity {
     required this.availableNearby,
     required this.disponible,
     required this.cheapest,
+    this.tarifaServicio = 0,
   });
 
   /// 'TAXI' | 'PARTICULAR' | 'MOTO'
@@ -40,6 +41,11 @@ class TripOptionEntity {
   final int availableNearby;
   final bool disponible;
   final bool cheapest;
+
+  /// Tarifa de servicio de ZIPA ya incluida en [fare] (solo el taxi). Se
+  /// enseña aparte: un precio más alto que la tabla del taxista, sin decir
+  /// por qué, se lee como un cobro de más.
+  final int tarifaServicio;
 
   bool get conRecargo => surgeMultiplier > 1.0;
 
@@ -66,6 +72,7 @@ class TripOptionEntity {
         availableNearby: (j['availableNearby'] as num?)?.toInt() ?? 0,
         disponible: j['disponible'] as bool? ?? false,
         cheapest: j['cheapest'] as bool? ?? false,
+        tarifaServicio: (j['tarifaServicio'] as num?)?.toInt() ?? 0,
       );
 }
 

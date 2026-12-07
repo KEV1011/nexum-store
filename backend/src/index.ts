@@ -25,8 +25,8 @@ import { prisma } from './lib/prisma';
 import { pagoEnLineaDisponible } from './services/payment.service';
 import { isSmsSenderConfigured } from './services/sms.service';
 import { otpMode, otpEnRiesgo, demoRevisionActiva } from './services/otp.service';
-import { configRecargos } from './lib/tarifa-decreto';
-import { modoTarifaTaxi } from './lib/tarifa-categoria';
+import { configRecargos, sobreDelDecreto } from './lib/tarifa-decreto';
+import { modoTarifaTaxi, tarifaServicioTaxi } from './lib/tarifa-categoria';
 import { existsSync } from 'fs';
 
 /// Marca que deja el arranque cuando `prisma migrate deploy` falla.
@@ -211,6 +211,21 @@ app.get('/health', async (_req, res) => {
       if (r.nocturnoValor > 0) partes.push(`nocturno-desde-${r.nocturnoDesdeHora}h`);
       if (r.dominicalValor > 0) partes.push('dominical-festivo');
       return partes.length > 0 ? partes.join('+') : 'sin-configurar';
+    })(),
+    // Los NÚMEROS de la tarifa del taxi, no solo el modo: con el modo solo se
+    // sabía que había una tarifa cargada, no si era la de este año.
+    tarifaTaxiValores: (() => {
+      const s = sobreDelDecreto();
+      const r = configRecargos();
+      return {
+        minima: s?.minimo ?? null,
+        maxima: s?.maximo ?? null,
+        escalones: s?.escalones ?? [],
+        kmTope: s?.kmTope ?? null,
+        recargoNocturno: r.nocturnoValor,
+        recargoDominical: r.dominicalValor,
+        tarifaServicio: tarifaServicioTaxi(),
+      };
     })(),
     // KYC: qué proveedor de identidad corre y si el gating bloquea el "conectarse".
     kyc: kycProviderName(),

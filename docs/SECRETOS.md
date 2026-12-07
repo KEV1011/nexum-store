@@ -95,6 +95,7 @@ que derogó el 049 de 2023 — listos para copiar:
 | `TAXI_RECARGO_NOCTURNO_COP` | `1000` | Artículo segundo, desde las 9:00 PM todos los días |
 | `TAXI_RECARGO_DOMINICAL_COP` | `1000` | Artículo segundo, domingos y festivos, por carrera |
 | `TAXI_KM_CARRERA_MAXIMA` | `7` | **NO sale del decreto** — ver abajo |
+| `TAXI_TARIFA_SERVICIO_COP` | `500` (si no se pone) | **NO sale del decreto**: tarifa de servicio de ZIPA que paga el pasajero encima de la carrera. La carrera entera es del taxista y los $500 son la comisión. `0` la apaga y vuelve el 15 % |
 
 `TAXI_KM_CARRERA_MAXIMA` es el único número que lo declara quien conoce la
 plaza: a cuántos kilómetros está el trayecto urbano más largo. Sirve para

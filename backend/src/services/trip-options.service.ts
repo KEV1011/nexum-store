@@ -66,6 +66,10 @@ export interface OpcionViaje {
    * el pasajero tiene derecho a ver la línea.
    */
   recargos?: LineaRecargo[];
+  /** La carrera del taxista, sin la tarifa de servicio. Solo si hay servicio. */
+  carrera?: number;
+  /** Tarifa de servicio de ZIPA ya incluida en `fare`. Solo si hay servicio. */
+  tarifaServicio?: number;
 }
 
 export interface OpcionesViaje {
@@ -159,6 +163,9 @@ export async function getTripOptions(
       tarifa, trayecto.distanceKm, trayecto.durationMinutes, surge.multiplier,
       aplicables.total,
     );
+    // Lo que paga el pasajero: la carrera más la tarifa de servicio (solo el
+    // taxi la tiene). Se cotiza con la misma cuenta con la que se cobra.
+    const servicio = tarifa.tarifaServicio;
 
     // Una categoría puede atenderse con varios tipos de vehículo: se suman los
     // disponibles y se toma el más cercano de todos ellos.
@@ -176,8 +183,10 @@ export async function getTripOptions(
       nombre: tarifa.nombre,
       descripcion: tarifa.descripcion,
       capacidad: tarifa.capacidad,
-      fare: precio.fare,
+      fare: precio.fare + servicio,
       baseFare: precio.base,
+      // La carrera y el servicio por separado, para enseñar el desglose.
+      ...(servicio > 0 && { carrera: precio.fare, tarifaServicio: servicio }),
       surgeMultiplier: precio.surgeAplicado,
       regulada: tarifa.regulada,
       etaMinutes: cuantos > 0 ? etaDesdeMetros(distanciaMinM) : null,
@@ -268,7 +277,7 @@ export async function precioServidor(
     tarifa.regulada ? recargosDeCarrera(new Date()).total : 0,
   );
   return {
-    fare: precio.fare,
+    fare: precio.fare + tarifa.tarifaServicio,
     distanceKm: trayecto.distanceKm,
     durationMinutes: trayecto.durationMinutes,
     surge: precio.surgeAplicado,
