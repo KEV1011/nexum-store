@@ -179,6 +179,50 @@ void main() {
     test('la oferta dice que es un pedido, no un pasajero', () {
       expect(ofertaDePedido(crudo())!.servicioEtiqueta, 'Pedido');
     });
+
+    // El repartidor tiene que saber QUÉ recoger: antes la oferta solo decía
+    // «3 producto(s) de Sabor Pampero» y en el mostrador no sabía qué pedir.
+    test('enseña los productos, con opciones y nota de cocina', () {
+      final o = ofertaDePedido(
+        crudo()
+          ..['items'] = [
+            {
+              'name': 'Hamburguesa sencilla',
+              'quantity': 2,
+              'options': 'Grande · +Queso',
+              'notes': 'sin cebolla',
+            },
+            {'name': 'Gaseosa', 'quantity': 1},
+          ],
+      )!;
+      expect(o.errand!.titulo, 'Pedido A-42 · Sabor Pampero');
+      expect(
+        o.errand!.description,
+        '2× Hamburguesa sencilla · Grande · +Queso\n'
+        '   «sin cebolla»\n'
+        '1× Gaseosa',
+      );
+    });
+
+    // Un servidor anterior no manda la lista: se dice cuántos son, como antes,
+    // en vez de una lista vacía. Un producto ilegible se salta sin tumbar los
+    // demás.
+    test('sin lista cae al conteo, y un producto ilegible se salta', () {
+      expect(
+        ofertaDePedido(crudo())!.errand!.description,
+        '3 producto(s) de Sabor Pampero',
+      );
+      expect(
+        descripcionDePedido([
+          {'quantity': 1},
+          'basura',
+          {'name': 'Pizza', 'quantity': 0},
+        ]),
+        '1× Pizza',
+      );
+      expect(descripcionDePedido(const []), isNull);
+      expect(descripcionDePedido(null), isNull);
+    });
   });
 
   group('oferta de mandado', () {

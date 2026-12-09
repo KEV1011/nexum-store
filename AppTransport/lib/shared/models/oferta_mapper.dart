@@ -75,6 +75,40 @@ TripRequestEntity? ofertaDeViaje(Map<String, dynamic> t) {
   }
 }
 
+String _tituloDePedido(Object? ref, String negocio) {
+  final r = ref is String ? ref.trim() : '';
+  return r.isEmpty ? 'Pedido · $negocio' : 'Pedido $r · $negocio';
+}
+
+/// Lo que hay que recoger, un producto por renglón: «2× Hamburguesa sencilla»,
+/// con sus opciones («Grande · +Queso») y la nota de cocina debajo.
+///
+/// Devuelve null si el servidor no mandó la lista (versión anterior) o si no
+/// se pudo leer ningún producto: entonces la oferta dice cuántos son, como
+/// antes, en vez de enseñar una lista vacía.
+String? descripcionDePedido(Object? items) {
+  if (items is! List) return null;
+  final renglones = <String>[];
+  for (final it in items) {
+    if (it is! Map) continue;
+    final nombre = it['name'];
+    if (nombre is! String || nombre.trim().isEmpty) continue;
+    final q = it['quantity'];
+    final cantidad = q is num && q > 0 ? q.toInt() : 1;
+    final opciones = it['options'];
+    final nota = it['notes'];
+    final b = StringBuffer('$cantidad× ${nombre.trim()}');
+    if (opciones is String && opciones.trim().isNotEmpty) {
+      b.write(' · ${opciones.trim()}');
+    }
+    if (nota is String && nota.trim().isNotEmpty) {
+      b.write('\n   «${nota.trim()}»');
+    }
+    renglones.add(b.toString());
+  }
+  return renglones.isEmpty ? null : renglones.join('\n');
+}
+
 /// La nota del pasajero, o null si no hay nada que leer.
 String? _notaLimpia(Object? v) {
   if (v is! String) return null;
@@ -131,9 +165,10 @@ TripRequestEntity? ofertaDePedido(Map<String, dynamic> o) {
       // sin saber si tenía que cobrar en la puerta.
       paymentNote: o['paymentNote'] as String?,
       errand: ErrandDetails(
-        category: ErrandCategory.other,
-        description:
-            'Pedido ${o['orderRef'] ?? ''} · $itemsCount producto(s) de $businessName',
+        category: ErrandCategory.shopping,
+        titulo: _tituloDePedido(o['orderRef'], businessName),
+        description: descripcionDePedido(o['items']) ??
+            '$itemsCount producto(s) de $businessName',
       ),
     );
   } catch (_) {

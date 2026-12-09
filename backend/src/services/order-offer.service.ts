@@ -23,6 +23,13 @@ export interface OrderRequestDTO {
   deliveryAddress: string;
   deliveryFee: number;
   itemsCount: number;
+  /**
+   * Qué hay que recoger, producto por producto. Sin esto el repartidor solo
+   * leía «3 producto(s) de BETO» y llegaba al mostrador sin saber qué pedir
+   * ni con qué comparar lo que le entregan. Opcional para no romper a nadie:
+   * las apps viejas lo ignoran.
+   */
+  items?: Array<{ name: string; quantity: number; options?: string; notes?: string }>;
   total: number;
   // Coordenadas reales para el mapa del repartidor (fallback centro Pamplona).
   businessLat: number;
@@ -55,7 +62,7 @@ export async function getOrderOfferInfo(orderId: string): Promise<{
     where: { id: orderId },
     include: {
       business: { select: { id: true, name: true, address: true, lat: true, lng: true, citySlug: true } },
-      lines: { select: { quantity: true } },
+      lines: { select: { quantity: true, productName: true, optionsSummary: true, notes: true } },
     },
   });
   if (!o) return null;
@@ -82,6 +89,12 @@ export async function getOrderOfferInfo(orderId: string): Promise<{
       deliveryAddress: o.deliveryAddress,
       deliveryFee: o.deliveryFee,
       itemsCount: o.lines.reduce((sum, l) => sum + l.quantity, 0),
+      items: o.lines.map((l) => ({
+        name: l.productName,
+        quantity: l.quantity,
+        ...(l.optionsSummary ? { options: l.optionsSummary } : {}),
+        ...(l.notes ? { notes: l.notes } : {}),
+      })),
       total: o.total,
       businessLat,
       businessLng,

@@ -35,7 +35,6 @@ import 'package:nexum_driver/features/driver_status/presentation/providers/drive
 import 'package:nexum_driver/features/driver_status/presentation/providers/service_prefs_provider.dart';
 import 'package:nexum_driver/features/profile_verification/presentation/providers/driver_profile_provider.dart';
 import 'package:nexum_driver/features/notifications/presentation/providers/notification_provider.dart';
-import 'package:nexum_driver/features/trip_requests/domain/entities/errand_details.dart';
 import 'package:nexum_driver/features/trip_requests/domain/entities/trip_request_entity.dart';
 import 'package:nexum_driver/shared/services/notification_service.dart';
 import 'package:nexum_driver/shared/services/driver_ws_service.dart';
@@ -46,6 +45,7 @@ import 'package:nexum_driver/shared/services/servicios_abiertos.dart';
 import 'package:nexum_driver/features/driver_status/presentation/widgets/servicio_abierto_sheet.dart';
 import 'package:nexum_driver/shared/services/location_service.dart';
 import 'package:nexum_driver/shared/services/push_notification_service.dart';
+import 'package:nexum_driver/shared/widgets/detalle_encargo.dart';
 import 'package:nexum_driver/shared/widgets/google_map_tiles.dart';
 import 'package:nexum_driver/shared/widgets/lupa_vidrio.dart';
 import 'package:nexum_driver/shared/widgets/vehicle_glyph.dart';
@@ -3073,7 +3073,7 @@ class _TripRequestModal extends StatelessWidget {
                         ],
                         // Detalle del mandado (solo en modo Mandado)
                         if (trip.isErrand) ...[
-                          _ErrandRequestCard(errand: trip.errand!),
+                          DetalleEncargoCard(errand: trip.errand!),
                           const SizedBox(height: AppConstants.spacingM),
                         ],
                         // Passenger header
@@ -3329,125 +3329,6 @@ class _FareChip extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Tarjeta que muestra el detalle del mandado dentro de la solicitud
-/// entrante: categoría, descripción en lenguaje natural, presupuesto
-/// autorizado para compras y notas del cliente.
-class _ErrandRequestCard extends StatelessWidget {
-  const _ErrandRequestCard({required this.errand});
-
-  final ErrandDetails errand;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final accent = errand.category.color;
-
-    return Container(
-      padding: const EdgeInsets.all(AppConstants.spacingM),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(AppConstants.radiusMedium),
-        border: Border.all(color: accent.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(errand.category.icon, size: 17, color: accent),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                errand.category.label,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
-                  color: accent,
-                ),
-              ),
-              const Spacer(),
-              if (errand.hasBudget)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Hasta ${CurrencyFormatter.format(errand.purchaseBudget!)}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            errand.description,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              height: 1.35,
-              // Del TEMA y no fijo: la oferta va sobre una tarjeta oscura en
-              // modo oscuro, y con el oscuro fijo la lista de la compra era
-              // texto negro sobre fondo negro.
-              color: context.textPrimaryColor,
-            ),
-          ),
-          if (errand.notes != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.sticky_note_2_rounded,
-                    size: 14, color: context.textSecondaryColor),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    errand.notes!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: context.textSecondaryColor,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          if (errand.hasBudget) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Icon(Icons.account_balance_wallet_rounded,
-                    size: 13, color: accent),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'El cliente paga las compras aparte. '
-                    'Guarda el comprobante.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.textSecondary,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
     );
   }
 }

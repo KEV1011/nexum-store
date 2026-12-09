@@ -60,6 +60,7 @@ class ErrandDetails {
     required this.description,
     this.purchaseBudget,
     this.notes,
+    this.titulo,
   });
 
   final ErrandCategory category;
@@ -68,6 +69,11 @@ class ErrandDetails {
   /// Presupuesto máximo autorizado por el cliente para compras (COP).
   final double? purchaseBudget;
   final String? notes;
+
+  /// Encabezado de la tarjeta cuando no es un mandado de categoría, sino un
+  /// PEDIDO a un negocio («Pedido NX-1234 · BETO»). Sin esto la tarjeta decía
+  /// «Otro», que no le dice nada al repartidor.
+  final String? titulo;
 
   bool get hasBudget => purchaseBudget != null && purchaseBudget! > 0;
 }
