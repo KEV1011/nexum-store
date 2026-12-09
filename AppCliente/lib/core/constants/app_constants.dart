@@ -2,7 +2,7 @@
 abstract final class AppConstants {
   // Nombre de la app
   static const String appName = 'ZIPA';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.0.1';
 
   // Storage keys
   static const String authTokenKey = 'auth_token';
