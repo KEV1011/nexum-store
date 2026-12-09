@@ -271,6 +271,42 @@ void main() {
       expect(o.destination.longitude, MapConstants.pamplonaCenterLng);
     });
 
+    // Reporte: el «local» salía siempre en el Pasaje La Curia (el centro de
+    // Pamplona). Sin punto de recogida no se inventa uno: se ancla en la
+    // entrega y se marca para no dibujar pin ni ofrecer navegar a él.
+    test('sin punto de recogida no se pinta en el centro de Pamplona', () {
+      final o = ofertaDeMandado(
+        crudo()
+          ..['pickupAddress'] = 'A criterio del mensajero'
+          ..['dropoffLat'] = 7.3801
+          ..['dropoffLng'] = -72.6522,
+      )!;
+      expect(o.recogidaSinPunto, isTrue);
+      expect(o.origin.latitude, 7.3801);
+      expect(o.origin.address, 'A criterio del mensajero');
+    });
+
+    test('con punto de recogida, se usa y no se marca', () {
+      final o = ofertaDeMandado(
+        crudo()
+          ..['pickupLat'] = 7.3757
+          ..['pickupLng'] = -72.6479,
+      )!;
+      expect(o.recogidaSinPunto, isFalse);
+      expect(o.origin.latitude, 7.3757);
+      // Sin punto de entrega, el destino cae a la recogida, no al centro.
+      expect(o.destination.latitude, 7.3757);
+    });
+
+    test('(0,0) es «falta el dato», no un punto', () {
+      final o = ofertaDeMandado(
+        crudo()
+          ..['pickupLat'] = 0
+          ..['pickupLng'] = 0,
+      )!;
+      expect(o.recogidaSinPunto, isTrue);
+    });
+
     test('con qué le pagan llega a la oferta, y sin método no se inventa', () {
       final conPago = crudo()..['paymentNote'] = 'Te paga por Nequi';
       expect(ofertaDeMandado(conPago)!.avisoDePago, 'Te paga por Nequi');

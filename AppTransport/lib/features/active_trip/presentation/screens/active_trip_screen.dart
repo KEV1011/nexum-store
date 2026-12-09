@@ -869,7 +869,9 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
       // adivinar que es el sitio donde recogió hace diez minutos. Es
       // exactamente lo que hacen Uber y DiDi — el pin de recogida
       // desaparece al arrancar.
-      if (!trip.isInProgress)
+      // Sin punto de recogida (mandado «a criterio del mensajero») no se
+      // inventa una gota: la dirección va escrita en la tarjeta.
+      if (!trip.isInProgress && !trip.request.recogidaSinPunto)
         Marker(
           point: originLatLng,
           width: MapPin.markerWidth,
@@ -1117,6 +1119,10 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     final destino = _destinoActual(trip);
     // Sin coordenadas no se ofrece el botón, en vez de ofrecerlo y fallar.
     if (!destino.esValido) return const SizedBox.shrink();
+    // Tampoco hacia una recogida sin punto: llevaría a un sitio inventado.
+    if (!trip.isInProgress && trip.request.recogidaSinPunto) {
+      return const SizedBox.shrink();
+    }
     final aRecoger = !trip.isInProgress;
 
     // A la IZQUIERDA, no a la derecha.

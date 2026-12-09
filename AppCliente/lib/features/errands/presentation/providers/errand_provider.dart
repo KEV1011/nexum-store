@@ -211,16 +211,22 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
     ErrandEntity errand, {
     double? pickupLat,
     double? pickupLng,
+    double? dropoffLat,
+    double? dropoffLng,
   }) async {
     state = state.copyWith(active: errand, isLoading: true);
 
     try {
-      // Ubicación del cliente (mejor esfuerzo) para anclar el matching del
-      // mandado a conductores cercanos. Si no hay GPS, el backend usa el centro.
-      final elegidas = (pickupLat != null && pickupLng != null)
+      // La recogida SOLO si se eligió en la lista o en el mapa. Antes, sin
+      // elegirla, se mandaba el GPS del cliente COMO SI fuera la recogida, y
+      // el repartidor navegaba a donde estaba el cliente pensando que ahí
+      // estaba el local. Ahora el GPS va aparte (`clienteLat/Lng`): sirve
+      // para saber la ciudad —y así el servidor ubica lo escrito, como
+      // «Parque principal»— y para buscar repartidor cerca.
+      final coords = (pickupLat != null && pickupLng != null)
           ? (pickupLat, pickupLng)
           : null;
-      final coords = elegidas ?? await _currentCoords();
+      final cliente = await _currentCoords();
       final res = await _dio.post<Map<String, dynamic>>(
         '/client/errands/request',
         data: {
@@ -233,6 +239,12 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
           if (errand.notes != null) 'notes': errand.notes,
           if (coords != null) 'pickupLat': coords.$1,
           if (coords != null) 'pickupLng': coords.$2,
+          if (dropoffLat != null && dropoffLng != null) ...{
+            'dropoffLat': dropoffLat,
+            'dropoffLng': dropoffLng,
+          },
+          if (cliente != null) 'clienteLat': cliente.$1,
+          if (cliente != null) 'clienteLng': cliente.$2,
         },
       );
 
