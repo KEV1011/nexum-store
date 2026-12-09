@@ -57,6 +57,7 @@ class TripRequestEntity {
     this.stops = const [],
     this.requiresBoardingPin = false,
     this.passengerNote,
+    this.recogidaSinPunto = false,
   });
 
   /// Identificador único de la solicitud.
@@ -186,6 +187,13 @@ class TripRequestEntity {
   /// hueco en blanco justo donde debería decir cómo le van a pagar.
   final String? paymentNote;
 
+  /// La recogida NO tiene un punto en el mapa: un mandado «a criterio del
+  /// mensajero», o una dirección escrita a mano que no se pudo ubicar. Antes
+  /// se pintaba en el centro de Pamplona (el Pasaje La Curia) y el repartidor
+  /// navegaba hasta allá; ahora no se dibuja ni se ofrece navegar a ella: la
+  /// dirección va escrita en la tarjeta.
+  final bool recogidaSinPunto;
+
   /// Cómo cobra el conductor, en una línea. Null = no hay nada que aclarar
   /// (efectivo es lo que ya espera cualquiera).
   String? get avisoDePago =>
@@ -220,6 +228,7 @@ class TripRequestEntity {
     List<TripStopEntity>? stops,
     bool? requiresBoardingPin,
     String? passengerNote,
+    bool? recogidaSinPunto,
   }) {
     return TripRequestEntity(
       id: id ?? this.id,
@@ -242,6 +251,7 @@ class TripRequestEntity {
       stops: stops ?? this.stops,
       requiresBoardingPin: requiresBoardingPin ?? this.requiresBoardingPin,
       passengerNote: passengerNote ?? this.passengerNote,
+      recogidaSinPunto: recogidaSinPunto ?? this.recogidaSinPunto,
     );
   }
 

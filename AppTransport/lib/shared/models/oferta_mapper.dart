@@ -109,6 +109,13 @@ String? descripcionDePedido(Object? items) {
   return renglones.isEmpty ? null : renglones.join('\n');
 }
 
+/// Un punto que de verdad lo es: dos números y no (0,0) («falta el dato»).
+(double, double)? _punto(Object? lat, Object? lng) {
+  if (lat is! num || lng is! num) return null;
+  if (lat == 0 && lng == 0) return null;
+  return (lat.toDouble(), lng.toDouble());
+}
+
 /// La nota del pasajero, o null si no hay nada que leer.
 String? _notaLimpia(Object? v) {
   if (v is! String) return null;
@@ -177,8 +184,8 @@ TripRequestEntity? ofertaDePedido(Map<String, dynamic> o) {
 }
 
 /// Build a [TripRequestEntity] (with [ErrandDetails]) from a raw errand
-/// JSON map received via WS. Uses Pamplona-centre placeholder coords
-/// because the WS errand payload does not include coordinates.
+/// JSON map received via WS. Sin coordenadas de recogida marca
+/// `recogidaSinPunto` en vez de inventar el centro de Pamplona.
 TripRequestEntity? ofertaDeMandado(Map<String, dynamic> e) {
   try {
     const double pamplonaCenterLat = MapConstants.pamplonaCenterLat;
@@ -189,6 +196,9 @@ TripRequestEntity? ofertaDeMandado(Map<String, dynamic> e) {
       (c) => c.name == categoryStr,
       orElse: () => ErrandCategory.other,
     );
+
+    final recogida = _punto(e['pickupLat'], e['pickupLng']);
+    final entrega = _punto(e['dropoffLat'], e['dropoffLng']);
 
     final errand = ErrandDetails(
       category: category,
@@ -207,26 +217,24 @@ TripRequestEntity? ofertaDeMandado(Map<String, dynamic> e) {
         totalTrips: 0,
         photoUrl: '',
       ),
-      // El punto REAL del local. El servidor lo guarda desde que se crea el
-      // mandado y la oferta lo tiraba: el repartidor veía el mapa en el
-      // centro del pueblo y no sabía a dónde ir a comprar. Sin punto —el
-      // cliente escribió la dirección a mano— se cae al centro, que sigue
-      // siendo mejor que no dibujar nada porque la dirección va escrita al
-      // lado.
+      // El punto REAL del local y el de entrega, cuando el servidor los
+      // manda. Sin punto de recogida —mandado «a criterio del mensajero» o
+      // dirección escrita a mano que no se pudo ubicar— YA NO se cae al
+      // centro de Pamplona: el repartidor veía el «local» en el Pasaje La
+      // Curia y navegaba hasta allá. Se ancla en la entrega (o al revés) y se
+      // marca `recogidaSinPunto`, que oculta el pin y el «Navegar a
+      // recogida»; la dirección sigue escrita en la tarjeta.
       origin: LocationModel(
-        latitude: (e['pickupLat'] as num?)?.toDouble() ?? pamplonaCenterLat,
-        longitude: (e['pickupLng'] as num?)?.toDouble() ?? pamplonaCenterLng,
+        latitude: recogida?.$1 ?? entrega?.$1 ?? pamplonaCenterLat,
+        longitude: recogida?.$2 ?? entrega?.$2 ?? pamplonaCenterLng,
         address: e['pickupAddress'] as String? ?? '',
       ),
-      // El punto de entrega que eligió el cliente, cuando el servidor lo
-      // manda. Antes el destino se pintaba SIEMPRE en el centro del pueblo y
-      // la ruta del repartidor terminaba ahí. Sin punto (dirección escrita a
-      // mano, o servidor anterior) se cae al centro, con la dirección al lado.
       destination: LocationModel(
-        latitude: (e['dropoffLat'] as num?)?.toDouble() ?? pamplonaCenterLat,
-        longitude: (e['dropoffLng'] as num?)?.toDouble() ?? pamplonaCenterLng,
+        latitude: entrega?.$1 ?? recogida?.$1 ?? pamplonaCenterLat,
+        longitude: entrega?.$2 ?? recogida?.$2 ?? pamplonaCenterLng,
         address: e['dropoffAddress'] as String? ?? '',
       ),
+      recogidaSinPunto: recogida == null,
       distanceKm: 0,
       durationMinutes: 0,
       estimatedFare:

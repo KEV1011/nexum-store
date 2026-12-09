@@ -22,6 +22,9 @@ import { maskPhone } from './safe-contact.service';
 import { sendPushToClient, sendPushToDriver } from './push.service';
 import { recordCompletedTrip } from './earnings.service';
 import { metodoPorValor } from '../lib/metodos-pago';
+import { separarPuntos, esRecogidaACriterio, cercaDe, type Punto } from '../lib/punto-mandado';
+import { geocodeAddress } from './geo.service';
+import { plazaDeCoordenadas, getMunicipality } from './municipality.service';
 
 // Inyectado por ws.handler al arrancar (mismo patrón que los demás servicios):
 // avisa al mandadero asignado cuando el cliente cancela su mandado.
@@ -139,6 +142,52 @@ export async function liquidacionDeMandado(e: {
   return { finalFare: e.serviceFee, commission, netEarning: e.serviceFee - commission };
 }
 
+/**
+ * Recogida y entrega del mandado, con lo escrito ubicado en el mapa cuando se
+ * puede. Sin esto el repartidor veía el «local» en el centro de Pamplona
+ * (Pasaje La Curia) y navegaba hacia allá. Ver `lib/punto-mandado.ts`.
+ *
+ * Solo se geocodifica conociendo la ciudad del cliente (por su GPS o por la
+ * entrega que eligió), y el resultado se descarta si cae lejos de él:
+ * «Parque Principal» existe en todos los pueblos. Nunca lanza: sin punto, el
+ * mandado sale igual, como antes.
+ */
+async function _resolverPuntos(dto: RequestClientErrandDTO): Promise<{
+  recogida: Punto | null; entrega: Punto | null; cliente: Punto | null;
+}> {
+  const p = separarPuntos(dto);
+  try {
+    const referencia = p.cliente ?? p.entrega ?? p.recogida;
+    if (!referencia || (p.recogida && p.entrega)) return p;
+    const slug = await plazaDeCoordenadas(referencia.lat, referencia.lng);
+    const ciudad = slug ? (await getMunicipality(slug))?.name : undefined;
+    if (!ciudad) return p;
+    if (!p.recogida && !esRecogidaACriterio(dto.pickupAddress)) {
+      p.recogida = cercaDe(await geocodeAddress(dto.pickupAddress, ciudad), referencia);
+    }
+    if (!p.entrega) {
+      p.entrega = cercaDe(await geocodeAddress(dto.dropoffAddress, ciudad), p.cliente ?? referencia);
+    }
+  } catch {
+    // Best-effort: un fallo de Google no puede impedir pedir el mandado.
+  }
+  return p;
+}
+
+/** Dónde buscar repartidor para un mandado recién creado. */
+export async function anclaDeMandadoNuevo(
+  errandId: string,
+  cliente: Punto | null,
+): Promise<Punto> {
+  const e = await prisma.errand.findUnique({
+    where: { id: errandId },
+    select: { pickupLat: true, pickupLng: true, dropoffLat: true, dropoffLng: true },
+  });
+  if (e?.pickupLat != null && e.pickupLng != null) return { lat: e.pickupLat, lng: e.pickupLng };
+  if (e?.dropoffLat != null && e.dropoffLng != null) return { lat: e.dropoffLat, lng: e.dropoffLng };
+  return cliente ?? INTERCITY_CITY_COORDS.pamplona;
+}
+
 export async function requestClientErrand(
   clientId: string,
   dto: RequestClientErrandDTO,
@@ -149,6 +198,7 @@ export async function requestClientErrand(
   opciones: { serviceFee?: number } = {},
 ): Promise<ClientErrandWithPinsDTO> {
   const requestRef = nuevaReferencia('NXE');
+  const puntos = await _resolverPuntos(dto);
   const errand = await prisma.errand.create({
     data: {
       requestRef,
@@ -158,11 +208,11 @@ export async function requestClientErrand(
       pickupAddress: dto.pickupAddress,
       dropoffAddress: dto.dropoffAddress,
       // Se persisten para poder reanudar la búsqueda si el ciclo se pierde.
-      pickupLat: dto.pickupLat ?? null,
-      pickupLng: dto.pickupLng ?? null,
+      pickupLat: puntos.recogida?.lat ?? null,
+      pickupLng: puntos.recogida?.lng ?? null,
       // El segundo sitio donde se busca repartidor, y el destino real del mapa.
-      dropoffLat: dto.dropoffLat ?? null,
-      dropoffLng: dto.dropoffLng ?? null,
+      dropoffLat: puntos.entrega?.lat ?? null,
+      dropoffLng: puntos.entrega?.lng ?? null,
       serviceFee: opciones.serviceFee ?? ERRAND_SERVICE_FEE,
       purchaseBudget: dto.purchaseBudget ?? null,
       notes: dto.notes ?? null,

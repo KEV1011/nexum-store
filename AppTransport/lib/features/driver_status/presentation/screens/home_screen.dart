@@ -491,6 +491,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           content: Text(motivo),
           backgroundColor: const Color(0xFFC62828),
           duration: const Duration(seconds: 6),
+          // Ver `_avisarSiElInicioEstaTapado`: con botón, Flutter lo deja fijo.
+          persist: false,
+          showCloseIcon: true,
           action: SnackBarAction(
             label: 'Verificar',
             textColor: Colors.white,
@@ -573,6 +576,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         duration: const Duration(seconds: 8),
+        // Ver `_avisarSiElInicioEstaTapado`: con botón, Flutter lo deja fijo.
+        persist: false,
+        showCloseIcon: true,
         backgroundColor: color,
         content: Text(texto),
         action: SnackBarAction(
@@ -636,6 +642,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ..showSnackBar(
         SnackBar(
           duration: const Duration(seconds: AppConstants.tripRequestTimeoutSeconds),
+          // Un aviso CON botón se queda en pantalla para siempre en Flutter
+          // (`persist` vale true por defecto cuando hay `action`): el
+          // conductor lo veía fijo encima del viaje activo sin poder quitarlo.
+          // Se va a los 15 s —lo que dura la oferta— o con la X.
+          persist: false,
+          showCloseIcon: true,
+          closeIconColor: Colors.white,
           backgroundColor: AppColors.textPrimary,
           content: const Text(
             'Tienes una solicitud nueva esperando tu respuesta.',

@@ -1220,6 +1220,13 @@ export interface RequestClientErrandDTO {
   /** Punto de entrega, si el cliente lo eligió en el mapa o de la lista. */
   dropoffLat?: number;
   dropoffLng?: number;
+  /**
+   * Dónde está el cliente (su GPS). NO es la recogida: sirve para saber su
+   * ciudad (y así ubicar lo escrito) y para buscar repartidor si no hay otro
+   * punto. Las apps viejas no lo mandan.
+   */
+  clienteLat?: number;
+  clienteLng?: number;
   purchaseBudget?: number;
   notes?: string;
   /** Con qué le paga al repartidor al entregar (ya saneado contra el catálogo). */

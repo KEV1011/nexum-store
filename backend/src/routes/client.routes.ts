@@ -94,7 +94,9 @@ import {
   listClientErrands,
   cancelClientErrand,
   reabrirBusquedaMandado,
+  anclaDeMandadoNuevo,
 } from '../services/errand.service';
+import { puntoValido } from '../lib/punto-mandado';
 import { startErrandMatchingCycle, getNearbyDriverPositions, cancelSearchRetry } from '../services/matching.service';
 import {
   requestIntercityBooking,
@@ -111,7 +113,6 @@ import {
   getIntercityRoute,
   INTERCITY_REMOVE_CAP,
   INTERCITY_DUAL_MODEL,
-  INTERCITY_CITY_COORDS,
 } from '../config/constants';
 import {
   createPaymentLink,
@@ -1060,17 +1061,21 @@ router.post('/errands/request', clientAuthMiddleware, clientRequestRateLimit, as
       category: dto.category, description: dto.description,
       pickupAddress: dto.pickupAddress, dropoffAddress: dto.dropoffAddress,
       pickupLat: dto.pickupLat, pickupLng: dto.pickupLng,
+      dropoffLat: dto.dropoffLat, dropoffLng: dto.dropoffLng,
+      clienteLat: dto.clienteLat, clienteLng: dto.clienteLng,
       purchaseBudget: dto.purchaseBudget, notes: dto.notes,
     });
     res.status(201).json({ success: true, data: errand });
 
     // Matching real: ofrece el mandado a conductores cercanos en línea (mismo
-    // motor geoespacial que los viajes). La ubicación de recogida la envía el
-    // cliente; si no llega, se ancla al centro de Pamplona. Fire-and-forget para
-    // no demorar la respuesta HTTP.
-    const lat = typeof dto.pickupLat === 'number' ? dto.pickupLat : INTERCITY_CITY_COORDS.pamplona.lat;
-    const lng = typeof dto.pickupLng === 'number' ? dto.pickupLng : INTERCITY_CITY_COORDS.pamplona.lng;
-    void startErrandMatchingCycle(errand.id, lat, lng);
+    // motor geoespacial que los viajes). Se busca en la recogida, si no en la
+    // entrega, si no donde está el cliente y solo al final en Pamplona.
+    // Fire-and-forget para no demorar la respuesta HTTP.
+    const ancla = await anclaDeMandadoNuevo(
+      errand.id,
+      puntoValido(dto.clienteLat, dto.clienteLng) ?? puntoValido(dto.pickupLat, dto.pickupLng),
+    );
+    void startErrandMatchingCycle(errand.id, ancla.lat, ancla.lng);
   } catch (err) {
     res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Failed to request errand' });
   }

@@ -38,6 +38,10 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
   /// Null si se escribió a mano: el backend seguirá recibiendo solo el texto,
   /// igual que hasta ahora.
   PlaceDetails? _pickupPlace;
+
+  /// Lo mismo para la entrega. Sin esto el repartidor no tenía a dónde
+  /// navegar al final: el destino caía en el centro de Pamplona.
+  PlaceDetails? _dropoffPlace;
   final _budgetCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   bool _isSubmitting = false;
@@ -91,6 +95,8 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
             errand,
             pickupLat: _pickupPlace?.lat,
             pickupLng: _pickupPlace?.lng,
+            dropoffLat: _dropoffPlace?.lat,
+            dropoffLng: _dropoffPlace?.lng,
           );
     } catch (_) {
       if (!mounted) return;
@@ -271,6 +277,8 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
             label: 'Entrega',
             hint: 'Tu dirección de entrega',
             requiredField: true,
+            onPlaceSelected: (p) => _dropoffPlace = p,
+            onManualEdit: () => _dropoffPlace = null,
           ),
           const SizedBox(height: 18),
 
