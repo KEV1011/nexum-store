@@ -44,6 +44,7 @@ import 'package:nexum_driver/shared/services/route_service.dart';
 import 'package:nexum_driver/shared/services/trip_completion.dart';
 import 'package:nexum_driver/features/profile_verification/presentation/providers/driver_profile_provider.dart';
 import 'package:nexum_driver/shared/widgets/custody_pin_dialog.dart';
+import 'package:nexum_driver/shared/widgets/detalle_encargo.dart';
 import 'package:nexum_driver/shared/widgets/google_map_tiles.dart';
 import 'package:nexum_driver/shared/widgets/map_pin.dart';
 import 'package:nexum_driver/shared/widgets/vehicle_glyph.dart';
@@ -792,6 +793,11 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
             _buildTopBar(trip, serviceType),
             _buildNavegarPill(trip, serviceType),
             if (_otros.isNotEmpty) _buildPedidosEnCursoPill(),
+            if (trip.request.errand != null)
+              _buildVerEncargoPill(
+                trip.request,
+                top: _otros.isNotEmpty ? 162 : 112,
+              ),
             if (!_origenRealDeRuta) const _BuscandoSenalGps(),
             if (_ofertaSiguiente != null)
               SiguienteViajeCard(
@@ -1042,6 +1048,59 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
                   tituloDeEncargos(n),
                   style: const TextStyle(
                     color: textoSobreMarca,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// «Ver pedido» / «Lista de compra»: lo que hay que recoger o comprar.
+  ///
+  /// Antes solo se veía en la oferta; al aceptar desaparecía y el repartidor
+  /// llegaba al mostrador sin poder consultar qué pedir. Flota sobre el mapa,
+  /// en la misma franja que «Navegar», para estar a un toque en cualquier
+  /// fase y no alargar la tarjeta de abajo con una lista que puede ser larga.
+  Widget _buildVerEncargoPill(
+    TripRequestEntity request, {
+    required double top,
+  }) {
+    final errand = request.errand!;
+    return Positioned(
+      top: MediaQuery.of(context).padding.top + top,
+      left: AppConstants.spacingM,
+      child: Material(
+        color: AppColors.textPrimary,
+        borderRadius: BorderRadius.circular(24),
+        elevation: 4,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            mostrarDetalleEncargo(context, errand);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  request.isOrder
+                      ? Icons.receipt_long_rounded
+                      : Icons.shopping_cart_rounded,
+                  size: 18,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  request.isOrder ? 'Ver pedido' : 'Lista de compra',
+                  style: const TextStyle(
+                    color: Colors.white,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
