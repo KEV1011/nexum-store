@@ -138638,7 +138638,7 @@ q=A.U(A.a([A.ag(new A.Iq(B.dG,"Direcciones",new A.azy(a),o),1),B.a6,A.ag(new A.I
 p=b.bF($.DG(),t.y1)
 p=p==null?o:p.c
 if(p==null)p="Sin direcci\xf3n guardada"
-return A.co(s,o,A.e2(A.a([new A.aro(n,o),B.K,q,B.aXx,new A.y0(A.a([new A.mS(B.aiK,"Mis direcciones",p,new A.azF(a),!1,o),new A.mS(B.ajd,"Pedidos en el local","Lo que pediste en la mesa con el QR",new A.azG(a),!1,o),new A.mS(B.aiu,"Invita y gana","Tu c\xf3digo de referido y cupones",new A.azH(this,a),!1,o)],r),o),B.aXA,new A.y0(A.a([new A.mS(B.jc,"Verificar mi identidad","Da confianza al conductor \xb7 viaja m\xe1s seguro",new A.azI(a),!1,o),new A.mS(B.BI,"Contacto de confianza","Para el bot\xf3n SOS durante un viaje",new A.azJ(a),!1,o),new A.mS(B.Jk,"Personas bloqueadas",o,new A.azK(a),!1,o)],r),o),B.aXz,B.aXT,B.aXy,new A.y0(A.a([new A.mS(B.Jp,"T\xe9rminos de servicio","Lo que aceptaste al registrarte",new A.azL(a),!1,o),new A.mS(B.aj0,"Privacidad y datos","C\xf3mo cuidamos tu informaci\xf3n",new A.azA(a),!1,o),new A.mS(B.aiN,"Acerca de ZIPA","Versi\xf3n 1.0.0 \xb7 build dev",new A.azB(this,a),!1,o)],r),o),B.aU,new A.y0(A.a([new A.ape(new A.azC(this,a,b),o),new A.mS(B.aiB,"Eliminar mi cuenta","Borra tus datos de ZIPA de forma permanente",new A.azD(a),!0,o)],r),o),B.aU],r),o,B.afx,o,o,B.X,!1),o,!1,!1,o,o)},
+return A.co(s,o,A.e2(A.a([new A.aro(n,o),B.K,q,B.aXx,new A.y0(A.a([new A.mS(B.aiK,"Mis direcciones",p,new A.azF(a),!1,o),new A.mS(B.ajd,"Pedidos en el local","Lo que pediste en la mesa con el QR",new A.azG(a),!1,o),new A.mS(B.aiu,"Invita y gana","Tu c\xf3digo de referido y cupones",new A.azH(this,a),!1,o)],r),o),B.aXA,new A.y0(A.a([new A.mS(B.jc,"Verificar mi identidad","Da confianza al conductor \xb7 viaja m\xe1s seguro",new A.azI(a),!1,o),new A.mS(B.BI,"Contacto de confianza","Para el bot\xf3n SOS durante un viaje",new A.azJ(a),!1,o),new A.mS(B.Jk,"Personas bloqueadas",o,new A.azK(a),!1,o)],r),o),B.aXz,B.aXT,B.aXy,new A.y0(A.a([new A.mS(B.Jp,"T\xe9rminos de servicio","Lo que aceptaste al registrarte",new A.azL(a),!1,o),new A.mS(B.aj0,"Privacidad y datos","C\xf3mo cuidamos tu informaci\xf3n",new A.azA(a),!1,o),new A.mS(B.aiN,"Acerca de ZIPA","Versi\xf3n 1.0.1 \xb7 build dev",new A.azB(this,a),!1,o)],r),o),B.aU,new A.y0(A.a([new A.ape(new A.azC(this,a,b),o),new A.mS(B.aiB,"Eliminar mi cuenta","Borra tus datos de ZIPA de forma permanente",new A.azD(a),!0,o)],r),o),B.aU],r),o,B.afx,o,o,B.X,!1),o,!1,!1,o,o)},
 aQU(a){A.eW(null,new A.azp(),a,!0,!0,!0,B.cR,null,t.H)},
 az6(a,b){var s=null
 A.jA(s,s,!0,s,new A.azn(),a,s,!0,t.y).cq(0,new A.azo(b),t.a)}}
@@ -138703,7 +138703,7 @@ A.azr.prototype={
 $1(a){return B.aAz},
 $S:799}
 A.azB.prototype={
-$0(){A.cfs("Taxi, comida, env\xedos y mandados.","ZIPA","Versi\xf3n 1.0.0 \xb7 build dev",this.b)
+$0(){A.cfs("Taxi, comida, env\xedos y mandados.","ZIPA","Versi\xf3n 1.0.1 \xb7 build dev",this.b)
 return null},
 $S:0}
 A.azC.prototype={
