@@ -98,19 +98,13 @@ export function tarifaTaxiDelDecreto(): {
  * DECISIÓN DEL DUEÑO (diciembre de 2026): en el taxi ZIPA actúa como
  * intermediario tecnológico. El pasajero paga la tarifa del decreto, que es
  * ENTERA del taxista, y además $500 por usar la plataforma, que son de ZIPA y
- * reemplazan la comisión porcentual en esta categoría. Se le muestra aparte y
- * por su nombre: un precio $500 más alto que la tabla del taxi, sin
- * explicación, se lee como un cobro de más.
+ * reemplazan la comisión porcentual en esta categoría. Por decisión del
+ * dueño (dic 2026) NO se rotula en la app: el pasajero ve el total que paga.
  *
  * Por variable para poder apagarla (0) o cambiarla sin desplegar código. Se
  * advirtió el riesgo: el decreto no tiene un renglón por pedir el taxi por
  * aplicación.
  */
-/** «$1.500»: con punto de miles, como se escribe en Colombia. */
-function pesos(valor: number): string {
-  return `$${String(Math.round(valor)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
-}
-
 export function tarifaServicioTaxi(): number {
   return Math.round(leerNumeroEnv('TAXI_TARIFA_SERVICIO_COP') ?? 500);
 }
@@ -150,11 +144,13 @@ export function tablaTarifas(): Record<CategoriaViaje, TarifaCategoria> {
       // REALMENTE cargada. Con la genérica, decirlo sería afirmar que el
       // precio es el oficial del municipio cuando lo estamos poniendo
       // nosotros — y eso, en un servicio público regulado, no es un matiz.
-      // Con tarifa de servicio se dice en la misma línea: la app instalada
-      // pinta esta descripción tal cual, y es lo que explica por qué el
-      // precio es $500 más alto que la tabla que lleva el taxista.
+      // Con tarifa de servicio (decisión del dueño, dic 2026) la descripción
+      // NO la menciona —«+ $500» se leía como un recargo sorpresa— y tampoco
+      // dice «autorizada»: el total que ve el pasajero ya no es la casilla
+      // del decreto, y afirmarlo sería falso. El precio mostrado sigue siendo
+      // el TOTAL que paga.
       descripcion: servicio > 0
-        ? `${decreto != null ? 'Tarifa autorizada' : sobre != null ? 'Tarifa oficial' : 'Servicio público'} + ${pesos(servicio)} de servicio ZIPA`
+        ? 'Servicio público de taxi'
         : decreto != null
           ? 'Servicio público con tarifa autorizada'
           : sobre != null

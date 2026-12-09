@@ -55,9 +55,12 @@ describe('tarifa de servicio del taxi', () => {
     expect(t.MOTO.tarifaServicio).toBe(0);
   });
 
-  it('la descripción lo dice, para que el precio no se lea como un cobro de más', () => {
+  it('la descripción NO lo menciona ni dice «autorizada» (decisión del dueño)', () => {
     conDecreto();
-    expect(tablaTarifas().TAXI.descripcion).toBe('Tarifa oficial + $500 de servicio ZIPA');
+    expect(tablaTarifas().TAXI.descripcion).toBe('Servicio público de taxi');
+    // Ni el recargo («+ $500») ni «autorizada»: el total ya no es la casilla
+    // del decreto.
+    expect(tablaTarifas().TAXI.descripcion).not.toMatch(/\$|servicio ZIPA|autorizada/i);
   });
 
   it('sin servicio, reparto de siempre', () => {
