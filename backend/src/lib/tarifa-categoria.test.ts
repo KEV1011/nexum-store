@@ -14,6 +14,7 @@ const CLAVES = [
   'TAXI_POR_KM_COP',
   'TAXI_POR_MIN_COP',
   'TAXI_CARRERA_MINIMA_COP',
+  'TAXI_TARIFA_SERVICIO_COP',
 ];
 
 function limpiarEnv(): void {
@@ -58,6 +59,9 @@ describe('tarifa del taxi cargada desde el decreto', () => {
   });
 
   it('con el decreto cargado sí se dice', () => {
+    // Sin tarifa de servicio: con ella el total ya no es el del decreto y
+    // no se dice «autorizada» (ver tarifa-servicio.test.ts).
+    process.env['TAXI_TARIFA_SERVICIO_COP'] = '0';
     process.env['TAXI_BANDERAZO_COP'] = '4200';
     process.env['TAXI_POR_KM_COP'] = '1800';
     process.env['TAXI_CARRERA_MINIMA_COP'] = '7000';

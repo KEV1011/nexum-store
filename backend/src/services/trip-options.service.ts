@@ -188,7 +188,11 @@ export async function getTripOptions(
       // La carrera y el servicio por separado, para enseñar el desglose.
       ...(servicio > 0 && { carrera: precio.fare, tarifaServicio: servicio }),
       surgeMultiplier: precio.surgeAplicado,
-      regulada: tarifa.regulada,
+      // Este campo solo decide el rótulo «Tarifa autorizada» bajo el precio.
+      // Con tarifa de servicio el total ya no es el del decreto: decirlo
+      // sería falso. (Los recargos y el no-surge siguen saliendo de
+      // `tarifa.regulada`, que no cambia.)
+      regulada: tarifa.regulada && servicio === 0,
       etaMinutes: cuantos > 0 ? etaDesdeMetros(distanciaMinM) : null,
       availableNearby: cuantos,
       disponible: cuantos > 0,
