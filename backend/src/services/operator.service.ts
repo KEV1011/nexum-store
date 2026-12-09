@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { isValidColombianPhone, normalizeColombianPhone } from './auth.service';
 import { rangoFechas } from '../lib/date-range';
+import { normalizarPlaca, decidirPlacaExistente, esChoqueDePlaca } from '../lib/placa-flota';
 import { saneaPoliticas, politicasGuardadas, lineasDePolitica } from '../lib/politicas-tiquete';
 import { saneaCobro, cobroGuardado, lineasDeCobro } from '../lib/cobro-pasaje';
 import { requiresAmount } from '../lib/freight-costs';
@@ -125,25 +126,49 @@ export async function createOperatorVehicle(operatorId: string, dto: CreateVehic
   if (!driver) {
     throw new Error('El conductor indicado no está afiliado a la empresa.');
   }
-  return prisma.vehicle.create({
-    data: {
-      driverId: dto.driverId,
-      operatorId,
-      type: dto.type,
-      brand: dto.brand,
-      model: dto.model,
-      year: dto.year,
-      plate: dto.plate.toUpperCase(),
-      color: dto.color,
-      operationCardNo: dto.operationCardNo ?? null,
-      capacity: dto.capacity ?? null,
-      capacityKg: dto.capacityKg ?? null,
-      internalCode: dto.internalCode ?? null,
-      soatExpiry: _toDateOrNull(dto.soatExpiry) ?? null,
-      rtmExpiry: _toDateOrNull(dto.rtmExpiry) ?? null,
-      operationCardExpiry: _toDateOrNull(dto.operationCardExpiry) ?? null,
-    },
+  const plate = normalizarPlaca(dto.plate);
+  const datos = {
+    driverId: dto.driverId,
+    operatorId,
+    type: dto.type,
+    brand: dto.brand,
+    model: dto.model,
+    year: dto.year,
+    plate,
+    color: dto.color,
+    operationCardNo: dto.operationCardNo ?? null,
+    capacity: dto.capacity ?? null,
+    capacityKg: dto.capacityKg ?? null,
+    internalCode: dto.internalCode ?? null,
+    soatExpiry: _toDateOrNull(dto.soatExpiry) ?? null,
+    rtmExpiry: _toDateOrNull(dto.rtmExpiry) ?? null,
+    operationCardExpiry: _toDateOrNull(dto.operationCardExpiry) ?? null,
+  };
+  const existente = await prisma.vehicle.findUnique({
+    where: { plate },
+    select: { id: true, driverId: true, operatorId: true },
   });
+  const decision = decidirPlacaExistente(plate, existente, { driverId: dto.driverId, operatorId });
+  if (decision.accion === 'rechazar') throw new Error(decision.motivo);
+  try {
+    if (decision.accion === 'adoptar') {
+      // Es el carro que el conductor registró en la app: pasa a la flota con
+      // lo que la empresa escribió. El `where` repite la condición para que
+      // otra empresa no se lo lleve en la misma fracción de segundo.
+      const r = await prisma.vehicle.updateMany({
+        where: { id: decision.vehiculoId, driverId: dto.driverId, operatorId: null },
+        data: { ...datos, isActive: true },
+      });
+      if (r.count === 0) throw new Error('El vehículo cambió mientras lo registrabas. Intenta de nuevo.');
+      return prisma.vehicle.findUniqueOrThrow({ where: { id: decision.vehiculoId } });
+    }
+    return await prisma.vehicle.create({ data: datos });
+  } catch (err) {
+    if (esChoqueDePlaca(err)) {
+      throw new Error(`La placa ${plate} ya está registrada en ZIPA. Revisa que esté bien escrita o escríbenos a soporte.`);
+    }
+    throw err;
+  }
 }
 
 export interface UpdateVehicleDTO {
@@ -193,6 +218,17 @@ export async function updateOperatorVehicle(
     if (!driver) throw new Error('El conductor indicado no está afiliado a la empresa.');
   }
 
+  try {
+    return await _actualizarVehiculo(vehicleId, dto);
+  } catch (err) {
+    if (esChoqueDePlaca(err)) {
+      throw new Error(`La placa ${normalizarPlaca(dto.plate ?? '')} ya está registrada en ZIPA con otro vehículo.`);
+    }
+    throw err;
+  }
+}
+
+function _actualizarVehiculo(vehicleId: string, dto: UpdateVehicleDTO) {
   return prisma.vehicle.update({
     where: { id: vehicleId },
     data: {
@@ -201,7 +237,7 @@ export async function updateOperatorVehicle(
       ...(dto.brand !== undefined && { brand: dto.brand.trim() }),
       ...(dto.model !== undefined && { model: dto.model.trim() }),
       ...(dto.year !== undefined && { year: dto.year }),
-      ...(dto.plate !== undefined && { plate: dto.plate.trim().toUpperCase() }),
+      ...(dto.plate !== undefined && { plate: normalizarPlaca(dto.plate.trim()) }),
       ...(dto.color !== undefined && { color: dto.color.trim() }),
       ...(dto.operationCardNo !== undefined && { operationCardNo: dto.operationCardNo || null }),
       ...(dto.capacityKg !== undefined && { capacityKg: dto.capacityKg }),
