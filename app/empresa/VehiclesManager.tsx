@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Car, Plus, Loader2, Pencil, Trash2, Power, Camera, ShieldCheck, ShieldAlert, ShieldX } from 'lucide-react'
+import { Car, Plus, Loader2, Pencil, Trash2, Power, Camera, ShieldCheck, ShieldAlert, ShieldX, ArrowRightLeft } from 'lucide-react'
 import type { OperatorApi } from './api'
 import { BACKEND_URL } from '../backend'
 
@@ -28,6 +28,8 @@ interface OperatorVehicle {
   soatExpiry: string | null
   rtmExpiry: string | null
   operationCardExpiry: string | null
+  /** Desde cuándo lo maneja su conductor actual (última entrega). */
+  driverSince?: string
 }
 
 // Estado de un documento según su fecha de vencimiento.
@@ -90,6 +92,10 @@ export default function VehiclesManager({ api, token, refreshKey }: { api: Opera
 
   // Campos del formulario (compartidos por alta y edición).
   const [f, setF] = useState({ ...EMPTY })
+  // Entrega del carro a otro conductor: qué vehículo y a quién.
+  const [entregando, setEntregando] = useState<string | null>(null)
+  const [receptor, setReceptor] = useState('')
+  const [aviso, setAviso] = useState<string | null>(null)
   const set = (patch: Partial<typeof EMPTY>) => setF((prev) => ({ ...prev, ...patch }))
 
   async function uploadPhoto(vehicleId: string, file: File) {
@@ -243,6 +249,32 @@ export default function VehiclesManager({ api, token, refreshKey }: { api: Opera
     }
   }
 
+  async function entregar(v: OperatorVehicle) {
+    if (!receptor) { setError('Elige a quién le entregas el vehículo.'); return }
+    setBusyId(v.id)
+    setError(null)
+    setAviso(null)
+    try {
+      const r = await api<{ driverName: string; documentosHeredados: number }>(
+        `/operator/vehicles/${v.id}/entregar`,
+        { method: 'POST', body: JSON.stringify({ driverId: receptor }) },
+      )
+      setAviso(
+        `${v.plate} ahora lo maneja ${r.driverName}.` +
+          (r.documentosHeredados > 0
+            ? ` Recibió los papeles del vehículo (${r.documentosHeredados}) sin tener que subirlos.`
+            : ''),
+      )
+      setEntregando(null)
+      setReceptor('')
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo entregar el vehículo.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   async function remove(v: OperatorVehicle) {
     if (!confirm(`¿Eliminar el vehículo ${v.plate} de la flota?`)) return
     setBusyId(v.id)
@@ -272,8 +304,13 @@ export default function VehiclesManager({ api, token, refreshKey }: { api: Opera
         </button>
       </div>
       <p className="text-xs text-slate-400 mb-3">
-        Registra, edita o da de baja los vehículos de tu flota y asígnales su conductor responsable (afiliado).
+        Registra todos los vehículos de tu flota. Cuando un carro cambia de manos (por ejemplo, lo manejas
+        en el día y otro conductor en la noche), usa «Entregar»: el nuevo conductor recibe el SOAT, la tarjeta
+        de propiedad y la foto ya aprobados, sin volver a subirlos.
       </p>
+      {aviso && (
+        <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-2">{aviso}</p>
+      )}
 
       {showForm && (
         <div className="bg-white border border-slate-200 rounded-xl p-3.5 mb-3 space-y-3">
@@ -291,6 +328,16 @@ export default function VehiclesManager({ api, token, refreshKey }: { api: Opera
                 <option value="">Selecciona un conductor…</option>
                 {drivers.map((d) => <option key={d.id} value={d.id}>{d.name} · {d.phone}</option>)}
               </select>
+              {drivers.length === 0 && (
+                <p className="text-xs text-amber-700 mt-1">
+                  Primero afilia al conductor en «Conductores» (si lo manejas tú, afíliate con tu número).
+                </p>
+              )}
+              {!editingId && f.driverId && vehicles.some((x) => x.driverId === f.driverId && x.isActive) && (
+                <p className="text-xs text-slate-500 mt-1">
+                  Este conductor ya maneja otro vehículo: este quedará guardado hasta que lo entregues.
+                </p>
+              )}
             </div>
             <Field label="Tipo">
               <select
@@ -389,7 +436,11 @@ export default function VehiclesManager({ api, token, refreshKey }: { api: Opera
                     <p className="text-xs text-slate-400 truncate">
                       {TYPE_LABEL[v.type] ?? v.type} · {v.color}
                       {v.capacityKg ? ` · ${v.capacityKg.toLocaleString('es-CO')} kg` : ''}
-                      {v.internalCode ? ` · ${v.internalCode}` : ''} · {driverName(v.driverId)}
+                      {v.internalCode ? ` · ${v.internalCode}` : ''}
+                    </p>
+                    <p className="text-xs text-slate-600 truncate">
+                      {v.isActive ? 'Lo maneja' : 'Guardado · último'}: <span className="font-semibold">{driverName(v.driverId)}</span>
+                      {v.isActive && v.driverSince ? ` · desde ${fmtDate(v.driverSince)}` : ''}
                     </p>
                   </div>
                   <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 ${v.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
@@ -401,6 +452,12 @@ export default function VehiclesManager({ api, token, refreshKey }: { api: Opera
                       className={`p-1.5 rounded-lg transition-colors ${v.isActive ? 'text-slate-400 hover:text-amber-600 hover:bg-amber-50' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'}`}>
                       {busyId === v.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />}
                     </button>
+                    <button
+                      onClick={() => { setEntregando(entregando === v.id ? null : v.id); setReceptor(''); setError(null) }}
+                      title="Entregar a otro conductor"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors">
+                      <ArrowRightLeft className="w-4 h-4" />
+                    </button>
                     <button onClick={() => openEdit(v)} title="Editar"
                       className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors">
                       <Pencil className="w-4 h-4" />
@@ -411,6 +468,29 @@ export default function VehiclesManager({ api, token, refreshKey }: { api: Opera
                     </button>
                   </div>
                 </div>
+
+                {entregando === v.id && (
+                  <div className="flex flex-wrap items-center gap-2 mt-2.5 pt-2.5 border-t border-slate-100">
+                    <span className="text-xs font-semibold text-slate-600">Entregar {v.plate} a:</span>
+                    <select
+                      value={receptor}
+                      onChange={(e) => setReceptor(e.target.value)}
+                      className="flex-1 min-w-[180px] px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none bg-white"
+                    >
+                      <option value="">Elige el conductor…</option>
+                      {drivers
+                        .filter((d) => d.id !== v.driverId || !v.isActive)
+                        .map((d) => <option key={d.id} value={d.id}>{d.name} · {d.phone}</option>)}
+                    </select>
+                    <button
+                      onClick={() => entregar(v)}
+                      disabled={busyId === v.id || !receptor}
+                      className="py-2 px-3 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700 transition-colors disabled:opacity-60 inline-flex items-center gap-1.5"
+                    >
+                      {busyId === v.id && <Loader2 className="w-4 h-4 animate-spin" />} Entregar
+                    </button>
+                  </div>
+                )}
 
                 {/* Cumplimiento: estado de cada documento */}
                 <div className="flex flex-wrap gap-1.5 mt-2.5 pt-2.5 border-t border-slate-100">
