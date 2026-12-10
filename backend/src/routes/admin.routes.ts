@@ -1,3 +1,4 @@
+import { getMetricasServicios } from '../services/metricas-servicios.service';
 import { listarComerciosMalUbicados } from '../services/ubicacion-comercio.service';
 import {
   listarPagosComision, listarDeudores, revisarPagoComision, registrarPagoAdmin, pedirPagoAhora, modoDeCobro, CobroError,
@@ -249,6 +250,19 @@ router.get('/matching/diagnose', async (req: Request, res: Response): Promise<vo
 router.get('/metrics', async (req: Request, res: Response): Promise<void> => {
   try {
     res.json({ success: true, data: await getAdminMetrics(plazaDeLaPeticion(req)) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
+});
+
+// GET /admin/metrics/servicios?dias=1|7|30|90 — TODO lo que se trabaja en las
+// dos apps, servicio por servicio (viajes, domicilios, mesa, mandados,
+// intermunicipal, puestos, fletes): pedidos, completados, éxito, sin
+// conductor, valor movido e ingreso de ZIPA. Ver `lib/metricas-servicios.ts`.
+router.get('/metrics/servicios', async (req: Request, res: Response): Promise<void> => {
+  const dias = Number(req.query['dias'] ?? 7);
+  try {
+    res.json({ success: true, data: await getMetricasServicios(dias, plazaDeLaPeticion(req)) });
   } catch (err) {
     res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
   }
@@ -1436,7 +1450,23 @@ const PANEL_HTML = `<!DOCTYPE html>
       <div id="pilot-warn" class="aviso aviso-rojo"></div>
       <div class="grid" id="metrics-grid"><div class="empty">Cargando…</div></div>
 
-      <h3 style="margin:22px 0 4px">El piloto en tres cifras</h3>
+      <h3 style="margin:22px 0 4px">Todo lo que trabajamos, por servicio</h3>
+      <p style="color:#94a3b8;font-size:13px;margin:0 0 10px">
+        Viajes, domicilios, pedidos en mesa, mandados, intermunicipal, puestos y fletes: lo pedido en el período y
+        cómo terminó. «Éxito» = completados de lo pedido; «Sin conductor» = lo que el despacho no cubrió.
+        <select id="srv-dias" onchange="loadServicios()" style="width:auto;display:inline-block;margin-left:8px">
+          <option value="1">Hoy</option>
+          <option value="7" selected>7 días</option>
+          <option value="30">30 días</option>
+          <option value="90">90 días</option>
+        </select>
+      </p>
+      <div class="grid" id="srv-total"></div>
+      <div id="srv-serie" style="margin:10px 0"></div>
+      <table data-sin-filtros><thead><tr><th>Servicio</th><th>Pedidos</th><th>Completados</th><th>Éxito</th><th>Sin conductor</th><th>Cancelados</th><th>En curso ahora</th><th>Valor movido</th><th>Ingreso ZIPA</th><th>Ticket promedio</th></tr></thead>
+      <tbody id="srv-body"><tr><td colspan="10" class="empty">Cargando…</td></tr></tbody></table>
+
+      <h3 style="margin:22px 0 4px">El piloto en tres cifras (viajes de pasajeros)</h3>
       <p style="color:#94a3b8;font-size:13px;margin:0 0 10px">
         Lo de arriba es la operación del día. Esto es con lo que se decide si el negocio
         existe: si crece, si hay conductores suficientes y si la gente vuelve.
@@ -1927,8 +1957,8 @@ function loadMetrics() {
       [m.trips.todayCompleted, 'Completados hoy'],
       [m.trips.activeNow, 'Viajes activos ahora'],
       [m.trips.last7dCompleted, 'Completados 7 días'],
-      [money(m.money.todayGmv), 'GMV hoy'],
-      [money(m.money.todayCommission), 'Comisión hoy'],
+      [money(m.money.todayGmv), 'Viajes: valor hoy'],
+      [money(m.money.todayCommission), 'Viajes: comisión hoy'],
       [oGuion(m.money.paymentsApprovedToday, money), 'Pagos Wompi hoy'],
       [m.drivers.onlineNow + ' / ' + m.drivers.total, 'Conductores en línea'],
       [m.drivers.verified, 'Verificados'],
@@ -1939,7 +1969,59 @@ function loadMetrics() {
     ].map(([v, l]) => '<div class="metric"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>').join('');
     pintarPiloto(m);
     pintarAtascados(m);
-  }).then(loadNegocio).catch((e) => showMsg(e.message, true));
+  }).then(loadServicios).then(loadNegocio).catch((e) => showMsg(e.message, true));
+}
+
+// Todo lo que se trabaja, servicio por servicio. Sin solicitudes no hay
+// porcentaje («—»); una fila que no se puede atribuir a la ciudad elegida lo
+// dice en vez de mostrar ceros.
+function loadServicios() {
+  const sel = document.getElementById('srv-dias');
+  const dias = sel ? sel.value : '7';
+  return api('/admin/metrics/servicios?dias=' + encodeURIComponent(dias) + qPlaza('&')).then((r) => {
+    const pct = (v) => (v === null || v === undefined ? '—' : String(v).replace('.', ',') + ' %');
+    const t = r.total;
+    const tot = document.getElementById('srv-total');
+    if (tot) {
+      tot.innerHTML = [
+        [t.solicitados, 'Pedidos (todos los servicios)'],
+        [t.completados, 'Completados'],
+        [pct(t.exito), 'Éxito'],
+        [t.sinConductor, 'Sin conductor'],
+        [money(t.valorMovido), 'Valor movido'],
+        [money(t.ingresoZipa), 'Ingreso ZIPA'],
+      ].map(([v, l]) => '<div class="metric"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>').join('');
+    }
+    const serie = document.getElementById('srv-serie');
+    if (serie) {
+      const max = Math.max(1, ...r.serie.map((d) => d.solicitados));
+      serie.innerHTML = r.serie.length <= 1 ? '' :
+        '<div style="display:flex;gap:3px;align-items:flex-end;height:64px;background:var(--superficie);border-radius:var(--radio);padding:8px">' +
+        r.serie.map((d) => {
+          const alto = Math.round((d.solicitados / max) * 48);
+          const hecho = d.solicitados ? Math.round((d.completados / max) * 48) : 0;
+          return '<div title="' + esc(d.dia) + ': ' + d.solicitados + ' pedidos, ' + d.completados + ' completados"' +
+            ' style="flex:1;min-width:3px;display:flex;flex-direction:column;justify-content:flex-end;height:48px;position:relative">' +
+            '<div style="height:' + Math.max(alto, 1) + 'px;background:#cbd5e1;border-radius:3px 3px 0 0;position:relative">' +
+            '<div style="position:absolute;bottom:0;left:0;right:0;height:' + hecho + 'px;background:#10b981;border-radius:3px 3px 0 0"></div></div></div>';
+        }).join('') + '</div>' +
+        '<div class="muted" style="font-size:12px;margin-top:4px">Gris: pedidos · Verde: completados (por día, todos los servicios)</div>';
+    }
+    const tb = document.getElementById('srv-body');
+    if (!tb) return;
+    const fila = (f, fuerte) => {
+      if (f.sinPlaza) {
+        return '<tr><td>' + esc(f.etiqueta) + '</td><td colspan="9" class="muted">No se puede filtrar por ciudad (este servicio no guarda plaza). Míralo en «Toda la plataforma».</td></tr>';
+      }
+      const vacio = !f.solicitados && !f.enCurso;
+      const b = (x) => (fuerte ? '<strong>' + x + '</strong>' : x);
+      return '<tr' + (vacio ? ' style="opacity:.55"' : '') + '><td>' + b(esc(f.etiqueta)) + '</td><td>' + b(f.solicitados) +
+        '</td><td>' + b(f.completados) + '</td><td>' + b(pct(f.exito)) + '</td><td>' + b(f.sinConductor) +
+        '</td><td>' + b(f.cancelados) + '</td><td>' + b(f.enCurso) + '</td><td>' + b(money(f.valorMovido)) +
+        '</td><td>' + b(money(f.ingresoZipa)) + '</td><td>' + b(f.ticket === null ? '—' : money(f.ticket)) + '</td></tr>';
+    };
+    tb.innerHTML = r.filas.map((f) => fila(f, false)).join('') + fila(t, true);
+  }).catch((e) => showMsg(e.message, true));
 }
 
 // Las tres cifras del piloto. Van en su propia petición porque hacen series y
@@ -3486,6 +3568,9 @@ function filaPasaFiltro(celdas, estado) {
 }
 
 function filtrarTabla(tabla, titulos, filas) {
+  // Una tabla de resumen (una fila por servicio) no se filtra: los menús
+  // saldrían con números en vez de categorías.
+  if (tabla.getAttribute && tabla.getAttribute('data-sin-filtros') !== null) return;
   const caja = tabla.parentNode;
   if (!caja || !caja.parentNode || !document.createElement) return;
   const datos = [];
