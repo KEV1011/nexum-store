@@ -98,7 +98,8 @@ que derogó el 049 de 2023 — listos para copiar:
 | `TAXI_TARIFA_SERVICIO_COP` | `500` (si no se pone) | **NO sale del decreto**: tarifa de servicio de ZIPA que paga el pasajero encima de la carrera. La carrera entera es del taxista y los $500 son la comisión. `0` la apaga y vuelve el 15 % |
 | `DOMICILIO_TARIFA` | `distancia` (si no se pone) | Cómo se cobra el domicilio de pedidos, compras y mandados. `fijo` vuelve al domicilio fijo de antes (`DOMICILIO_FIJO_COP`) |
 | `RUTA_TOPE_FACTOR` | `1.4` | Tope de la distancia que se cobra (viajes y domicilios) como múltiplo de la línea recta: si Google devuelve un rodeo, el pasajero no lo paga. Entre 1.1 y 3 |
-| `DOMICILIO_TRAMOS` | `2.5:5000,3.5:6000,5:8000,*:10000` | Tramos por distancia por calles (km:precio). `*` = más lejos. Algo ilegible vuelve a estos valores |
+| `DOMICILIO_TRAMOS` | `3:5000,4:6000,*:8000` | Tramos por distancia por calles (km:precio). `*` = más lejos. Algo ilegible vuelve a estos valores |
+| `DOMICILIO_MAXIMO_COP` | `8000` | Tope del domicilio base (tramo o zona de loma); los recargos van encima. `sin-tope` lo quita |
 | `DOMICILIO_ESTUDIANTE_COP` | `4000` | Domicilio de estudiante UP (marca la casilla y muestra el carnet al recibir), solo hasta `DOMICILIO_ESTUDIANTE_HASTA_KM` y fuera de sectores con mínimo. `0` lo apaga |
 | `DOMICILIO_ESTUDIANTE_HASTA_KM` | `2.5` | Hasta dónde vale la tarifa de estudiante |
 | `DOMICILIO_SECTORES` | vacío | JSON con barrios de precio mínimo: `[{"nombre":"Cristo Rey","lat":…,"lng":…,"radioM":500,"minimo":11000}]`. Las coordenadas se toman del mapa |

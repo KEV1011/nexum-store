@@ -18,13 +18,13 @@ const CRISTO_REY = { lat: 7.3640, lng: -72.6410 }; // punto de prueba, no el rea
 const SECTORES = [{ nombre: 'Cristo Rey', lat: CRISTO_REY.lat, lng: CRISTO_REY.lng, radioM: 400, minimo: 11_000 }];
 
 describe('domicilio por distancia (opción C)', () => {
-  it('los tramos: el centro hasta 2,5 km a $5.000', () => {
+  it('los tramos: el centro hasta 3 km a $5.000, y nada pasa de $8.000', () => {
     expect(precioDelTramo(0.5, TRAMOS_POR_DEFECTO)).toBe(5000);
-    expect(precioDelTramo(2.5, TRAMOS_POR_DEFECTO)).toBe(5000); // el límite es del tramo de abajo
-    expect(precioDelTramo(2.6, TRAMOS_POR_DEFECTO)).toBe(6000);
-    expect(precioDelTramo(3.5, TRAMOS_POR_DEFECTO)).toBe(6000);
+    expect(precioDelTramo(3, TRAMOS_POR_DEFECTO)).toBe(5000); // el límite es del tramo de abajo
+    expect(precioDelTramo(3.1, TRAMOS_POR_DEFECTO)).toBe(6000);
+    expect(precioDelTramo(4, TRAMOS_POR_DEFECTO)).toBe(6000);
     expect(precioDelTramo(4.2, TRAMOS_POR_DEFECTO)).toBe(8000);
-    expect(precioDelTramo(9, TRAMOS_POR_DEFECTO)).toBe(10_000);
+    expect(precioDelTramo(9, TRAMOS_POR_DEFECTO)).toBe(8000);
   });
 
   it('el centro queda en $5.000 a mediodía de semana, y ofrece $4.000 al estudiante', () => {
@@ -46,7 +46,7 @@ describe('domicilio por distancia (opción C)', () => {
   });
 
   it('la tarifa de estudiante no aplica lejos, en un sector ni bajo el piso del servicio', () => {
-    const lejos = precioDomicilio({ distanciaKm: 2.6, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: [], estudiante: true });
+    const lejos = precioDomicilio({ distanciaKm: 3.2, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: [], estudiante: true });
     expect(lejos.total).toBe(6000);
     expect(lejos.totalEstudiante).toBeNull();
     expect(lejos.tarifaEstudiante).toBe(false);
@@ -75,10 +75,10 @@ describe('domicilio por distancia (opción C)', () => {
   it('recargos de noche, domingo y lluvia se suman y se dicen', () => {
     expect(esHorarioNocturno(MIERCOLES_NOCHE)).toBe(true);
     expect(esHorarioNocturno(MIERCOLES_MEDIODIA)).toBe(false);
-    const noche = precioDomicilio({ distanciaKm: 3, entrega: CENTRO, cuando: MIERCOLES_NOCHE, sectores: [] });
+    const noche = precioDomicilio({ distanciaKm: 3.5, entrega: CENTRO, cuando: MIERCOLES_NOCHE, sectores: [] });
     expect(noche.total).toBe(7000);
-    expect(noche.detalle).toBe('Domicilio 3,0 km · incluye recargo nocturno');
-    const domingoLluvia = precioDomicilio({ distanciaKm: 3, entrega: CENTRO, cuando: DOMINGO_MEDIODIA, lluvia: true, sectores: [] });
+    expect(noche.detalle).toBe('Domicilio 3,5 km · incluye recargo nocturno');
+    const domingoLluvia = precioDomicilio({ distanciaKm: 3.5, entrega: CENTRO, cuando: DOMINGO_MEDIODIA, lluvia: true, sectores: [] });
     expect(domingoLluvia.total).toBe(6000 + 1000 + 1500);
     // El festivo cuenta como domingo.
     const festivo = precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: new Date('2026-12-08T17:00:00Z'), sectores: [] });
