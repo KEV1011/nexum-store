@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  TRAMOS_POR_DEFECTO, esHorarioNocturno, leerSectores, leerTramos, precioDelTramo, precioDomicilio,
+  TRAMOS_POR_DEFECTO, esHorarioNocturno, leerSectores, leerTramos, minimoDeZona, precioDelTramo, precioDomicilio,
 } from './tarifa-domicilio-distancia';
 
 const ENV = [
@@ -99,6 +99,23 @@ describe('domicilio por distancia (opción C)', () => {
     expect(leerTramos('2:4000,banana')).toBe(TRAMOS_POR_DEFECTO);
     expect(leerTramos('2:4000')).toBe(TRAMOS_POR_DEFECTO); // sin «*» no hay precio para lo lejano
     expect(leerTramos('2:4000,*:9000000')).toBe(TRAMOS_POR_DEFECTO); // un cero de más
+  });
+
+  it('una loma en la RECOGIDA cuenta cuando se pide (mandados y envíos)', () => {
+    const entregaEnLoma = precioDomicilio({ distanciaKm: 1, entrega: CRISTO_REY, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES });
+    expect(entregaEnLoma.total).toBe(11_000);
+    const sinRecogida = precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES });
+    expect(sinRecogida.total).toBe(5000);
+    const recogeEnLoma = precioDomicilio({
+      distanciaKm: 1, entrega: CENTRO, recogida: CRISTO_REY, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES,
+    });
+    expect(recogeEnLoma.total).toBe(11_000);
+    expect(recogeEnLoma.sector).toBe('Cristo Rey');
+  });
+
+  it('el mínimo de la zona mira las dos puntas', () => {
+    expect(minimoDeZona([CENTRO, CRISTO_REY], SECTORES)).toBe(11_000);
+    expect(minimoDeZona([CENTRO, null], SECTORES)).toBe(0);
   });
 
   it('sectores pegados uno detrás de otro («[{…}] , [{…}]») se leen todos', () => {

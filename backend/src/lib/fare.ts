@@ -119,8 +119,14 @@ export function liquidarViaje(
   topeCotizado: number | null = null,
 ): FareBreakdown {
   const categoria = categoriaDeServicio(serviceType);
-  // ENVIOS y demás: fórmula genérica, pero la comisión resuelta sí aplica.
-  if (!categoria) return calcFare(distanceKm, minutes, tasaComision);
+  // ENVIOS y demás: se liquida lo que se cotizó (con su multiplicador y el
+  // mínimo de la zona de loma). Sin cotización (viajes viejos), la fórmula
+  // genérica de siempre. La comisión resuelta aplica igual.
+  if (!categoria) {
+    return topeCotizado != null && topeCotizado > 0
+      ? desglosar(topeCotizado, tasaComision)
+      : calcFare(distanceKm, minutes, tasaComision);
+  }
   const tarifa = tablaTarifas()[categoria];
   // Los recargos del decreto solo existen donde hay tarifa regulada.
   const recargos = tarifa.regulada ? recargosDeCarrera(cuando).total : 0;

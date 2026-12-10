@@ -207,7 +207,7 @@ export async function requestClientErrand(
   // compra a un comercio trae su propio precio, ya calculado.
   let servicio = opciones.serviceFee ?? ERRAND_SERVICE_FEE;
   if (opciones.serviceFee == null && domicilioPorDistancia() && puntos.entrega) {
-    servicio = (await cotizarDomicilio(puntos.recogida, puntos.entrega, ERRAND_SERVICE_FEE)).total;
+    servicio = (await cotizarDomicilio(puntos.recogida, puntos.entrega, ERRAND_SERVICE_FEE, false, true)).total;
   }
   const errand = await prisma.errand.create({
     data: {
