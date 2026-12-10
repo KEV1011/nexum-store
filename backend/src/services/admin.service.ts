@@ -552,7 +552,7 @@ export interface AdminClientKycRow {
 /** Clientes que iniciaron verificación (tienen selfie o estado no-PENDING). */
 export async function listClientsForKyc(): Promise<AdminClientKycRow[]> {
   const users = await prisma.user.findMany({
-    where: { OR: [{ selfieUrl: { not: null } }, { kycStatus: { not: 'PENDING' } }] },
+    where: { deletedAt: null, OR: [{ selfieUrl: { not: null } }, { kycStatus: { not: 'PENDING' } }] },
     orderBy: { updatedAt: 'desc' },
     take: 200,
     select: { id: true, name: true, phone: true, kycStatus: true, selfieUrl: true, createdAt: true },
@@ -640,6 +640,8 @@ export async function diagnoseMatching(
                        ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography
                      ) END AS distance_m
     FROM "drivers" d
+    -- Una cuenta borrada no se conecta nunca: listarla solo tapaba a los reales.
+    WHERE d."deletedAt" IS NULL
     ORDER BY distance_m ASC NULLS LAST
     LIMIT 100`;
 
