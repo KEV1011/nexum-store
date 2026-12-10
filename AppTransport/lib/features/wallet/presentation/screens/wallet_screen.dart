@@ -9,6 +9,7 @@ import 'package:nexum_driver/core/utils/currency_formatter.dart';
 import 'package:nexum_driver/core/widgets/app_snackbar.dart';
 import 'package:nexum_driver/features/wallet/domain/entities/payout_entity.dart';
 import 'package:nexum_driver/features/wallet/presentation/providers/wallet_provider.dart';
+import 'package:nexum_driver/features/wallet/presentation/widgets/comision_card.dart';
 import 'package:nexum_driver/shared/widgets/hoja_deslizable.dart';
 
 /// Billetera del conductor: saldo disponible, solicitud de retiro e historial,
@@ -44,7 +45,10 @@ class WalletScreen extends ConsumerWidget {
             );
           }
           return RefreshIndicator(
-            onRefresh: () => ref.read(walletProvider.notifier).load(),
+            onRefresh: () {
+              ref.invalidate(cobroComisionProvider);
+              return ref.read(walletProvider.notifier).load();
+            },
             child: ListView(
               padding: const EdgeInsets.all(AppConstants.spacingM),
               children: [
@@ -52,6 +56,9 @@ class WalletScreen extends ConsumerWidget {
                   balance: balance,
                   onWithdraw: () => _openWithdraw(context, ref, balance),
                 ),
+                const SizedBox(height: AppConstants.spacingM),
+                // Cuánto toca pagar de comisión, a dónde, y «Ya pagué».
+                const ComisionCard(),
                 const SizedBox(height: AppConstants.spacingM),
                 _StatsRow(balance: balance),
                 const SizedBox(height: AppConstants.spacingM),

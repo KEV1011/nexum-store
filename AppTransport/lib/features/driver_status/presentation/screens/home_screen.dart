@@ -506,11 +506,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           // Ver `_avisarSiElInicioEstaTapado`: con botón, Flutter lo deja fijo.
           persist: false,
           showCloseIcon: true,
-          action: SnackBarAction(
-            label: 'Verificar',
-            textColor: Colors.white,
-            onPressed: () => context.push(AppRoutes.verification),
-          ),
+          // Con comisión vencida el arreglo es pagarla, no la verificación.
+          action: DriverWsService().ultimoCodigoBloqueo == 'comision_vencida'
+              ? SnackBarAction(
+                  label: 'Pagar',
+                  textColor: Colors.white,
+                  onPressed: () => context.push(AppRoutes.wallet),
+                )
+              : SnackBarAction(
+                  label: 'Verificar',
+                  textColor: Colors.white,
+                  onPressed: () => context.push(AppRoutes.verification),
+                ),
         ),
       );
       // El perfil en memoria estaba desactualizado: se refresca para que el

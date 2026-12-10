@@ -34,7 +34,7 @@ export interface EntradaBloqueo {
 
 export interface MotivoBloqueo {
   /** Código estable para que la app sepa a dónde llevarlo. */
-  code: 'documentos_pendientes' | 'identidad_pendiente' | 'documents_expired';
+  code: 'documentos_pendientes' | 'identidad_pendiente' | 'documents_expired' | 'comision_vencida';
   /** Mensaje listo para enseñar, en español. */
   error: string;
   /**

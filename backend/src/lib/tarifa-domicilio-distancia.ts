@@ -99,7 +99,9 @@ export function leerSectores(valor: string | undefined): Sector[] {
     if (!s || typeof s !== 'object') continue;
     const o = s as Record<string, unknown>;
     const lat = Number(o['lat']); const lng = Number(o['lng']);
-    const radioM = Number(o['radioM']); const minimo = Number(o['minimo']);
+    // `precio` es el nombre natural en los sectores del taxi (la casilla del
+    // decreto); `minimo` el de los domicilios. Valen igual.
+    const radioM = Number(o['radioM']); const minimo = Number(o['minimo'] ?? o['precio']);
     const nombre = typeof o['nombre'] === 'string' ? o['nombre'].trim() : '';
     if (!nombre || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
     if (!(radioM > 0 && radioM <= 10_000) || !precioSano(minimo)) continue;

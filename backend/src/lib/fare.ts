@@ -108,6 +108,10 @@ export function liquidarViaje(
   // Cuándo ocurre la carrera. Por defecto ahora, que es lo correcto al cerrar
   // un viaje; se puede pasar otro instante para cotizar una reserva.
   cuando: Date = new Date(),
+  // Casilla del sector del decreto para el taxi (`lib/sector-taxi.ts`). La
+  // misma que se cotizó: si aquí se estimara por distancia, se cobraría otra
+  // cosa que lo que vio el pasajero.
+  carreraDeSector: number | null = null,
 ): FareBreakdown {
   const categoria = categoriaDeServicio(serviceType);
   // ENVIOS y demás: fórmula genérica, pero la comisión resuelta sí aplica.
@@ -116,7 +120,7 @@ export function liquidarViaje(
   // Los recargos del decreto solo existen donde hay tarifa regulada.
   const recargos = tarifa.regulada ? recargosDeCarrera(cuando).total : 0;
   const bruto = precioCategoria(
-    tarifa, distanceKm, minutes, surgeMultiplier, recargos,
+    tarifa, distanceKm, minutes, surgeMultiplier, recargos, carreraDeSector,
   ).fare;
   return repartirConServicio(
     conTope(bruto, distanceKm, minutes), tarifa.tarifaServicio, tasaComision,

@@ -272,6 +272,7 @@ model Driver {
   documents        DriverDocument[]
   emergencyEvents  EmergencyEvent[]
   payouts          Payout[]
+  pagosComision    CommissionPayment[]
   operator         Operator?         @relation(fields: [operatorId], references: [id])
   fleetAssignments FleetAssignment[]
 
@@ -3063,4 +3064,38 @@ model ShipmentDocument {
   @@index([tripId])
   @@index([type])
   @@map("shipment_documents")
+}
+
+/// Lo que el conductor le paga a ZIPA de las comisiones que cobró de su mano
+/// (efectivo, Nequi…). Se paga al día siguiente de 8 a 10 a. m. a la llave
+/// Bre-B o al Nequi de ZIPA y se REPORTA desde la app; un admin lo confirma
+/// contra el extracto. Solo lo APROBADO descuenta la deuda: un reporte no es
+/// un pago (ver `lib/cobro-comision.ts`).
+model CommissionPayment {
+  id              String                  @id @default(cuid())
+  driverId        String
+  amount          Int
+  /// 'breb' | 'nequi'
+  method          String
+  /// Lo que el conductor escribió para encontrar el pago (comprobante, hora).
+  reference       String?
+  /// Foto del comprobante, opcional.
+  proofUrl        String?
+  status          CommissionPaymentStatus @default(REPORTED)
+  rejectionReason String?
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  createdAt       DateTime                @default(now())
+
+  driver Driver @relation(fields: [driverId], references: [id])
+
+  @@index([driverId, status])
+  @@index([status, createdAt])
+  @@map("commission_payments")
+}
+
+enum CommissionPaymentStatus {
+  REPORTED
+  APPROVED
+  REJECTED
 }

@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { carreraDeSector } from '../lib/sector-taxi';
 import {
   cotizarDomicilio, domicilioPorDistancia, salidaDelComercio, ubicarDireccion, referenciaDelComercio,
 } from './domicilio-distancia.service';
@@ -1694,6 +1695,7 @@ export async function updateClientTripStatus(
         distanceKm: true, etaMinutes: true, driverId: true, originAddress: true,
         destAddress: true, finalFare: true, serviceType: true, deliveryPin: true,
         surgeMultiplier: true, operatorId: true, originLat: true, originLng: true,
+        destLat: true, destLng: true,
         // Decide si la liquidación le deja saldo a favor o una deuda: en
         // efectivo cobró él y nos debe la comisión.
         paymentMethod: true,
@@ -1726,6 +1728,12 @@ export async function updateClientTripStatus(
       minutes,
       trip?.surgeMultiplier ?? 1,
       tasa,
+      new Date(),
+      // La casilla del sector, si una punta cae en uno: la misma que se cotizó.
+      carreraDeSector(
+        { lat: trip?.originLat ?? undefined, lng: trip?.originLng ?? undefined },
+        { lat: trip?.destLat ?? undefined, lng: trip?.destLng ?? undefined },
+      )?.precio ?? null,
     );
 
     // Cierre ATÓMICO. La guarda va en el `where`, no en un `if` previo: entre
@@ -2015,6 +2023,7 @@ export async function despacharProgramados(): Promise<number> {
     where: { status: 'SCHEDULED', driverId: null, searchFrom: { lte: new Date() } },
     select: {
       id: true, serviceType: true, originLat: true, originLng: true,
+      destLat: true, destLng: true,
       distanceKm: true, etaMinutes: true,
     },
   });
@@ -2039,7 +2048,13 @@ export async function despacharProgramados(): Promise<number> {
       const min = t.etaMinutes ?? 0;
       if (km > 0) {
         const { multiplier } = await getSurgeMultiplier(t.originLat, t.originLng);
-        const { grossFare } = liquidarViaje(t.serviceType, km, min, multiplier);
+        const { grossFare } = liquidarViaje(
+          t.serviceType, km, min, multiplier, undefined, new Date(),
+          carreraDeSector(
+            { lat: t.originLat ?? undefined, lng: t.originLng ?? undefined },
+            { lat: t.destLat ?? undefined, lng: t.destLng ?? undefined },
+          )?.precio ?? null,
+        );
         await prisma.trip.update({
           where: { id: t.id },
           data: { estimatedFare: grossFare, surgeMultiplier: multiplier },

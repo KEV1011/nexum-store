@@ -1,4 +1,6 @@
 import { isSmsConfigured } from './services/sms.service';
+import { recordarCobroDeComision } from './services/cobro-comision.service';
+import { sectoresTaxi } from './lib/sector-taxi';
 import { domicilioPorDistancia, lluviaHastaCuando } from './services/domicilio-distancia.service';
 import { modoTelefonoCliente } from './lib/acceso-telefono';
 import { modoDomicilio } from './lib/tarifa-domicilio';
@@ -245,6 +247,10 @@ app.get('/health', async (_req, res) => {
     domicilio: domicilioPorDistancia() ? 'por-distancia' : modoDomicilio(),
     // Recargo por lluvia encendido desde el panel (se apaga solo).
     lluvia: lluviaHastaCuando() ? 'activa' : 'apagada',
+    // Cuántos sectores del decreto tiene marcados el taxi (TAXI_SECTORES).
+    sectoresTaxi: sectoresTaxi().length,
+    // Cortar el conectarse por comisión vencida (COMISION_BLOQUEO).
+    comisionBloqueo: process.env['COMISION_BLOQUEO'] === 'true' ? 'activo' : 'apagado',
     // Qué botones de acceso existen: «google+apple», «google» o «apagado».
     accesoSocial: modoAccesoSocial(),
     // ¿La app del pasajero ofrece entrar con número? (lib/acceso-telefono)
@@ -366,6 +372,9 @@ server.listen(PORT, () => {
   void warmMunicipalities();
   // Purga periódica del mapa en memoria del rate-limit por cliente (antifraude).
   setInterval(pruneRateLimits, 5 * 60 * 1000).unref();
+  // A las 8 a. m. (hora Colombia) se le recuerda a quien deba comisión de días
+  // anteriores que hoy de 8 a 10 toca pagarla. Corre cada 5 min; avisa una vez.
+  setInterval(() => void recordarCobroDeComision().catch(() => undefined), 5 * 60 * 1000).unref();
   setInterval(pruneSafetyState, 10 * 60 * 1000).unref();
   setInterval(pruneTrackState, 30 * 60 * 1000).unref();
   // Retención del rastro GPS: la tabla crece con cada viaje, así que se poda

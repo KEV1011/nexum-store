@@ -1,4 +1,5 @@
 import { listarComerciosMalUbicados } from '../services/ubicacion-comercio.service';
+import { listarPagosComision, listarDeudores, revisarPagoComision } from '../services/cobro-comision.service';
 import { domicilioPorDistancia, fijarLluvia, lluviaHastaCuando } from '../services/domicilio-distancia.service';
 import { leerTramos, leerSectores } from '../lib/tarifa-domicilio-distancia';
 import {
@@ -1118,6 +1119,38 @@ router.post('/promos/:id/toggle', async (req: Request, res: Response): Promise<v
 const PAYOUT_STATUSES = new Set<string>(['REQUESTED', 'PROCESSING', 'PAID', 'REJECTED']);
 
 // GET /admin/payouts?status=REQUESTED|PROCESSING|PAID|REJECTED
+// ── Comisiones que pagan los conductores (Bre-B / Nequi de ZIPA) ────────────
+// GET /admin/comision/pagos?estado=REPORTED|APPROVED|REJECTED
+router.get('/comision/pagos', async (req: Request, res: Response): Promise<void> => {
+  const e = String(req.query['estado'] ?? 'REPORTED');
+  const estado = e === 'APPROVED' || e === 'REJECTED' ? e : 'REPORTED';
+  res.json({ success: true, data: await listarPagosComision(estado) });
+});
+
+// GET /admin/comision/deudores — quién debe y cuánto toca hoy.
+router.get('/comision/deudores', async (_req: Request, res: Response): Promise<void> => {
+  res.json({ success: true, data: await listarDeudores() });
+});
+
+// POST /admin/comision/pagos/:id/(aprobar|rechazar) { motivo? }
+router.post('/comision/pagos/:id/:accion', async (req: Request, res: Response): Promise<void> => {
+  const accion = req.params['accion'];
+  if (accion !== 'aprobar' && accion !== 'rechazar') {
+    res.status(404).json({ success: false, error: 'Acción desconocida' });
+    return;
+  }
+  try {
+    const ok = await revisarPagoComision(
+      req.params['id']!, accion === 'aprobar', req.adminPhone ?? 'admin',
+      typeof req.body?.motivo === 'string' ? req.body.motivo : undefined,
+    );
+    if (!ok) { res.status(409).json({ success: false, error: 'Ese pago ya fue revisado.' }); return; }
+    res.json({ success: true, data: { ok: true } });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
+});
+
 router.get('/payouts', async (req: Request, res: Response): Promise<void> => {
   const raw = (req.query['status'] as string | undefined)?.toUpperCase();
   const status = raw && PAYOUT_STATUSES.has(raw) ? (raw as PayoutStatus) : undefined;
@@ -1364,7 +1397,7 @@ const PANEL_HTML = `<!DOCTYPE html>
       <button data-tab="businesses" onclick="show('businesses')">Negocios</button>
       <button data-tab="sos" onclick="show('sos')">SOS</button>
       <button data-tab="promos" onclick="show('promos')">Promos</button>
-      <button data-tab="payouts" onclick="show('payouts')">Retiros</button>
+      <button data-tab="payouts" onclick="show('payouts')">Retiros y comisiones</button>
       <button data-tab="reports" onclick="show('reports')">Moderación</button>
       <button data-tab="support" onclick="show('support')">Soporte</button>
     </nav>
@@ -1659,6 +1692,14 @@ const PANEL_HTML = `<!DOCTYPE html>
     </section>
 
     <section id="tab-payouts" style="display:none">
+      <h3 style="margin:4px 0 2px">Comisiones reportadas</h3>
+      <p class="muted" style="margin:0 0 8px">Lo que los conductores dicen haber pagado (Bre-B / Nequi de ZIPA). Confírmalo contra el extracto: solo lo aprobado descuenta su deuda.</p>
+      <table><thead><tr><th>Conductor</th><th>Monto</th><th>Medio</th><th>Referencia</th><th>Debe en total</th><th>Reportado</th><th>Acciones</th></tr></thead>
+      <tbody id="comision-pagos-body"><tr><td colspan="7" class="empty">Cargando…</td></tr></tbody></table>
+      <h3 style="margin:18px 0 2px">Quién debe comisión</h3>
+      <table><thead><tr><th>Conductor</th><th>Teléfono</th><th>Toca pagar hoy</th><th>Debe en total</th><th>En revisión</th><th>Estado</th></tr></thead>
+      <tbody id="comision-deudores-body"><tr><td colspan="6" class="empty">Cargando…</td></tr></tbody></table>
+      <h3 style="margin:18px 0 8px">Retiros</h3>
       <div style="display:flex;gap:8px;margin-bottom:14px">
         <select id="payout-filter" style="width:auto" onchange="loadPayouts()">
           <option value="REQUESTED">Solicitados</option>
@@ -3146,7 +3187,44 @@ function payoutLabel(s) {
   return ({ REQUESTED: 'Solicitado', PROCESSING: 'En proceso', PAID: 'Pagado', REJECTED: 'Rechazado' })[s] || s;
 }
 
+const FASE_COBRO = { 'al-dia': 'Al día', 'antes-de-la-ventana': 'Paga hoy 8–10', 'ventana-abierta': 'Pagando (8–10)', 'vencida': 'VENCIDA' };
+
+function loadComisiones() {
+  api('/admin/comision/pagos').then((rows) => {
+    const tb = document.getElementById('comision-pagos-body');
+    if (!tb) return;
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">Ningún pago por revisar.</td></tr>'; return; }
+    tb.innerHTML = rows.map((p) => '<tr><td><strong>' + esc(p.driverName) + '</strong><br><span class="muted">' + esc(p.driverPhone) + '</span></td><td>' + money(p.amount) +
+      '</td><td>' + (p.method === 'breb' ? 'Bre-B' : 'Nequi') + '</td><td>' + esc(p.reference || '—') +
+      (p.proofUrl ? '<br><a href="' + esc(p.proofUrl) + '" target="_blank" rel="noopener">Ver comprobante</a>' : '') +
+      '</td><td>' + money(p.deudaTotal) + '</td><td>' + when(p.createdAt) +
+      '</td><td><button class="btn-sm" data-id="' + esc(p.id) + '" onclick="revisarComision(this, true)">Aprobar</button> ' +
+      '<button class="btn-sm" data-id="' + esc(p.id) + '" onclick="revisarComision(this, false)">Rechazar</button></td></tr>').join('');
+  }).catch((e) => showMsg(e.message, true));
+  api('/admin/comision/deudores').then((rows) => {
+    const tb = document.getElementById('comision-deudores-body');
+    if (!tb) return;
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">Nadie debe comisión.</td></tr>'; return; }
+    tb.innerHTML = rows.map((d) => '<tr><td><strong>' + esc(d.name) + '</strong></td><td>' + esc(d.phone) + '</td><td>' + money(d.aPagarHoy) +
+      '</td><td>' + money(d.deudaTotal) + '</td><td>' + money(d.enRevision) + '</td><td>' + esc(FASE_COBRO[d.fase] || d.fase) + '</td></tr>').join('');
+  }).catch((e) => showMsg(e.message, true));
+}
+
+function revisarComision(btn, aprobar) {
+  const id = btn.getAttribute('data-id');
+  let motivo = '';
+  if (!aprobar) {
+    motivo = prompt('¿Por qué se rechaza? El conductor lo verá.') || '';
+    if (!motivo.trim()) return;
+  }
+  api('/admin/comision/pagos/' + encodeURIComponent(id) + '/' + (aprobar ? 'aprobar' : 'rechazar'), {
+    method: 'POST', body: JSON.stringify({ motivo: motivo }),
+  }).then(() => { showMsg(aprobar ? 'Pago aprobado.' : 'Pago rechazado.'); loadComisiones(); })
+    .catch((e) => showMsg(e.message, true));
+}
+
 function loadPayouts() {
+  loadComisiones();
   const status = document.getElementById('payout-filter').value;
   api('/admin/payouts' + (status ? '?status=' + status : '')).then((rows) => {
     const tb = document.getElementById('payouts-body');

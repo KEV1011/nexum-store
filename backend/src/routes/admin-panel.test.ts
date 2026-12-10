@@ -1062,7 +1062,7 @@ describe('el panel actuando sobre lo que muestra', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso };`,
+      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadComisiones, loadTarifaDomicilio };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
     const fn = crear(documentoFalso, {}, fetchFalso, almacen(), almacen(), () => 0);
     return { fn, el, documentoFalso };
@@ -1221,6 +1221,47 @@ describe('el panel actuando sobre lo que muestra', () => {
     expect(html).toContain("encenderCampanaAdmin('camp2', true)");
     expect(html).not.toContain('undefined');
     expect(html).not.toContain('null');
+  });
+
+  it('las comisiones reportadas se pueden aprobar y rechazar; los deudores dicen cuánto toca hoy', async () => {
+    const { fn, el } = montar({
+      '/admin/comision/pagos': [{
+        id: 'c1', driverId: 'd1', driverName: "Jhon O'Neil", driverPhone: '+573001112233', amount: 4500,
+        method: 'breb', reference: 'Comprobante 123', proofUrl: null, status: 'REPORTED',
+        rejectionReason: null, createdAt: '2026-12-10T13:30:00Z', deudaTotal: 9000,
+      }],
+      '/admin/comision/deudores': [{
+        driverId: 'd2', name: 'Steve', phone: '+573005556677', aPagarHoy: 3000, deudaTotal: 5000, enRevision: 0, fase: 'vencida',
+      }],
+    }, ['comision-pagos-body', 'comision-deudores-body']);
+    fn['loadComisiones']!();
+    await esperar();
+    const pagos = el['comision-pagos-body']!.innerHTML;
+    expect(pagos).toContain('Bre-B');
+    expect(pagos).toContain('data-id="c1"');
+    expect(pagos).toContain('revisarComision(this, true)');
+    expect(pagos).toContain('revisarComision(this, false)');
+    const deudores = el['comision-deudores-body']!.innerHTML;
+    expect(deudores).toContain('Steve');
+    expect(deudores).toContain('VENCIDA');
+  });
+
+  it('la tarifa de domicilios se pinta con sus tramos y el estado de la lluvia', async () => {
+    const { fn, el } = montar({
+      '/admin/domicilio/tarifa': {
+        porDistancia: true,
+        tramos: [{ hastaKm: 2, precio: 4000 }, { hastaKm: null, precio: 10000 }],
+        sectores: [{ nombre: 'Cristo Rey', minimo: 11000 }],
+        recargos: { noche: 1000, domingo: 1000, lluvia: 1500 },
+        lluviaHasta: null,
+      },
+    }, ['tarifa-dom']);
+    fn['loadTarifaDomicilio']!();
+    await esperar();
+    const html = el['tarifa-dom']!.innerHTML;
+    expect(html).toContain('hasta 2 km');
+    expect(html).toContain('Cristo Rey');
+    expect(html).toContain('apagada');
   });
 
   it('las tablas se envuelven y cada celda lleva su encabezado (modo tarjeta en el celular)', () => {

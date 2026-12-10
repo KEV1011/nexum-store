@@ -17,6 +17,35 @@ import { metodoPorValor } from './metodos-pago';
 /** A cuántos km del origen del viaje puede quedar una recogida. */
 export const RECOGIDA_MAX_KM = 25;
 
+/**
+ * Cuánto se puede apartar una recogida de la RUTA del viaje (la recta de donde
+ * sale a donde llega), en metros. Por puestos el taxista cobra poco por
+ * persona: si cada pasajero lo hace desviarse varias cuadras, el viaje deja de
+ * ser rentable. Se cambia con `PUESTO_DESVIO_MAX_M` (800 por defecto).
+ */
+export function desvioMaximoM(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number((env['PUESTO_DESVIO_MAX_M'] ?? '').trim());
+  return Number.isFinite(n) && n >= 100 && n <= 10_000 ? n : 800;
+}
+
+/**
+ * Distancia (m) de un punto al segmento A→B. Proyección en un plano local
+ * (equirectangular): a escala de ciudad el error es de metros.
+ */
+export function metrosAlSegmento(
+  p: { lat: number; lng: number },
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+): number {
+  const k = Math.cos((a.lat * Math.PI) / 180);
+  const x = (q: { lat: number; lng: number }) => (q.lng - a.lng) * 111_320 * k;
+  const y = (q: { lat: number; lng: number }) => (q.lat - a.lat) * 110_540;
+  const bx = x(b); const by = y(b); const px = x(p); const py = y(p);
+  const largo2 = bx * bx + by * by;
+  const t = largo2 === 0 ? 0 : Math.max(0, Math.min(1, (px * bx + py * by) / largo2));
+  return Math.hypot(px - t * bx, py - t * by);
+}
+
 export const RECOGIDA_FALTA =
   'Marca en el mapa dónde te recogemos: el taxista necesita el punto para ir por ti.';
 
@@ -57,6 +86,10 @@ export function recogidaDePuesto(p: {
   lng: unknown;
   origenLat?: number | null;
   origenLng?: number | null;
+  /** Con destino, la recogida tiene que quedar cerca de la ruta. */
+  destinoLat?: number | null;
+  destinoLng?: number | null;
+  desvioMaxM?: number;
 }): { recogida: RecogidaPuesto } | { motivo: string } {
   const direccion = typeof p.direccion === 'string' ? p.direccion.trim().slice(0, 200) : '';
   if (!direccion || !_coordValida(p.lat, p.lng)) return { motivo: RECOGIDA_FALTA };
@@ -67,6 +100,20 @@ export function recogidaDePuesto(p: {
     return {
       motivo: 'Ese punto queda muy lejos de donde sale el viaje. Revisa el pin en el mapa.',
     };
+  }
+  if (p.origenLat != null && p.origenLng != null && p.destinoLat != null && p.destinoLng != null) {
+    const max = p.desvioMaxM ?? desvioMaximoM();
+    const fuera = metrosAlSegmento(
+      { lat, lng },
+      { lat: p.origenLat, lng: p.origenLng },
+      { lat: p.destinoLat, lng: p.destinoLng },
+    );
+    if (fuera > max) {
+      return {
+        motivo: `Ese punto se sale de la ruta del viaje (a unos ${Math.round(fuera / 100) * 100} m; `
+          + `el máximo es ${max} m). El taxista no pasa por ahí: marca un punto sobre el camino.`,
+      };
+    }
   }
   return { recogida: { direccion, lat, lng } };
 }

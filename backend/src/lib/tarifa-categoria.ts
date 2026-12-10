@@ -264,6 +264,10 @@ export function precioCategoria(
   // Ya calculados por el que llama, que es quien tiene reloj. Este archivo
   // sigue siendo puro: mismo argumento, mismo precio.
   recargos = 0,
+  // La casilla del sector del decreto (`lib/sector-taxi.ts`), cuando el
+  // origen o el destino caen en un sector marcado. Solo en tarifa regulada:
+  // reemplaza la estimación por distancia y no admite multiplicador.
+  carreraDeSector: number | null = null,
 ): PrecioCategoria {
   const km = Number.isFinite(distanciaKm) && distanciaKm > 0 ? distanciaKm : 0;
   const min = Number.isFinite(minutos) && minutos > 0 ? minutos : 0;
@@ -279,8 +283,12 @@ export function precioCategoria(
   // encima y por eso se suman después de acotar y de redondear. Sumarlos antes
   // haría que el techo se comiera el recargo y el conductor lo perdiera justo
   // en las carreras largas de domingo por la noche.
-  const carrera = acotarAlSobre(base * surgeAplicado, tarifa.sobre, km);
   const extra = Number.isFinite(recargos) && recargos > 0 ? Math.round(recargos) : 0;
+  if (tarifa.regulada && carreraDeSector != null && carreraDeSector > 0) {
+    const fija = Math.round(carreraDeSector);
+    return { fare: fija + extra, recargos: extra, base: fija, surgeAplicado: 1 };
+  }
+  const carrera = acotarAlSobre(base * surgeAplicado, tarifa.sobre, km);
 
   return {
     fare: redondear(carrera, tarifa.redondeoA) + extra,

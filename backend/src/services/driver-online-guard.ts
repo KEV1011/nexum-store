@@ -16,6 +16,8 @@
 //
 // Ahora la decisión se toma aquí y la llaman los dos caminos.
 
+import { bloqueoPorComision } from '../lib/cobro-comision';
+import { estadoCobroConductor } from './cobro-comision.service';
 import { kycEnforced, pilotSkipVerification } from './kyc.service';
 import { docKillSwitchEnforced, getDriverCompliance } from './document-expiry.service';
 import { getEstadoHabilitacion } from './driver-profile.service';
@@ -45,6 +47,16 @@ export async function motivoParaNoConectar(
   // esperar a validar cédulas una por una, no para que alguien lleve pasajeros
   // con el SOAT caducado. Son cosas distintas — una es papeleo nuestro, la
   // otra es el seguro del pasajero.
+  // Comisión vencida (de días anteriores, pasadas las 10 a. m. y sin
+  // reportar): solo con `COMISION_BLOQUEO=true`. Apagado por defecto: cortar
+  // a alguien del trabajo es una decisión de operación, no de código.
+  if (bloqueoPorComision()) {
+    const cobro = await estadoCobroConductor(driverId);
+    if (cobro.fase === 'vencida') {
+      return { code: 'comision_vencida', error: cobro.mensaje, responsable: 'conductor' };
+    }
+  }
+
   const gateKyc = kycEnforced() && !pilotSkipVerification();
   const gateDocs = docKillSwitchEnforced();
   // Sin ningún gate activo no hace falta ni consultar la base.

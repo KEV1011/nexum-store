@@ -1558,6 +1558,9 @@ export async function bookSeats(
         lng: dto.pickupLng,
         origenLat: t.originLat,
         origenLng: t.originLng,
+        // Margen de ruta: un desvío grande por un puesto no le sale al taxista.
+        destinoLat: t.destLat,
+        destinoLng: t.destLng,
       });
       if ('motivo' in r) throw new PooledTripError(r.motivo);
       recogida = r.recogida;
