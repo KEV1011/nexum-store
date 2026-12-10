@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CobroError, datosDePago, estadoDeCobro, inicioDeHoyColombia, validarReporte, bloqueoPorComision } from './cobro-comision';
+import { CobroError, datosDePago, estadoDeCobro, inicioDeHoyColombia, validarReporte, bloqueoPorComision, modoCobro, validarPagoAdmin } from './cobro-comision';
 
 // Miércoles 9 de diciembre de 2026, en hora de Colombia (UTC−5).
 const a = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 9, h + 5, m));
@@ -56,5 +56,29 @@ describe('cobro de la comisión al día siguiente de 8 a 10', () => {
   it('el bloqueo por comisión vencida está apagado por defecto', () => {
     expect(bloqueoPorComision({})).toBe(false);
     expect(bloqueoPorComision({ COMISION_BLOQUEO: 'true' })).toBe(true);
+  });
+
+  it('el cobro es manual por defecto mientras arranca el piloto', () => {
+    expect(modoCobro({})).toBe('manual');
+    expect(modoCobro({ COMISION_COBRO: 'automatico' })).toBe('automatico');
+    expect(modoCobro({ COMISION_COBRO: 'cualquier cosa' })).toBe('manual');
+  });
+
+  it('en cobro manual nadie queda «vencido»: lo dice como pendiente', () => {
+    const e = estadoDeCobro({ debidoTotal: 9000, debidoAntesDeHoy: 7000, aprobado: 0, reportado: 0, ahora: a(15), modo: 'manual' });
+    expect(e.fase).toBe('pendiente');
+    expect(e.mensaje).toContain('$9.000');
+    expect(e.mensaje).toContain('te avisará');
+    // Lo de hoy solo también es pendiente (no «se paga mañana de 8 a 10»).
+    expect(estadoDeCobro({ debidoTotal: 2000, debidoAntesDeHoy: 0, aprobado: 0, reportado: 0, ahora: a(15), modo: 'manual' }).fase).toBe('pendiente');
+    expect(estadoDeCobro({ debidoTotal: 2000, debidoAntesDeHoy: 0, aprobado: 2000, reportado: 0, ahora: a(15), modo: 'manual' }).fase).toBe('al-dia');
+  });
+
+  it('el admin registra o perdona hasta lo que debe', () => {
+    expect(validarPagoAdmin({ amount: 3000, method: 'condonado', deudaTotal: 5000 })).toEqual({ monto: 3000, metodo: 'condonado' });
+    expect(validarPagoAdmin({ amount: '5000', method: 'efectivo', deudaTotal: 5000 }).monto).toBe(5000);
+    expect(() => validarPagoAdmin({ amount: 50000, method: 'efectivo', deudaTotal: 5000 })).toThrow(/Debe \$5\.000/);
+    expect(() => validarPagoAdmin({ amount: 1000, method: 'regalo', deudaTotal: 5000 })).toThrow(CobroError);
+    expect(() => validarPagoAdmin({ amount: 1000, method: 'efectivo', deudaTotal: 0 })).toThrow(/no debe/);
   });
 });

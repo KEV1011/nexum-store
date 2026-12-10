@@ -1,5 +1,7 @@
 import { listarComerciosMalUbicados } from '../services/ubicacion-comercio.service';
-import { listarPagosComision, listarDeudores, revisarPagoComision } from '../services/cobro-comision.service';
+import {
+  listarPagosComision, listarDeudores, revisarPagoComision, registrarPagoAdmin, pedirPagoAhora, modoDeCobro, CobroError,
+} from '../services/cobro-comision.service';
 import { domicilioPorDistancia, fijarLluvia, lluviaHastaCuando } from '../services/domicilio-distancia.service';
 import { leerTramos, leerSectores } from '../lib/tarifa-domicilio-distancia';
 import {
@@ -1129,7 +1131,29 @@ router.get('/comision/pagos', async (req: Request, res: Response): Promise<void>
 
 // GET /admin/comision/deudores — quién debe y cuánto toca hoy.
 router.get('/comision/deudores', async (_req: Request, res: Response): Promise<void> => {
-  res.json({ success: true, data: await listarDeudores() });
+  res.json({ success: true, data: await listarDeudores(), modo: modoDeCobro() });
+});
+
+// POST /admin/comision/conductores/:driverId/pago { amount, method, nota? }
+// method: efectivo | breb | nequi | condonado (perdonar).
+router.post('/comision/conductores/:driverId/pago', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const p = await registrarPagoAdmin(req.params['driverId']!, (req.body ?? {}) as Record<string, unknown>, req.adminPhone ?? 'admin');
+    res.json({ success: true, data: p });
+  } catch (err) {
+    if (!(err instanceof CobroError)) console.error('[Comisión] pago admin:', err);
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
+});
+
+// POST /admin/comision/conductores/:driverId/cobrar — aviso para que pague ya.
+router.post('/comision/conductores/:driverId/cobrar', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ success: true, data: { monto: await pedirPagoAhora(req.params['driverId']!) } });
+  } catch (err) {
+    if (!(err instanceof CobroError)) console.error('[Comisión] cobrar:', err);
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
 });
 
 // POST /admin/comision/pagos/:id/(aprobar|rechazar) { motivo? }
@@ -1702,8 +1726,9 @@ const PANEL_HTML = `<!DOCTYPE html>
       <table><thead><tr><th>Conductor</th><th>Monto</th><th>Medio</th><th>Referencia</th><th>Debe en total</th><th>Reportado</th><th>Acciones</th></tr></thead>
       <tbody id="comision-pagos-body"><tr><td colspan="7" class="empty">Cargando…</td></tr></tbody></table>
       <h3 style="margin:18px 0 2px">Quién debe comisión</h3>
-      <table><thead><tr><th>Conductor</th><th>Teléfono</th><th>Toca pagar hoy</th><th>Debe en total</th><th>En revisión</th><th>Estado</th></tr></thead>
-      <tbody id="comision-deudores-body"><tr><td colspan="6" class="empty">Cargando…</td></tr></tbody></table>
+      <p class="muted" style="margin:0 0 8px">Cobro manual: nadie recibe recordatorios automáticos. «Cobrar» le avisa a ese conductor que pague; «Registrar pago» anota lo que te pagó en efectivo o por transferencia; «Perdonar» le borra la comisión para motivarlo (queda en el historial como perdonada, sin plata).</p>
+      <table><thead><tr><th>Conductor</th><th>Teléfono</th><th>Toca pagar hoy</th><th>Debe en total</th><th>En revisión</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody id="comision-deudores-body"><tr><td colspan="7" class="empty">Cargando…</td></tr></tbody></table>
       <h3 style="margin:18px 0 8px">Retiros</h3>
       <div style="display:flex;gap:8px;margin-bottom:14px">
         <select id="payout-filter" style="width:auto" onchange="loadPayouts()">
@@ -3192,7 +3217,8 @@ function payoutLabel(s) {
   return ({ REQUESTED: 'Solicitado', PROCESSING: 'En proceso', PAID: 'Pagado', REJECTED: 'Rechazado' })[s] || s;
 }
 
-const FASE_COBRO = { 'al-dia': 'Al día', 'antes-de-la-ventana': 'Paga hoy 8–10', 'ventana-abierta': 'Pagando (8–10)', 'vencida': 'VENCIDA' };
+const FASE_COBRO = { 'al-dia': 'Al día', 'pendiente': 'Pendiente', 'antes-de-la-ventana': 'Paga hoy 8–10', 'ventana-abierta': 'Pagando (8–10)', 'vencida': 'VENCIDA' };
+const METODO_COBRO = { breb: 'Bre-B', nequi: 'Nequi', efectivo: 'Efectivo', condonado: 'Perdonado' };
 
 function loadComisiones() {
   api('/admin/comision/pagos').then((rows) => {
@@ -3200,7 +3226,7 @@ function loadComisiones() {
     if (!tb) return;
     if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">Ningún pago por revisar.</td></tr>'; return; }
     tb.innerHTML = rows.map((p) => '<tr><td><strong>' + esc(p.driverName) + '</strong><br><span class="muted">' + esc(p.driverPhone) + '</span></td><td>' + money(p.amount) +
-      '</td><td>' + (p.method === 'breb' ? 'Bre-B' : 'Nequi') + '</td><td>' + esc(p.reference || '—') +
+      '</td><td>' + esc(METODO_COBRO[p.method] || p.method) + '</td><td>' + esc(p.reference || '—') +
       (p.proofUrl ? '<br><a href="' + esc(p.proofUrl) + '" target="_blank" rel="noopener">Ver comprobante</a>' : '') +
       '</td><td>' + money(p.deudaTotal) + '</td><td>' + when(p.createdAt) +
       '</td><td><button class="btn-sm" data-id="' + esc(p.id) + '" onclick="revisarComision(this, true)">Aprobar</button> ' +
@@ -3209,10 +3235,47 @@ function loadComisiones() {
   api('/admin/comision/deudores').then((rows) => {
     const tb = document.getElementById('comision-deudores-body');
     if (!tb) return;
-    if (!rows.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">Nadie debe comisión.</td></tr>'; return; }
-    tb.innerHTML = rows.map((d) => '<tr><td><strong>' + esc(d.name) + '</strong></td><td>' + esc(d.phone) + '</td><td>' + money(d.aPagarHoy) +
-      '</td><td>' + money(d.deudaTotal) + '</td><td>' + money(d.enRevision) + '</td><td>' + esc(FASE_COBRO[d.fase] || d.fase) + '</td></tr>').join('');
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">Nadie debe comisión.</td></tr>'; return; }
+    tb.innerHTML = rows.map((d) => {
+      const pend = Math.max(0, d.deudaTotal - d.enRevision);
+      const datos = ' data-id="' + esc(d.driverId) + '" data-monto="' + pend + '" data-nombre="' + esc(d.name) + '"';
+      return '<tr><td><strong>' + esc(d.name) + '</strong></td><td>' + esc(d.phone) + '</td><td>' + money(d.aPagarHoy) +
+        '</td><td>' + money(d.deudaTotal) + '</td><td>' + money(d.enRevision) + '</td><td>' + esc(FASE_COBRO[d.fase] || d.fase) +
+        '</td><td>' + (pend > 0
+          ? '<button class="btn-sm"' + datos + ' onclick="cobrarComision(this)">Cobrar</button> ' +
+            '<button class="btn-sm btn-approve"' + datos + ' onclick="pagoComisionAdmin(this, false)">Registrar pago</button> ' +
+            '<button class="btn-sm"' + datos + ' onclick="pagoComisionAdmin(this, true)">Perdonar</button>'
+          : '<span class="muted">En revisión</span>') + '</td></tr>';
+    }).join('');
   }).catch((e) => showMsg(e.message, true));
+}
+
+function cobrarComision(btn) {
+  const nombre = btn.getAttribute('data-nombre');
+  if (!confirm('¿Enviarle a ' + nombre + ' un aviso para que pague ' + money(Number(btn.getAttribute('data-monto'))) + '?')) return;
+  api('/admin/comision/conductores/' + encodeURIComponent(btn.getAttribute('data-id')) + '/cobrar', { method: 'POST', body: '{}' })
+    .then(() => showMsg('Aviso enviado a ' + nombre + '.'))
+    .catch((e) => showMsg(e.message, true));
+}
+
+function pagoComisionAdmin(btn, perdonar) {
+  const nombre = btn.getAttribute('data-nombre');
+  const pend = Number(btn.getAttribute('data-monto'));
+  const valor = prompt((perdonar ? '¿Cuánto le perdonas a ' : '¿Cuánto pagó ') + nombre + '? (debe ' + money(pend) + ')', String(pend));
+  if (valor === null) return;
+  const monto = Number(String(valor).replace(/[^0-9]/g, ''));
+  if (!monto) { showMsg('Escribe el valor.', true); return; }
+  let metodo = 'condonado';
+  if (!perdonar) {
+    const m = (prompt('¿Cómo pagó? Escribe efectivo, breb o nequi', 'efectivo') || '').trim().toLowerCase();
+    if (!m) return;
+    metodo = m === 'bre-b' ? 'breb' : m;
+  }
+  const nota = prompt(perdonar ? 'Motivo (opcional, queda en el historial):' : 'Referencia o nota (opcional):') || '';
+  api('/admin/comision/conductores/' + encodeURIComponent(btn.getAttribute('data-id')) + '/pago', {
+    method: 'POST', body: JSON.stringify({ amount: monto, method: metodo, nota: nota }),
+  }).then(() => { showMsg(perdonar ? 'Comisión perdonada.' : 'Pago registrado.'); loadComisiones(); })
+    .catch((e) => showMsg(e.message, true));
 }
 
 function revisarComision(btn, aprobar) {

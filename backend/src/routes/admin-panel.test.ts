@@ -1244,6 +1244,12 @@ describe('el panel actuando sobre lo que muestra', () => {
     const deudores = el['comision-deudores-body']!.innerHTML;
     expect(deudores).toContain('Steve');
     expect(deudores).toContain('VENCIDA');
+    // Cobro manual: cobrar, registrar pago y perdonar, con el id en data-* (no dentro del onclick).
+    expect(deudores).toContain('data-id="d2"');
+    expect(deudores).toContain('data-monto="5000"');
+    expect(deudores).toContain('cobrarComision(this)');
+    expect(deudores).toContain('pagoComisionAdmin(this, false)');
+    expect(deudores).toContain('pagoComisionAdmin(this, true)');
   });
 
   it('la tarifa de domicilios se pinta con sus tramos y el estado de la lluvia', async () => {

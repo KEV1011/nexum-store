@@ -102,6 +102,7 @@ que derogó el 049 de 2023 — listos para copiar:
 | `DOMICILIO_RECARGO_NOCHE_COP` / `_DOMINGO_COP` / `_LLUVIA_COP` | `1000` / `1000` / `1500` | Recargos del domicilio: noche (21:00–05:59), domingo/festivo, y lluvia (solo con el botón del panel, se apaga solo a las 2 h). `0` apaga cada uno |
 | `TAXI_SECTORES` | vacío | JSON con los sectores del decreto marcados en el mapa: `[{"nombre":"Cristo Rey","lat":…,"lng":…,"radioM":500,"precio":9500}]`. Si el origen o el destino de la carrera cae en uno, la carrera es su casilla (manda la más cara). Fuera de todo sector, se estima como antes |
 | `COMISION_LLAVE_BREB` / `COMISION_NEQUI` | `@PLATA3243144665` / `3243144665` | A dónde le paga el conductor a ZIPA la comisión de lo que cobró en efectivo (al día siguiente, de 8 a 10 a. m.) |
+| `COMISION_COBRO` | `manual` | `manual` = sin recordatorio de las 8 ni «vencida» ni bloqueo: el admin cobra, registra pagos o perdona desde «Retiros y comisiones». `automatico` = ventana de 8 a 10 con recordatorio (y el bloqueo, si `COMISION_BLOQUEO=true`) |
 | `COMISION_BLOQUEO` | `false` | `true` = con comisión de días anteriores sin pagar ni reportar, pasadas las 10 a. m. no puede conectarse. Apagado por defecto: es decisión de operación |
 | `PUESTO_DESVIO_MAX_M` | `800` | Cuánto puede apartarse de la ruta (en metros) la recogida de un pasajero en un viaje por puestos urbano |
 
