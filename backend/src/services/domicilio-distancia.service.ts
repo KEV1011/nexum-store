@@ -81,10 +81,14 @@ export async function cotizarDomicilio(
   desde: Punto | null,
   entrega: Punto,
   minimo?: number,
+  estudiante = false,
 ): Promise<PrecioDomicilio> {
   const km = desde ? await medirKm(desde, entrega) : 0;
-  return precioDomicilio({ distanciaKm: km, entrega, lluvia: lluviaActiva(), minimo });
+  return precioDomicilio({ distanciaKm: km, entrega, lluvia: lluviaActiva(), minimo, estudiante });
 }
+
+/** Lo que lee el repartidor en la nota: el descuento se sostiene con el carnet. */
+export const NOTA_ESTUDIANTE = 'Estudiante UP: pide el carnet al entregar.';
 
 /**
  * De dónde sale el pedido de un comercio: su punto si es de fiar respecto a la

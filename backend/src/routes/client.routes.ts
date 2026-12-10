@@ -606,6 +606,7 @@ router.get('/businesses/:id/envio', async (req, res) => {
   const lat = req.query['lat'] ? parseFloat(req.query['lat'] as string) : undefined;
   const lng = req.query['lng'] ? parseFloat(req.query['lng'] as string) : undefined;
   const lastMile = req.query['lastMile'] === 'true';
+  const estudiante = req.query['estudiante'] === 'true' || req.query['estudiante'] === '1';
 
   try {
     const biz = await getClientBusinessById(req.params['id']!);
@@ -613,6 +614,7 @@ router.get('/businesses/:id/envio', async (req, res) => {
       lat: Number.isFinite(lat) ? lat : null,
       lng: Number.isFinite(lng) ? lng : null,
       lastMile,
+      estudiante,
     });
     const muni = envio.destCity ? await getMunicipality(envio.destCity) : null;
     res.json({
@@ -637,6 +639,10 @@ router.get('/businesses/:id/envio', async (req, res) => {
         // nocturno». Null con tarifa fija o en un envío a otra ciudad.
         domicilioDetalle: envio.domicilioDetalle ?? null,
         domicilioKm: envio.domicilioKm ?? null,
+        // Tarifa de estudiante UP: lo que costaría con carnet (null = no
+        // aplica a esta entrega y la app no ofrece la casilla).
+        deliveryFeeEstudiante: envio.deliveryFeeEstudiante ?? null,
+        tarifaEstudiante: envio.tarifaEstudiante === true,
         // El local no recibe pedidos directos (no es aliado, o no está al
         // día): el pedido sale como compra por mandado — va un repartidor de
         // ZIPA, compra en su mostrador y lo entrega. La app lo hace sola.
@@ -666,6 +672,7 @@ router.post('/orders', clientAuthMiddleware, clientRequestRateLimit, async (req,
     // destino. Sin él, el cliente la recoge en la taquilla y no se le cobra
     // domicilio.
     lastMile?: boolean;
+    estudianteUP?: boolean;
     // Con qué paga. Se sanea contra el catálogo compartido dentro del
     // servicio: aquí solo se transporta.
     paymentMethod?: string;
@@ -683,6 +690,7 @@ router.post('/orders', clientAuthMiddleware, clientRequestRateLimit, async (req,
       deliveryLat: typeof dto.deliveryLat === 'number' ? dto.deliveryLat : undefined,
       deliveryLng: typeof dto.deliveryLng === 'number' ? dto.deliveryLng : undefined,
       lastMile: dto.lastMile === true,
+      estudianteUP: dto.estudianteUP === true,
       ...(typeof dto.paymentMethod === 'string'
         ? { paymentMethod: dto.paymentMethod }
         : {}),
@@ -1018,7 +1026,7 @@ router.post(
     const body = req.body as {
       items?: unknown; dropoffAddress?: unknown;
       dropoffLat?: unknown; dropoffLng?: unknown; notes?: unknown;
-      paymentMethod?: unknown;
+      paymentMethod?: unknown; estudianteUP?: unknown;
     };
     try {
       const r = await comprarEnComercio(req.clientId!, {
@@ -1029,6 +1037,7 @@ router.post(
         ...(typeof body.dropoffLng === 'number' ? { dropoffLng: body.dropoffLng } : {}),
         ...(typeof body.notes === 'string' ? { notes: body.notes } : {}),
         ...(typeof body.paymentMethod === 'string' ? { paymentMethod: body.paymentMethod } : {}),
+        ...(body.estudianteUP === true ? { estudianteUP: true } : {}),
       });
       res.status(201).json({
         success: true,

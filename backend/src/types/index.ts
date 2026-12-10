@@ -866,6 +866,9 @@ export interface ClientPlaceOrderDTO {
    */
   lastMile?: boolean;
 
+  /** Marcó «Soy estudiante UP»: domicilio con tarifa de estudiante (con carnet). */
+  estudianteUP?: boolean;
+
   /**
    * Con qué va a pagar. Los valores los define `lib/metodos-pago`, el MISMO
    * catálogo del viaje urbano.

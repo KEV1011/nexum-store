@@ -14,7 +14,7 @@
 // Lo único que se añade es el PUENTE: traducir un carrito del catálogo a la
 // lista de compras que el repartidor lee en el mostrador.
 
-import { cotizarDomicilio, domicilioPorDistancia, ubicarDireccion } from './domicilio-distancia.service';
+import { cotizarDomicilio, domicilioPorDistancia, ubicarDireccion, NOTA_ESTUDIANTE } from './domicilio-distancia.service';
 import { MOTIVO_MARCAR_UBICACION } from '../lib/tarifa-domicilio-distancia';
 import { productoVisible } from '../lib/campanas';
 import { prisma } from '../lib/prisma';
@@ -51,6 +51,8 @@ export interface ComprarEnComercioDTO {
   notes?: string;
   /** Con qué le paga al repartidor al entregar. Ver `metodoDeCompra`. */
   paymentMethod?: string;
+  /** Marcó «Soy estudiante UP» (muestra el carnet al recibir). */
+  estudianteUP?: boolean;
 }
 
 /**
@@ -192,6 +194,20 @@ export async function comprarEnComercio(
     ? { lat: ancla.lat, lng: ancla.lng }
     : null;
 
+  // El domicilio: la MISMA regla que el pedido normal (tramos, sector y
+  // recargos), desde el punto de donde sale el repartidor a comprar; con la
+  // tarifa de estudiante si la marcó y le corresponde.
+  const domicilio = domicilioPorDistancia() && entrega
+    ? await cotizarDomicilio(
+        ancla.origen === 'entrega' ? null : { lat: ancla.lat, lng: ancla.lng },
+        entrega,
+        undefined,
+        dto.estudianteUP === true,
+      )
+    : null;
+  const notas = [dto.notes?.trim(), domicilio?.tarifaEstudiante ? NOTA_ESTUDIANTE : '']
+    .filter(Boolean).join('\n');
+
   const errand = await requestClientErrand(clientId, {
     category: CATEGORIA_MANDADO[negocio.category] as 'food',
     description: listaDeCompra(negocio.name, lineas),
@@ -200,19 +216,13 @@ export async function comprarEnComercio(
     ...(pickupFiable ? { pickupLat: pickupFiable.lat, pickupLng: pickupFiable.lng } : {}),
     ...(entrega ? { dropoffLat: entrega.lat, dropoffLng: entrega.lng } : {}),
     purchaseBudget: presupuesto,
-    ...(dto.notes?.trim() ? { notes: dto.notes.trim() } : {}),
+    ...(notas ? { notes: notas } : {}),
     ...(pago.metodo ? { paymentMethod: pago.metodo } : {}),
   }, {
     // Para el cliente es un domicilio de un restaurante, igual que un pedido
     // normal: cuesta lo mismo, no lo de un mandado.
-    serviceFee: domicilioPorDistancia() && entrega
-      // La MISMA regla que el pedido normal: tramos, sector y recargos, desde
-      // el punto de donde sale el repartidor a comprar.
-      ? (await cotizarDomicilio(
-          ancla.origen === 'entrega' ? null : { lat: ancla.lat, lng: ancla.lng },
-          entrega,
-        )).total
-      : domicilioDeTienda(negocio.deliveryFee),
+    serviceFee: domicilio ? domicilio.total : domicilioDeTienda(negocio.deliveryFee),
+    studentRate: domicilio?.tarifaEstudiante === true,
   });
 
   return {

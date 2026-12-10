@@ -19,6 +19,8 @@ import 'package:nexum_client/features/cart/presentation/providers/'
     'cart_provider.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
     'cart_summary.dart';
+import 'package:nexum_client/features/cart/presentation/widgets/'
+    'casilla_estudiante.dart';
 import 'package:nexum_client/features/errands/presentation/providers/'
     'errand_provider.dart';
 import 'package:nexum_client/features/intercity/domain/entities/'
@@ -68,6 +70,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   double? _latOtra;
   double? _lngOtra;
   bool _ultimaMilla = false;
+
+  /// «Soy estudiante UP»: el servidor decide si aplica (solo en el centro) y
+  /// el repartidor pide el carnet al entregar.
+  bool _estudiante = false;
 
   /// Lo que el servidor dice que cuesta mover ESTE pedido a ESA dirección.
   /// Null mientras no se ha podido preguntar.
@@ -146,6 +152,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           lat: entrega?.lat,
           lng: entrega?.lng,
           lastMile: _ultimaMilla,
+          estudiante: _estudiante,
         );
     if (!mounted || seq != _cotizacionSeq) return;
     setState(() {
@@ -286,6 +293,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             // su portal y el repartidor en la puerta. Antes esta elección no
             // salía del teléfono.
             paymentMethod: ref.read(metodoPagoEfectivoProvider).valorApi,
+            estudianteUP: _estudiante,
           );
     } on ComprarPorMandado {
       // El local no atiende pedidos directos (el carrito traía datos viejos):
@@ -378,6 +386,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             notas: _notesController.text,
             metodoPago:
                 _metodoDeCompra(ref.read(metodoPagoEfectivoProvider)).valorApi,
+            estudianteUP: _estudiante,
           );
       if (!mounted) return;
       ref.read(cartProvider.notifier).clear();
@@ -514,6 +523,21 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               _cotizar();
             },
           ),
+          // Solo si a esta entrega le aplica (centro): ofrecerla lejos sería
+          // prometer un precio que la caja no va a cobrar.
+          if (_cotizacion?.deliveryFeeEstudiante != null ||
+              (_cotizacion?.tarifaEstudiante ?? false)) ...[
+            const SizedBox(height: AppConstants.spacingS),
+            CasillaEstudiante(
+              marcada: _estudiante,
+              precio: _cotizacion?.deliveryFeeEstudiante,
+              onCambio: (v) {
+                setState(() => _estudiante = v);
+                // ignore: discarded_futures
+                _cotizar();
+              },
+            ),
+          ],
           if (_motivoParaNoPedir() != null && !_cotizando) ...[
             const SizedBox(height: AppConstants.spacingS),
             _AvisoBloqueo(texto: _motivoParaNoPedir()!),

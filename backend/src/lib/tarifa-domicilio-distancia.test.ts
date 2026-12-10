@@ -3,7 +3,10 @@ import {
   TRAMOS_POR_DEFECTO, esHorarioNocturno, leerSectores, leerTramos, precioDelTramo, precioDomicilio,
 } from './tarifa-domicilio-distancia';
 
-const ENV = ['DOMICILIO_RECARGO_NOCHE_COP', 'DOMICILIO_RECARGO_DOMINGO_COP', 'DOMICILIO_RECARGO_LLUVIA_COP'];
+const ENV = [
+  'DOMICILIO_RECARGO_NOCHE_COP', 'DOMICILIO_RECARGO_DOMINGO_COP', 'DOMICILIO_RECARGO_LLUVIA_COP',
+  'DOMICILIO_ESTUDIANTE_COP', 'DOMICILIO_ESTUDIANTE_HASTA_KM',
+];
 afterEach(() => { for (const k of ENV) delete process.env[k]; });
 
 // Martes 8 de diciembre de 2026 es festivo; el 9 (miércoles) no.
@@ -15,20 +18,52 @@ const CRISTO_REY = { lat: 7.3640, lng: -72.6410 }; // punto de prueba, no el rea
 const SECTORES = [{ nombre: 'Cristo Rey', lat: CRISTO_REY.lat, lng: CRISTO_REY.lng, radioM: 400, minimo: 11_000 }];
 
 describe('domicilio por distancia (opción C)', () => {
-  it('los tramos de la propuesta', () => {
-    expect(precioDelTramo(0.5, TRAMOS_POR_DEFECTO)).toBe(4000);
-    expect(precioDelTramo(2, TRAMOS_POR_DEFECTO)).toBe(4000); // el límite es del tramo de abajo
-    expect(precioDelTramo(2.1, TRAMOS_POR_DEFECTO)).toBe(6000);
+  it('los tramos: el centro hasta 2,5 km a $5.000', () => {
+    expect(precioDelTramo(0.5, TRAMOS_POR_DEFECTO)).toBe(5000);
+    expect(precioDelTramo(2.5, TRAMOS_POR_DEFECTO)).toBe(5000); // el límite es del tramo de abajo
+    expect(precioDelTramo(2.6, TRAMOS_POR_DEFECTO)).toBe(6000);
     expect(precioDelTramo(3.5, TRAMOS_POR_DEFECTO)).toBe(6000);
     expect(precioDelTramo(4.2, TRAMOS_POR_DEFECTO)).toBe(8000);
     expect(precioDelTramo(9, TRAMOS_POR_DEFECTO)).toBe(10_000);
   });
 
-  it('el centro (donde viven los estudiantes) queda en $4.000 a mediodía de semana', () => {
+  it('el centro queda en $5.000 a mediodía de semana, y ofrece $4.000 al estudiante', () => {
     const p = precioDomicilio({ distanciaKm: 1.2, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES });
-    expect(p.total).toBe(4000);
+    expect(p.total).toBe(5000);
     expect(p.recargos).toEqual([]);
     expect(p.detalle).toBe('Domicilio 1,2 km');
+    expect(p.totalEstudiante).toBe(4000);
+    expect(p.tarifaEstudiante).toBe(false);
+  });
+
+  it('el estudiante UP paga $4.000 en el centro, con los mismos recargos', () => {
+    const p = precioDomicilio({ distanciaKm: 2.5, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: [], estudiante: true });
+    expect(p.total).toBe(4000);
+    expect(p.tarifaEstudiante).toBe(true);
+    expect(p.detalle).toBe('Domicilio 2,5 km · tarifa estudiante UP');
+    const noche = precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: MIERCOLES_NOCHE, sectores: [], estudiante: true });
+    expect(noche.total).toBe(5000);
+  });
+
+  it('la tarifa de estudiante no aplica lejos, en un sector ni bajo el piso del servicio', () => {
+    const lejos = precioDomicilio({ distanciaKm: 2.6, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: [], estudiante: true });
+    expect(lejos.total).toBe(6000);
+    expect(lejos.totalEstudiante).toBeNull();
+    expect(lejos.tarifaEstudiante).toBe(false);
+    const sector = precioDomicilio({ distanciaKm: 1, entrega: CRISTO_REY, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES, estudiante: true });
+    expect(sector.total).toBe(11_000);
+    expect(sector.totalEstudiante).toBeNull();
+    const mandado = precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, minimo: 6000, sectores: [], estudiante: true });
+    expect(mandado.total).toBe(6000);
+  });
+
+  it('la tarifa de estudiante se configura y en cero se apaga', () => {
+    process.env['DOMICILIO_ESTUDIANTE_COP'] = '0';
+    expect(precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: [], estudiante: true }).total).toBe(5000);
+    process.env['DOMICILIO_ESTUDIANTE_COP'] = '3500';
+    process.env['DOMICILIO_ESTUDIANTE_HASTA_KM'] = '1,5';
+    expect(precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: [], estudiante: true }).total).toBe(3500);
+    expect(precioDomicilio({ distanciaKm: 2, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: [], estudiante: true }).total).toBe(5000);
   });
 
   it('un sector especial cobra su mínimo aunque esté cerca', () => {
@@ -47,7 +82,7 @@ describe('domicilio por distancia (opción C)', () => {
     expect(domingoLluvia.total).toBe(6000 + 1000 + 1500);
     // El festivo cuenta como domingo.
     const festivo = precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: new Date('2026-12-08T17:00:00Z'), sectores: [] });
-    expect(festivo.total).toBe(5000);
+    expect(festivo.total).toBe(6000);
   });
 
   it('el piso del servicio manda (un mandado no baja de $6.000)', () => {
@@ -56,7 +91,7 @@ describe('domicilio por distancia (opción C)', () => {
 
   it('los recargos se configuran y en cero se apagan', () => {
     process.env['DOMICILIO_RECARGO_NOCHE_COP'] = '0';
-    expect(precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: MIERCOLES_NOCHE, sectores: [] }).total).toBe(4000);
+    expect(precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: MIERCOLES_NOCHE, sectores: [] }).total).toBe(5000);
   });
 
   it('tramos por variable; algo ilegible vuelve a los de la propuesta', () => {
