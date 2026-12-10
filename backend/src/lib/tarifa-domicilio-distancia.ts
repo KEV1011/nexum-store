@@ -114,10 +114,18 @@ export function leerSectores(valor: string | undefined): Sector[] {
   const v = (valor ?? '').trim();
   if (!v) return [];
   let crudo: unknown;
-  try { crudo = JSON.parse(v); } catch { return []; }
-  if (!Array.isArray(crudo)) return [];
+  try {
+    crudo = JSON.parse(v);
+  } catch {
+    // Pegados uno detrás de otro («[{…}] , [{…}]»), que es como sale al
+    // copiar cada sector por separado: se entienden como una sola lista en
+    // vez de descartarlos todos en silencio.
+    try { crudo = JSON.parse(`[${v}]`); } catch { return []; }
+  }
+  if (!Array.isArray(crudo)) crudo = [crudo];
+  const lista = (crudo as unknown[]).flat();
   const sectores: Sector[] = [];
-  for (const s of crudo) {
+  for (const s of lista) {
     if (!s || typeof s !== 'object') continue;
     const o = s as Record<string, unknown>;
     const lat = Number(o['lat']); const lng = Number(o['lng']);

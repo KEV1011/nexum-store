@@ -1,6 +1,7 @@
 import { isSmsConfigured } from './services/sms.service';
 import { recordarCobroDeComision } from './services/cobro-comision.service';
 import { sectoresTaxi } from './lib/sector-taxi';
+import { leerSectores } from './lib/tarifa-domicilio-distancia';
 import { domicilioPorDistancia, lluviaHastaCuando } from './services/domicilio-distancia.service';
 import { modoTelefonoCliente } from './lib/acceso-telefono';
 import { modoDomicilio } from './lib/tarifa-domicilio';
@@ -249,6 +250,9 @@ app.get('/health', async (_req, res) => {
     lluvia: lluviaHastaCuando() ? 'activa' : 'apagada',
     // Cuántos sectores del decreto tiene marcados el taxi (TAXI_SECTORES).
     sectoresTaxi: sectoresTaxi().length,
+    // Barrios con precio mínimo del domicilio (DOMICILIO_SECTORES). Cero con
+    // la variable puesta = el texto no se entendió.
+    sectoresDomicilio: leerSectores(process.env['DOMICILIO_SECTORES']).length,
     // Cortar el conectarse por comisión vencida (COMISION_BLOQUEO).
     comisionBloqueo: process.env['COMISION_BLOQUEO'] === 'true' ? 'activo' : 'apagado',
     // Qué botones de acceso existen: «google+apple», «google» o «apagado».

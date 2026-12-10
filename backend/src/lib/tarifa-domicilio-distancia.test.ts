@@ -101,6 +101,14 @@ describe('domicilio por distancia (opción C)', () => {
     expect(leerTramos('2:4000,*:9000000')).toBe(TRAMOS_POR_DEFECTO); // un cero de más
   });
 
+  it('sectores pegados uno detrás de otro («[{…}] , [{…}]») se leen todos', () => {
+    const a = '[{"nombre":"Cristo Rey","lat":7.3834,"lng":-72.6398,"radioM":500,"minimo":11000}]';
+    const b = '[{"nombre":"Zona Picnic","lat":7.391,"lng":-72.6485,"radioM":500,"minimo":11000}]';
+    expect(leerSectores(`${a} , ${b}`).map((x) => x.nombre)).toEqual(['Cristo Rey', 'Zona Picnic']);
+    expect(leerSectores('{"nombre":"Solo","lat":7.38,"lng":-72.64,"radioM":300,"minimo":9000}')).toHaveLength(1);
+    expect(leerSectores('esto no es json')).toEqual([]);
+  });
+
   it('sectores por JSON; uno mal escrito se descarta solo', () => {
     const s = leerSectores(JSON.stringify([
       { nombre: 'Cristo Rey', lat: 7.36, lng: -72.64, radioM: 400, minimo: 11000 },
