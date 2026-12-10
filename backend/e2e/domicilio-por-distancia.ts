@@ -13,7 +13,7 @@
  *   DATABASE_URL=postgresql://... npx tsx e2e/domicilio-por-distancia.ts
  */
 import { prisma } from '../src/lib/prisma';
-import { recargosDe, precioDelTramo, TRAMOS_POR_DEFECTO, MOTIVO_MARCAR_UBICACION } from '../src/lib/tarifa-domicilio-distancia';
+import { recargosDe, precioDelTramo, TRAMOS_POR_DEFECTO, MOTIVO_MARCAR_UBICACION, domicilioMaximo } from '../src/lib/tarifa-domicilio-distancia';
 
 delete process.env['DOMICILIO_TARIFA'];
 delete process.env['DOMICILIO_TRAMOS'];
@@ -62,8 +62,8 @@ async function main(): Promise<void> {
     const qLejos = await cotizarEnvio(biz, { lat: lejos.lat, lng: lejos.lng });
     ok(qCerca.deliveryFee === precioDelTramo(kmCerca, TRAMOS_POR_DEFECTO) + recargo(),
       `cerca (${kmCerca} km) cuesta el tramo + recargos: ${qCerca.deliveryFee}`);
-    ok(qLejos.deliveryFee === precioDelTramo(kmLejos, TRAMOS_POR_DEFECTO) + recargo(),
-      `lejos (${kmLejos} km) cuesta su tramo: ${qLejos.deliveryFee}`);
+    ok(qLejos.deliveryFee === Math.min(precioDelTramo(kmLejos, TRAMOS_POR_DEFECTO), domicilioMaximo() ?? Infinity) + recargo(),
+      `lejos (${kmLejos} km) cuesta su tramo, con el tope de $8.000: ${qLejos.deliveryFee}`);
     ok(qLejos.deliveryFee > qCerca.deliveryFee, 'lejos cuesta más que cerca');
     ok(/^Domicilio \d+,\d km/.test(qLejos.domicilioDetalle ?? ''), `con su detalle: «${qLejos.domicilioDetalle}»`);
     const pedido = await placeClientOrder(cliente.id, cliente.phone, {
@@ -127,7 +127,7 @@ async function main(): Promise<void> {
       category: 'pharmacy', description: 'Pañales', pickupAddress: 'Droguería', dropoffAddress: 'Finca',
       pickupLat: P.lat, pickupLng: P.lng, dropoffLat: lejos.lat, dropoffLng: lejos.lng,
     } as never);
-    ok(largo.serviceFee === Math.max(6000, precioDelTramo(kmLejos, TRAMOS_POR_DEFECTO)) + recargo(),
+    ok(largo.serviceFee === Math.max(6000, Math.min(precioDelTramo(kmLejos, TRAMOS_POR_DEFECTO), domicilioMaximo() ?? Infinity)) + recargo(),
       `largo: por distancia (${largo.serviceFee})`);
 
     console.log('\n[5] Compra en un local sin portal, como estudiante');
