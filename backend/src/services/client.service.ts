@@ -1711,7 +1711,7 @@ export async function updateClientTripStatus(
         distanceKm: true, etaMinutes: true, driverId: true, originAddress: true,
         destAddress: true, finalFare: true, serviceType: true, deliveryPin: true,
         surgeMultiplier: true, operatorId: true, originLat: true, originLng: true,
-        destLat: true, destLng: true,
+        destLat: true, destLng: true, estimatedFare: true,
         // Decide si la liquidación le deja saldo a favor o una deuda: en
         // efectivo cobró él y nos debe la comisión.
         paymentMethod: true,
@@ -1750,6 +1750,8 @@ export async function updateClientTripStatus(
         { lat: trip?.originLat ?? undefined, lng: trip?.originLng ?? undefined },
         { lat: trip?.destLat ?? undefined, lng: trip?.destLng ?? undefined },
       )?.precio ?? null,
+      // Nunca más de lo que el pasajero vio al pedir.
+      trip?.estimatedFare ?? null,
     );
 
     // Cierre ATÓMICO. La guarda va en el `where`, no en un `if` previo: entre
@@ -2040,7 +2042,7 @@ export async function despacharProgramados(): Promise<number> {
     select: {
       id: true, serviceType: true, originLat: true, originLng: true,
       destLat: true, destLng: true,
-      distanceKm: true, etaMinutes: true,
+      distanceKm: true, etaMinutes: true, estimatedFare: true,
     },
   });
 
@@ -2070,6 +2072,9 @@ export async function despacharProgramados(): Promise<number> {
             { lat: t.originLat ?? undefined, lng: t.originLng ?? undefined },
             { lat: t.destLat ?? undefined, lng: t.destLng ?? undefined },
           )?.precio ?? null,
+          // El precio de la reserva es lo que el pasajero aceptó: puede bajar,
+          // no subir.
+          t.estimatedFare ?? null,
         );
         await prisma.trip.update({
           where: { id: t.id },

@@ -41,6 +41,24 @@ import { recargosDeCarrera, type LineaRecargo } from '../lib/tarifa-decreto';
 const VELOCIDAD_URBANA_KMH = 22;
 const FACTOR_CALLE = 1.3;
 
+/**
+ * Tope de la distancia que se COBRA, como múltiplo de la línea recta. Google
+ * a veces devuelve un rodeo (calles de una vía, una avenida «más rápida») y en
+ * un trayecto corto eso subía la carrera. El pasajero no paga el rodeo: la
+ * distancia para el precio no pasa de `recta × factor`. Configurable con
+ * `RUTA_TOPE_FACTOR` (1,4 por defecto; entre 1,1 y 3).
+ */
+export function factorTopeRuta(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number((env['RUTA_TOPE_FACTOR'] ?? '').trim().replace(',', '.'));
+  return Number.isFinite(n) && n >= 1.1 && n <= 3 ? n : 1.4;
+}
+
+/** La distancia que se cobra: la de la ruta, sin pasar del tope sobre la recta. */
+export function kmCobrable(rutaKm: number, rectaKm: number, factor = factorTopeRuta()): number {
+  if (!(rectaKm > 0)) return rutaKm;
+  return Math.round(Math.min(rutaKm, rectaKm * factor) * 10) / 10;
+}
+
 export interface OpcionViaje {
   categoria: CategoriaViaje;
   nombre: string;
@@ -110,7 +128,7 @@ export async function medirTrayecto(
     const ruta = await directions(originLat, originLng, destLat, destLng);
     if (ruta.distanceKm > 0) {
       return {
-        distanceKm: ruta.distanceKm,
+        distanceKm: kmCobrable(ruta.distanceKm, distanciaHaversineKm(originLat, originLng, destLat, destLng)),
         durationMinutes: ruta.durationMinutes,
         rutaReal: true,
       };
