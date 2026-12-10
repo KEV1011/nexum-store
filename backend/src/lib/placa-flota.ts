@@ -19,26 +19,45 @@ export type DecisionPlaca =
 /**
  * - Sin vehículo con esa placa: se crea.
  * - Ya está en ESTA flota: se rechaza (se edita desde la lista, no se duplica).
- * - Es del MISMO conductor y no tiene empresa: se ADOPTA — es su carro, que él
- *   registró en la app; la empresa lo pasa a su flota con los datos del
- *   formulario.
- * - Es del mismo conductor pero de OTRA empresa, o de otro conductor: se
- *   rechaza sin decir de quién es (no se le cuenta a una empresa con quién
+ * - Sin empresa, y el carro es de alguien de ESTA casa — el mismo conductor
+ *   que lo registró en la app, un conductor que esta flota ya afilió, o el
+ *   propio dueño de la empresa (su cuenta de conductor) — o su cuenta fue
+ *   BORRADA: se ADOPTA y pasa a la flota. Si lo manejaba otra persona, se le
+ *   entrega al conductor elegido (con sus papeles).
+ * - De OTRA empresa, o de un conductor independiente que no es de esta casa:
+ *   se rechaza sin decir de quién es (no se le cuenta a una empresa con quién
  *   está otro conductor).
  */
+export interface PlacaExistente {
+  id: string;
+  driverId: string;
+  operatorId: string | null;
+  /** La cuenta del conductor que lo tiene fue borrada. */
+  conductorBorrado?: boolean;
+  /** Empresa a la que está afiliado el conductor que lo tiene. */
+  conductorOperatorId?: string | null;
+  /** El conductor que lo tiene es miembro (dueño o equipo) de la empresa que lo registra. */
+  conductorEsDeLaEmpresa?: boolean;
+}
+
 export function decidirPlacaExistente(
   placa: string,
-  existente: { id: string; driverId: string; operatorId: string | null } | null,
+  existente: PlacaExistente | null,
   pedido: { driverId: string; operatorId: string },
 ): DecisionPlaca {
   if (!existente) return { accion: 'crear' };
   if (existente.operatorId === pedido.operatorId) {
     return {
       accion: 'rechazar',
-      motivo: `La placa ${placa} ya está en tu flota. Búscala en la lista de vehículos para editarla.`,
+      motivo: `La placa ${placa} ya está en tu flota. Búscala en la lista de vehículos para editarla o entregarla.`,
     };
   }
-  if (existente.driverId === pedido.driverId && existente.operatorId == null) {
+  if (existente.operatorId == null && (
+    existente.driverId === pedido.driverId ||
+    existente.conductorBorrado === true ||
+    existente.conductorOperatorId === pedido.operatorId ||
+    existente.conductorEsDeLaEmpresa === true
+  )) {
     return { accion: 'adoptar', vehiculoId: existente.id };
   }
   return {

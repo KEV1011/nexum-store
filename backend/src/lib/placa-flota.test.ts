@@ -21,6 +21,25 @@ describe('placa que ya existe al registrar un vehículo de la flota', () => {
     ).toEqual({ accion: 'adoptar', vehiculoId: 'v1' });
   });
 
+  // Reporte del 10 de diciembre: el carro era del dueño de la empresa (o de
+  // una cuenta que se borró) y la empresa no podía registrarlo para que otro
+  // conductor lo maneje.
+  it('el carro del dueño de la empresa, de un conductor de la flota o de una cuenta borrada se adopta', () => {
+    const base = { id: 'v1', driverId: 'raul', operatorId: null };
+    expect(decidirPlacaExistente('TAN300', { ...base, conductorEsDeLaEmpresa: true }, pedido).accion).toBe('adoptar');
+    expect(decidirPlacaExistente('TAN300', { ...base, conductorOperatorId: 'empresa-a' }, pedido).accion).toBe('adoptar');
+    expect(decidirPlacaExistente('TAN300', { ...base, conductorBorrado: true }, pedido).accion).toBe('adoptar');
+  });
+
+  it('el carro de OTRA empresa no se adopta aunque su conductor sea de esta casa', () => {
+    const d = decidirPlacaExistente(
+      'TAN300',
+      { id: 'v1', driverId: 'raul', operatorId: 'empresa-b', conductorEsDeLaEmpresa: true, conductorBorrado: true },
+      pedido,
+    );
+    expect(d.accion).toBe('rechazar');
+  });
+
   it('si ya está en esta flota, se dice que lo edite', () => {
     const d = decidirPlacaExistente('TAN300', { id: 'v1', driverId: 'gerson', operatorId: 'empresa-a' }, pedido);
     expect(d.accion).toBe('rechazar');
