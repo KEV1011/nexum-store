@@ -432,6 +432,17 @@ export interface RouteInfo {
  */
 const _rutaCache = new LruCache<RouteInfo>(500, 60 * 60 * 1000);
 
+/** La ruta con menos metros (con trazado). La primera si ninguna dice su distancia. */
+export function rutaMasCorta(routes: Array<Record<string, unknown>>): Record<string, unknown> | undefined {
+  let mejor: Record<string, unknown> | undefined;
+  let mejorM = Infinity;
+  for (const r of routes) {
+    const m = Number(r['distanceMeters']);
+    if (Number.isFinite(m) && m > 0 && m < mejorM) { mejor = r; mejorM = m; }
+  }
+  return mejor ?? routes[0];
+}
+
 export async function directions(
   originLat: number,
   originLng: number,
@@ -456,13 +467,20 @@ export async function directions(
         origin: { location: { latLng: { latitude: originLat, longitude: originLng } } },
         destination: { location: { latLng: { latitude: destLat, longitude: destLng } } },
         travelMode: 'DRIVE',
+        // Sin tráfico: la ruta «más rápida con tráfico» rodea por avenidas y
+        // en un trayecto corto sale más larga. El precio se calcula con la
+        // distancia, así que se quiere la ruta más corta por las calles.
+        routingPreference: 'TRAFFIC_UNAWARE',
+        computeAlternativeRoutes: true,
         languageCode: 'es',
       },
     },
   );
 
   const routes = (json['routes'] ?? []) as Array<Record<string, unknown>>;
-  const route = routes[0];
+  // De la ruta principal y sus alternativas, la MÁS CORTA: es la que se dibuja
+  // y la que se cobra. Ver `rutaMasCorta`.
+  const route = rutaMasCorta(routes);
   if (!route) throw new GeoError('No route found', 404);
 
   const distanceMeters = (route['distanceMeters'] as number | undefined) ?? 0;

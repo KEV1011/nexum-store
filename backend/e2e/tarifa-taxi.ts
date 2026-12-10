@@ -118,7 +118,10 @@ async function main(): Promise<void> {
     const moto = o.opciones.find((x) => x.categoria === 'MOTO')!;
 
     comprobar('el taxi ya aparece disponible', taxi.disponible && taxi.availableNearby === 1);
-    comprobar('el taxi cobra por decreto', taxi.regulada === true);
+    // Desde dic 2026 el selector ya no dice «Tarifa autorizada» (con los $500 de
+    // servicio el total no es la casilla del decreto): `regulada` va en false a
+    // propósito, y lo que se comprueba es que la CARRERA sea la del decreto.
+    comprobar('el taxi trae su carrera aparte del servicio', typeof taxi.carrera === 'number');
     comprobar('las tres tienen precio distinto de cero', o.opciones.every((x) => x.fare > 0));
     comprobar('la moto es la más barata de las disponibles', moto.cheapest === true);
     comprobar(
@@ -128,7 +131,7 @@ async function main(): Promise<void> {
     );
 
     const esperado = precioCategoria(tablaTarifas().TAXI, o.distanceKm, o.durationMinutes).fare;
-    comprobar('el precio del taxi es el del decreto', taxi.fare === esperado, `${taxi.fare} ≠ ${esperado}`);
+    comprobar('la carrera del taxi es la del decreto', taxi.carrera === esperado, `${taxi.carrera} ≠ ${esperado}`);
     comprobar('el precio del taxi es múltiplo de 50', taxi.fare % 50 === 0, `${taxi.fare}`);
   }
 

@@ -112,6 +112,11 @@ export function liquidarViaje(
   // misma que se cotizó: si aquí se estimara por distancia, se cobraría otra
   // cosa que lo que vio el pasajero.
   carreraDeSector: number | null = null,
+  // Lo que se le mostró al pasajero (con el servicio incluido). Al cerrar el
+  // viaje NUNCA se cobra más: si entre la cotización y el final entró un
+  // recargo (pidió a las 8:55 y llegó a las 9:05) o el cálculo dio otra
+  // casilla, manda el precio que el pasajero aceptó. Puede salir menos.
+  topeCotizado: number | null = null,
 ): FareBreakdown {
   const categoria = categoriaDeServicio(serviceType);
   // ENVIOS y demás: fórmula genérica, pero la comisión resuelta sí aplica.
@@ -122,9 +127,12 @@ export function liquidarViaje(
   const bruto = precioCategoria(
     tarifa, distanceKm, minutes, surgeMultiplier, recargos, carreraDeSector,
   ).fare;
-  return repartirConServicio(
-    conTope(bruto, distanceKm, minutes), tarifa.tarifaServicio, tasaComision,
-  );
+  let carrera = conTope(bruto, distanceKm, minutes);
+  if (topeCotizado != null && topeCotizado > 0) {
+    const servicio = tarifa.tarifaServicio > 0 ? Math.round(tarifa.tarifaServicio) : 0;
+    carrera = Math.min(carrera, Math.max(0, topeCotizado - servicio));
+  }
+  return repartirConServicio(carrera, tarifa.tarifaServicio, tasaComision);
 }
 
 /**
