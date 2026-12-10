@@ -1062,7 +1062,7 @@ describe('el panel actuando sobre lo que muestra', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro };`,
+      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
     const fn = crear(documentoFalso, {}, fetchFalso, almacen(), almacen(), () => 0);
     return { fn, el, documentoFalso };
@@ -1301,6 +1301,32 @@ describe('el panel actuando sobre lo que muestra', () => {
     expect(fila.children[2]!.classList.set.has('acciones')).toBe(true);
     expect(fila.children[2]!.attrs['data-label']).toBeUndefined();
     expect(vacia.children[0]!.attrs['data-label']).toBeUndefined();
+  });
+
+  it('las métricas por servicio pintan cada servicio, el total y «—» sin pedidos', async () => {
+    const filaBase = { solicitados: 0, completados: 0, cancelados: 0, sinConductor: 0, enCurso: 0, valorMovido: 0, ingresoZipa: 0, exito: null, ticket: null };
+    const { fn, el } = montar({
+      '/admin/metrics/servicios': {
+        desde: '2026-12-10T05:00:00Z', hasta: '2026-12-10T20:00:00Z', dias: 1, ciudad: null,
+        filas: [
+          { ...filaBase, clave: 'taxi', etiqueta: 'Taxi', solicitados: 4, completados: 2, sinConductor: 1, valorMovido: 16000, ingresoZipa: 1000, exito: 50, ticket: 8000 },
+          { ...filaBase, clave: 'domicilios', etiqueta: 'Domicilios de comercios' },
+          { ...filaBase, clave: 'mandados', etiqueta: 'Mandados y compras', sinPlaza: true },
+        ],
+        total: { ...filaBase, clave: 'total', etiqueta: 'Toda la operación', solicitados: 4, completados: 2, exito: 50, valorMovido: 16000, ingresoZipa: 1000, ticket: 8000 },
+        serie: [{ dia: '2026-12-10', solicitados: 4, completados: 2 }],
+      },
+    }, ['srv-body', 'srv-total', 'srv-serie', 'srv-dias']);
+    await fn['loadServicios']!();
+    await esperar();
+    const body = el['srv-body']!.innerHTML;
+    expect(body).toContain('Taxi');
+    expect(body).toContain('50 %');
+    expect(body).toContain('Domicilios de comercios');
+    expect(body).toContain('—'); // sin pedidos no hay porcentaje
+    expect(body).toContain('No se puede filtrar por ciudad');
+    expect(body).toContain('Toda la operación');
+    expect(el['srv-total']!.innerHTML).toContain('Ingreso ZIPA');
   });
 
   it('los filtros de tabla buscan sin tildes y por columna', () => {
