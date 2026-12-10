@@ -24,6 +24,7 @@ import { recordCompletedTrip } from './earnings.service';
 import { metodoPorValor } from '../lib/metodos-pago';
 import { separarPuntos, esRecogidaACriterio, cercaDe, type Punto } from '../lib/punto-mandado';
 import { geocodeAddress } from './geo.service';
+import { direccionLegible } from './direccion-legible.service';
 import { plazaDeCoordenadas, getMunicipality } from './municipality.service';
 
 // Inyectado por ws.handler al arrancar (mismo patrón que los demás servicios):
@@ -205,8 +206,10 @@ export async function requestClientErrand(
       userId: clientId,
       category: CATEGORY_TO_PRISMA[dto.category] as 'PHARMACY',
       description: dto.description,
-      pickupAddress: dto.pickupAddress,
-      dropoffAddress: dto.dropoffAddress,
+      // «A criterio del mensajero» se respeta; un relleno como «Mi ubicación
+      // actual» se cambia por la calle real si hay punto.
+      pickupAddress: await direccionLegible(dto.pickupAddress, puntos.recogida?.lat, puntos.recogida?.lng),
+      dropoffAddress: await direccionLegible(dto.dropoffAddress, puntos.entrega?.lat, puntos.entrega?.lng),
       // Se persisten para poder reanudar la búsqueda si el ciclo se pierde.
       pickupLat: puntos.recogida?.lat ?? null,
       pickupLng: puntos.recogida?.lng ?? null,

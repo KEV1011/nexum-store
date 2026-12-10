@@ -1,4 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { acortarDireccion } from '../lib/direccion-legible';
 import { prisma } from '../lib/prisma';
 import { listMunicipalities, zonaDeCoordenadas } from '../services/municipality.service';
 import jwt from 'jsonwebtoken';
@@ -302,7 +303,9 @@ router.get('/reverse', async (req, res) => {
   }
   try {
     const address = await reverseGeocode(lat, lng);
-    res.json({ success: true, data: { address } });
+    // Calle y ciudad: el departamento y el país solo alargan lo que ve el
+    // conductor y lo que queda en el historial.
+    res.json({ success: true, data: { address: address ? acortarDireccion(address) : address } });
   } catch (err) {
     handleGeoError(res, err);
   }
