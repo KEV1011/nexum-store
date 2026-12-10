@@ -57,6 +57,11 @@ String? rutaDeNotificacion(Map<String, dynamic> data) {
     case 'compliance_update':
       return AppRoutes.verification;
 
+    // Recordatorio o revisión del pago de la comisión: a la billetera, donde
+    // está la llave para pagar y el botón «Ya pagué».
+    case 'comision':
+      return AppRoutes.wallet;
+
     // La reserva: el recordatorio de media hora antes y el aviso de que ya
     // empieza. Van al tablero de reservas, que es donde está el botón de
     // «Iniciar viaje» de una carrera apartada hace días — el home no la

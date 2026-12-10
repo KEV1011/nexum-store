@@ -149,6 +149,10 @@ class DriverWsService {
   /// Motivo por el que el servidor no lo dejó ponerse en línea.
   Stream<String> get blockedReasons => _blockedCtrl.stream;
 
+  /// El código del último `driver_blocked` («comision_vencida»,
+  /// «documents_expired»…): decide a qué pantalla lleva el aviso.
+  String? ultimoCodigoBloqueo;
+
   /// Emits the raw `ride` JSON for every new open request (`ride_request_new`).
   Stream<Map<String, dynamic>> get rideRequests => _rideRequestCtrl.stream;
 
@@ -619,6 +623,7 @@ class DriverWsService {
         // El socket queda conectado pero el conductor NO está en línea: el
         // servidor no lo marcó ONLINE. Se le dice por qué.
         case 'driver_blocked':
+          ultimoCodigoBloqueo = msg['code'] as String?;
           _blockedCtrl.add(
             (msg['error'] as String?) ??
                 'No puedes conectarte todavía. Revisa tu verificación.',

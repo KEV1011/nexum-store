@@ -94,6 +94,10 @@ export async function getDriverBalance(driverId: string): Promise<DriverBalanceD
       select: { bankName: true, bankAccountType: true, bankAccountNumber: true },
     }),
   ]);
+  // Lo que ya pagó de comisión a la llave/Nequi de ZIPA y un admin confirmó.
+  const comisionPagada = (await prisma.commissionPayment.aggregate({
+    where: { driverId, status: 'APPROVED' }, _sum: { amount: true },
+  }))._sum.amount ?? 0;
 
   const totalEarned = earnAgg._sum.netEarning ?? 0;
   let totalPaidOut = 0;
@@ -105,7 +109,7 @@ export async function getDriverBalance(driverId: string): Promise<DriverBalanceD
 
   const saldo = saldoDelConductor({
     retenidoPorLaPlataforma: earnAgg._sum.platformHeld ?? 0,
-    deudaAcumulada: earnAgg._sum.driverOwes ?? 0,
+    deudaAcumulada: (earnAgg._sum.driverOwes ?? 0) - comisionPagada,
     yaPagado: totalPaidOut,
     solicitado: pending,
   });

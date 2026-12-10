@@ -100,6 +100,10 @@ que derogó el 049 de 2023 — listos para copiar:
 | `DOMICILIO_TRAMOS` | `2:4000,3.5:6000,5:8000,*:10000` | Tramos por distancia por calles (km:precio). `*` = más lejos. Algo ilegible vuelve a estos valores |
 | `DOMICILIO_SECTORES` | vacío | JSON con barrios de precio mínimo: `[{"nombre":"Cristo Rey","lat":…,"lng":…,"radioM":500,"minimo":11000}]`. Las coordenadas se toman del mapa |
 | `DOMICILIO_RECARGO_NOCHE_COP` / `_DOMINGO_COP` / `_LLUVIA_COP` | `1000` / `1000` / `1500` | Recargos del domicilio: noche (21:00–05:59), domingo/festivo, y lluvia (solo con el botón del panel, se apaga solo a las 2 h). `0` apaga cada uno |
+| `TAXI_SECTORES` | vacío | JSON con los sectores del decreto marcados en el mapa: `[{"nombre":"Cristo Rey","lat":…,"lng":…,"radioM":500,"precio":9500}]`. Si el origen o el destino de la carrera cae en uno, la carrera es su casilla (manda la más cara). Fuera de todo sector, se estima como antes |
+| `COMISION_LLAVE_BREB` / `COMISION_NEQUI` | `@PLATA3243144665` / `3243144665` | A dónde le paga el conductor a ZIPA la comisión de lo que cobró en efectivo (al día siguiente, de 8 a 10 a. m.) |
+| `COMISION_BLOQUEO` | `false` | `true` = con comisión de días anteriores sin pagar ni reportar, pasadas las 10 a. m. no puede conectarse. Apagado por defecto: es decisión de operación |
+| `PUESTO_DESVIO_MAX_M` | `800` | Cuánto puede apartarse de la ruta (en metros) la recogida de un pasajero en un viaje por puestos urbano |
 
 `TAXI_KM_CARRERA_MAXIMA` es el único número que lo declara quien conoce la
 plaza: a cuántos kilómetros está el trayecto urbano más largo. Sirve para

@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { cobroDelConductor, reportarPagoComision, CobroError } from '../services/cobro-comision.service';
 import { DocumentType } from '@prisma/client';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { getMaxFarePerSeat, getIntercityRoute } from '../config/constants';
@@ -994,6 +995,47 @@ router.get('/payouts/balance', async (req: Request, res: Response): Promise<void
 });
 
 // GET /driver/payouts — historial de retiros del conductor.
+// ── Comisión que cobró de su mano: cuánto debe, a dónde paga y reportarlo ──
+//
+// GET /driver/comision → estado (qué toca pagar hoy de 8 a 10), datos de pago
+// (llave Bre-B y Nequi de ZIPA) y sus reportes con su estado.
+router.get('/comision', async (req: Request, res: Response): Promise<void> => {
+  res.json({ success: true, data: await cobroDelConductor(req.driverId!) });
+});
+
+// POST /driver/comision/pagos (multipart: amount, method breb|nequi,
+// reference?, file? = foto del comprobante). Queda REPORTADO hasta que un
+// admin lo confirme contra el extracto.
+router.post(
+  '/comision/pagos',
+  (req: Request, res: Response, next) => {
+    documentUpload.single('file')(req, res, (err) => {
+      if (err) {
+        res.status(400).json({ success: false, error: err.message });
+        return;
+      }
+      next();
+    });
+  },
+  async (req: Request, res: Response): Promise<void> => {
+    if (req.file && !req.file.mimetype.startsWith('image/')) {
+      res.status(400).json({ success: false, error: 'El comprobante debe ser una foto.' });
+      return;
+    }
+    try {
+      const pago = await reportarPagoComision(
+        req.driverId!,
+        req.body ?? {},
+        req.file ? fileToUrl(req.file) : null,
+      );
+      res.status(201).json({ success: true, data: pago });
+    } catch (err) {
+      const status = err instanceof CobroError ? 400 : 500;
+      res.status(status).json({ success: false, error: err instanceof Error ? err.message : 'No se pudo reportar el pago' });
+    }
+  },
+);
+
 router.get('/payouts', async (req: Request, res: Response): Promise<void> => {
   const driverId = req.driverId;
   if (!driverId) { res.status(401).json({ success: false, error: 'No autenticado' }); return; }

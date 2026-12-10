@@ -18,6 +18,7 @@
 // demanda (ver lib/tarifa-categoria.ts).
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { carreraDeSector } from '../lib/sector-taxi';
 import {
   CATEGORIAS,
   CategoriaViaje,
@@ -159,9 +160,13 @@ export async function getTripOptions(
   const crudas = CATEGORIAS.map((cat) => {
     const tarifa = tabla[cat];
     const aplicables = tarifa.regulada ? recargos : { total: 0, lineas: [] };
+    // El taxi que empieza o termina en un sector marcado cuesta su casilla.
+    const sector = tarifa.regulada
+      ? carreraDeSector({ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng })
+      : null;
     const precio = precioCategoria(
       tarifa, trayecto.distanceKm, trayecto.durationMinutes, surge.multiplier,
-      aplicables.total,
+      aplicables.total, sector?.precio ?? null,
     );
     // Lo que paga el pasajero: la carrera más la tarifa de servicio (solo el
     // taxi la tiene). Se cotiza con la misma cuenta con la que se cobra.
@@ -276,9 +281,13 @@ export async function precioServidor(
     medirConParadas(originLat, originLng, destLat, destLng, paradas),
     getSurgeMultiplier(originLat, originLng),
   ]);
+  const sector = tarifa.regulada
+    ? carreraDeSector({ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng })
+    : null;
   const precio = precioCategoria(
     tarifa, trayecto.distanceKm, trayecto.durationMinutes, surge.multiplier,
     tarifa.regulada ? recargosDeCarrera(new Date()).total : 0,
+    sector?.precio ?? null,
   );
   return {
     fare: precio.fare + tarifa.tarifaServicio,

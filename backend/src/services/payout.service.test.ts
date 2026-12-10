@@ -5,6 +5,8 @@ const mockPrisma = vi.hoisted(() => ({
   driverEarning: { aggregate: vi.fn() },
   payout: { findMany: vi.fn(), create: vi.fn() },
   driver: { findUnique: vi.fn() },
+  // Pagos de comisión aprobados: descuentan la deuda (ver cobro-comision).
+  commissionPayment: { aggregate: vi.fn() },
 }));
 
 vi.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
@@ -25,11 +27,13 @@ function setupBalance(
   payouts: Array<{ amount: number; status: string }> = [],
   retenido: number = earned,
   debe: number = 0,
+  pagadoComision: number = 0,
 ): void {
   mockPrisma.driverEarning.aggregate.mockResolvedValue({
     _sum: { netEarning: earned, platformHeld: retenido, driverOwes: debe },
   });
   mockPrisma.payout.findMany.mockResolvedValue(payouts);
+  mockPrisma.commissionPayment.aggregate.mockResolvedValue({ _sum: { amount: pagadoComision } });
   mockPrisma.driver.findUnique.mockResolvedValue({
     bankName: 'Bancolombia',
     bankAccountType: 'Ahorros',
@@ -38,6 +42,14 @@ function setupBalance(
 }
 
 beforeEach(() => vi.clearAllMocks());
+
+describe('pagos de comisión aprobados', () => {
+  it('descuentan la deuda que ve el conductor', async () => {
+    setupBalance(0, [], 0, 9000, 6000);
+    const b = await getDriverBalance('d1');
+    expect(b.owed).toBe(3000);
+  });
+});
 
 describe('getDriverBalance', () => {
   it('available = ganado − pagado − pendiente; REJECTED no reserva', async () => {
