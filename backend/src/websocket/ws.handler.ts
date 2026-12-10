@@ -96,6 +96,7 @@ import {
   onOrderDeclineOrTimeout,
   cabeOtroEncargo,
   PEDIDOS_SIMULTANEOS_MAX,
+  reenviarOfertasVigentes,
 } from '../services/matching.service';
 import {
   WsMessage,
@@ -238,6 +239,9 @@ function handleDriverAuth(ws: WebSocket, token: string, workMode: WorkMode): voi
       }
       // OFFLINE→ONLINE condicional: reconectar a mitad de viaje no pisa ON_TRIP.
       await getTripService().noteDriverConnected(payload.driverId);
+      // Si tenía una oferta delante (le llegó el push con la app cerrada),
+      // se le vuelve a mandar: si no, abría la app y no veía nada.
+      await reenviarOfertasVigentes(payload.driverId);
     })();
 
     sendTo(ws, { type: 'auth_ok', driverId: payload.driverId, workMode });
@@ -1587,6 +1591,16 @@ function onMessage(ws: WebSocket, raw: string): void {
     case 'ping':
       sendTo(ws, { type: 'pong' });
       break;
+
+    // La app volvió al primer plano (p. ej. tocando el push de una oferta)
+    // con el socket aún vivo: se le reenvía la oferta que tenga delante.
+    case 'offer_resync': {
+      const driverId = driverIdByWs.get(ws);
+      if (driverId && driverConnections.get(driverId)?.ws === ws) {
+        void reenviarOfertasVigentes(driverId);
+      }
+      break;
+    }
 
     default:
       sendTo(ws, { type: 'error', message: `Unknown message type: ${String(msg['type'])}` });

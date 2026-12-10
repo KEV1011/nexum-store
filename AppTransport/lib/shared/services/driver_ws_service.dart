@@ -383,6 +383,13 @@ class DriverWsService {
   }
 
   /// Accept a trip request.
+  /// Pide al servidor que vuelva a mandar la oferta que este conductor tenga
+  /// delante. Se usa al volver al primer plano (p. ej. tocando el aviso de
+  /// una solicitud): la oferta pudo llegar con la app en segundo plano y el
+  /// inicio quedarse vacío. El servidor también la reenvía solo al
+  /// reconectar; esto cubre el caso del socket que nunca se cayó.
+  void pedirOfertaVigente() => _send({'type': 'offer_resync'});
+
   void sendAccept(String tripId) =>
       _send({'type': 'accept', 'tripId': tripId});
 

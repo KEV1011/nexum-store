@@ -1605,3 +1605,65 @@ export function onOrderAccept(orderId: string, driverId: string): boolean {
   _olvidarOfertas('order', orderId);
   return true;
 }
+
+// ─── Reenviar la oferta pendiente al volver ─────────────────────────────────────
+//
+// Reporte: «llega la solicitud, la toco y no me lleva a verla». La oferta viaja
+// por el socket; si la app estaba cerrada o el socket se había caído, el aviso
+// push llegaba pero la oferta no, y al abrir la app el inicio estaba vacío
+// mientras el servidor seguía esperando a ESE conductor hasta agotar su turno.
+//
+// Cuando el conductor se (re)identifica —o la app vuelve al primer plano y lo
+// pide— se le reenvía la oferta que tiene delante, con la ventana COMPLETA:
+// los segundos se le fueron abriendo la app, no decidiendo.
+
+function _reiniciarTurno(
+  state: { timeout: NodeJS.Timeout },
+  alVencer: () => void,
+): void {
+  clearTimeout(state.timeout);
+  state.timeout = setTimeout(alVencer, OFFER_ESPERA_MS);
+}
+
+/** Cuántas ofertas se le reenviaron (para el registro y las pruebas). */
+export async function reenviarOfertasVigentes(driverId: string): Promise<number> {
+  let n = 0;
+  for (const state of activeOffers.values()) {
+    if (state.currentDriverId !== driverId) continue;
+    const dto = await buildTripRequestDTO(state.tripId);
+    if (!dto) continue;
+    _reiniciarTurno(state, () => { void onDriverDeclineOrTimeout(state.tripId); });
+    _sendToDriver?.(driverId, {
+      type: 'trip_request',
+      trip: dto,
+      chained: state.candidates[state.candidateIndex]?.encadenado ?? false,
+    });
+    n++;
+  }
+  for (const state of activeErrandOffers.values()) {
+    if (state.currentDriverId !== driverId) continue;
+    const info = await getErrandOfferInfo(state.errandId);
+    if (!info || info.status !== 'searching') continue;
+    _reiniciarTurno(state, () => { void onErrandDeclineOrTimeout(state.errandId); });
+    _sendToDriver?.(driverId, {
+      type: 'errand_request',
+      errand: info.dto,
+      chained: state.candidates[state.candidateIndex]?.encadenado ?? false,
+    });
+    n++;
+  }
+  for (const state of activeOrderOffers.values()) {
+    if (state.currentDriverId !== driverId) continue;
+    const info = await getOrderOfferInfo(state.orderId);
+    if (!info || !esDespachable(info.status) || info.hasDriver) continue;
+    _reiniciarTurno(state, () => { void onOrderDeclineOrTimeout(state.orderId); });
+    _sendToDriver?.(driverId, {
+      type: 'order_request',
+      order: info.dto,
+      chained: state.candidates[state.candidateIndex]?.encadenado ?? false,
+    });
+    n++;
+  }
+  if (n > 0) console.log(`[Matching] Reenviada(s) ${n} oferta(s) pendiente(s) al conductor ${driverId}`);
+  return n;
+}

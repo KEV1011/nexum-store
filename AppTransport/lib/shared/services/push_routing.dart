@@ -15,6 +15,19 @@ import 'package:nexum_driver/app/router/app_router.dart';
 /// La ruta para un `data` de FCM, o null si esa notificación no lleva a ningún
 /// sitio concreto (entonces la app se queda donde está, que es mejor que
 /// sacar al conductor de lo que estaba haciendo).
+/// ¿Es el aviso de una solicitud nueva (viaje, mandado, pedido, intermunicipal
+/// o «hay servicio cerca»)? Al tocarlo hay que pedir la oferta otra vez: la
+/// oferta viaja por el socket y no dentro del aviso.
+bool esAvisoDeOferta(Map<String, dynamic> data) => switch (data['type']) {
+      'trip_request' ||
+      'errand_request' ||
+      'order_request' ||
+      'intercity_request' ||
+      'servicio_cerca' =>
+        true,
+      _ => false,
+    };
+
 String? rutaDeNotificacion(Map<String, dynamic> data) {
   final tipo = data['type'];
   if (tipo is! String || tipo.isEmpty) return null;

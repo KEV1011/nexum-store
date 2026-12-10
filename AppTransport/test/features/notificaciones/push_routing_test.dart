@@ -110,4 +110,22 @@ void main() {
       expect(rutaDeNotificacion({'type': null}), isNull);
     });
   });
+
+  // Al tocar el aviso de una solicitud se le pide al servidor que la vuelva a
+  // mandar: la oferta viaja por el socket, no dentro del aviso.
+  test('los avisos de solicitud se reconocen; los demás no', () {
+    for (final t in [
+      'trip_request',
+      'errand_request',
+      'order_request',
+      'intercity_request',
+      'servicio_cerca',
+    ]) {
+      expect(esAvisoDeOferta({'type': t}), isTrue, reason: t);
+    }
+    for (final t in ['trip_cancelled', 'document', 'chat_message', '']) {
+      expect(esAvisoDeOferta({'type': t}), isFalse, reason: t);
+    }
+    expect(esAvisoDeOferta(const {}), isFalse);
+  });
 }
