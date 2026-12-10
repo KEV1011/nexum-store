@@ -1,3 +1,5 @@
+import 'package:nexum_client/core/utils/currency_formatter.dart';
+
 /// Categoría de un negocio aliado en ZIPA.
 ///
 /// `store` es el almacén de mercancía —ropa, calzado, tecnología,
@@ -98,6 +100,7 @@ class BusinessEntity {
     this.openingHours,
     this.cerradoMotivo,
     this.claimed = true,
+    this.domicilioDesde = false,
     this.shipsTo = const [],
   });
 
@@ -132,8 +135,20 @@ class BusinessEntity {
   /// Tiempo estimado de entrega en minutos.
   final int etaMinutes;
 
-  /// Costo del domicilio (COP).
+  /// Costo del domicilio (COP). Con [domicilioDesde], es el más barato: el
+  /// real depende de la dirección y se calcula al pagar.
   final double deliveryFee;
+
+  /// El domicilio se cobra por distancia: [deliveryFee] es «desde».
+  final bool domicilioDesde;
+
+  /// Cómo se anuncia el domicilio antes de saber la dirección. Nunca un
+  /// número fijo que después cambie en la caja.
+  String get etiquetaDomicilio {
+    if (deliveryFee <= 0 && !domicilioDesde) return 'Envío gratis';
+    final valor = CurrencyFormatter.format(deliveryFee);
+    return domicilioDesde ? 'Domicilio desde $valor' : 'Envío $valor';
+  }
 
   final String address;
 

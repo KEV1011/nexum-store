@@ -12,12 +12,21 @@ class CartSummary extends StatelessWidget {
     required this.total,
     this.intercityFee = 0,
     this.intercityLabel,
+    this.deliveryNota,
     super.key,
   });
 
   final double subtotal;
-  final double deliveryFee;
-  final double total;
+
+  /// Null mientras no se sabe (se calcula con la dirección): se enseña
+  /// [deliveryNota] en vez de un número que luego cambie.
+  final double? deliveryFee;
+
+  /// Null cuando el domicilio todavía no se sabe.
+  final double? total;
+
+  /// «Calculando…», «Se calcula con tu dirección».
+  final String? deliveryNota;
 
   /// Flete a otra ciudad. Va en su PROPIA línea y no sumado al domicilio:
   /// son dos servicios distintos con dos destinatarios distintos —la
@@ -52,12 +61,17 @@ class CartSummary extends StatelessWidget {
           // Con flete y sin última milla el domicilio es CERO y aun así se
           // muestra: un renglón en cero dice «no te estamos cobrando esto»,
           // que es justo lo que la gente quiere comprobar.
-          _Row(label: 'Domicilio', value: deliveryFee),
+          _Row(label: 'Domicilio', value: deliveryFee, nota: deliveryNota),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: AppConstants.spacingS),
             child: Divider(height: 1),
           ),
-          _Row(label: 'Total', value: total, emphasize: true),
+          _Row(
+            label: 'Total',
+            value: deliveryFee == null ? null : total,
+            nota: '—',
+            emphasize: true,
+          ),
         ],
       ),
     );
@@ -68,11 +82,13 @@ class _Row extends StatelessWidget {
   const _Row({
     required this.label,
     required this.value,
+    this.nota,
     this.emphasize = false,
   });
 
   final String label;
-  final double value;
+  final double? value;
+  final String? nota;
   final bool emphasize;
 
   @override
@@ -88,7 +104,10 @@ class _Row extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: style),
-        Text(CurrencyFormatter.format(value), style: style),
+        Text(
+          value == null ? (nota ?? '—') : CurrencyFormatter.format(value!),
+          style: style,
+        ),
       ],
     );
   }

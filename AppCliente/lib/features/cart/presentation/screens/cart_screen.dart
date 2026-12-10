@@ -6,8 +6,13 @@ import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
 import 'package:nexum_client/core/constants/app_constants.dart';
 import 'package:nexum_client/core/utils/currency_formatter.dart';
+import 'package:nexum_client/features/addresses/presentation/providers/'
+    'addresses_provider.dart';
+import 'package:nexum_client/features/cart/data/envio_api.dart';
 import 'package:nexum_client/features/cart/presentation/providers/'
     'cart_provider.dart';
+import 'package:nexum_client/features/cart/presentation/providers/'
+    'domicilio_cotizado_provider.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
     'acompana_tu_pedido.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
@@ -21,6 +26,7 @@ class CartScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cart = ref.watch(cartProvider);
     final notifier = ref.read(cartProvider.notifier);
+    final domicilio = _domicilio(ref, cart);
 
     return Scaffold(
       appBar: AppBar(
@@ -37,7 +43,9 @@ class CartScreen extends ConsumerWidget {
       bottomNavigationBar: cart.isEmpty
           ? null
           : _CheckoutBar(
-              total: cart.total,
+              total: domicilio.valor == null
+                  ? null
+                  : cart.subtotal + domicilio.valor!,
               // Un comercio que todavía no es cliente nuestro no tiene a
               // nadie al otro lado para aceptar el pedido: su camino es la
               // compra por mandado, que NO es un checkout (no hay promoción
@@ -50,6 +58,22 @@ class CartScreen extends ConsumerWidget {
             ),
     );
   }
+}
+
+/// El domicilio real con la dirección guardada, o por qué todavía no hay.
+DomicilioAMostrar _domicilio(WidgetRef ref, CartState cart) {
+  final negocio = cart.business;
+  final direccion = ref.watch(defaultAddressProvider);
+  final cotizacion = negocio == null
+      ? const AsyncValue<CotizacionEnvio?>.data(null)
+      : ref.watch(
+          domicilioCotizadoProvider((
+            businessId: negocio.id,
+            lat: direccion?.lat,
+            lng: direccion?.lng,
+          )),
+        );
+  return domicilioAMostrar(negocio, cotizacion);
 }
 
 class _CartContent extends ConsumerWidget {
@@ -85,10 +109,18 @@ class _CartContent extends ConsumerWidget {
         // —«¿esto ya está sumado?»— y arriba estorba a quien solo revisa.
         if (cart.business != null) AcompanaTuPedido(business: cart.business!),
         const SizedBox(height: AppConstants.spacingM),
-        CartSummary(
-          subtotal: cart.subtotal,
-          deliveryFee: cart.deliveryFee,
-          total: cart.total,
+        Builder(
+          builder: (context) {
+            final domicilio = _domicilio(ref, cart);
+            return CartSummary(
+              subtotal: cart.subtotal,
+              deliveryFee: domicilio.valor,
+              deliveryNota: domicilio.nota,
+              total: domicilio.valor == null
+                  ? null
+                  : cart.subtotal + domicilio.valor!,
+            );
+          },
         ),
       ],
     );
@@ -237,7 +269,8 @@ class _CartLine extends StatelessWidget {
 class _CheckoutBar extends StatelessWidget {
   const _CheckoutBar({required this.total, required this.onCheckout});
 
-  final double total;
+  /// Null mientras el domicilio se calcula: no se enseña un total que cambie.
+  final double? total;
   final VoidCallback onCheckout;
 
   @override
@@ -252,8 +285,8 @@ class _CheckoutBar extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Text('Continuar  •  '),
-                Text(CurrencyFormatter.format(total)),
+                Text(total == null ? 'Continuar' : 'Continuar  •  '),
+                if (total != null) Text(CurrencyFormatter.format(total!)),
               ],
             ),
           ),

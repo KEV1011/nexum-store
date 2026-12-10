@@ -17,6 +17,8 @@ import {
 } from '../types';
 import { prisma } from '../lib/prisma';
 import { domicilioDeTienda, domicilioFijo } from '../lib/tarifa-domicilio';
+import { leerTramos, precioDelTramo } from '../lib/tarifa-domicilio-distancia';
+import { domicilioPorDistancia } from './domicilio-distancia.service';
 import { maskPhone } from './safe-contact.service';
 import { normalizeColombianPhone } from './auth.service';
 import { codigoEsLlaveMaestra } from './otp.service';
@@ -1677,14 +1679,30 @@ export async function getAllBusinessesPublic(): Promise<BusinessPublicDTO[]> {
     rating: b.ratingCount > 0 ? b.rating : null,
     ratingCount: b.ratingCount,
     etaMinutes: b.etaMinutes,
-    // El que se cobra, no el que puso el local (ver `lib/tarifa-domicilio`).
-    deliveryFee: domicilioDeTienda(b.deliveryFee),
+    // El que se cobra, no el que puso el local (ver `_domicilioPublico`).
+    ..._domicilioPublico(b.deliveryFee),
     // "Abierto" para el cliente = la vitrina está recibiendo pedidos.
     ..._estadoVitrina(b),
     imageUrl: b.imageUrl ?? undefined,
     ...marcaDelLocal(b),
     products: b.products.map(_productToDTO),
   }));
+}
+
+/**
+ * El domicilio que se anuncia en la lista y en la carta, antes de saber a
+ * dónde va el pedido.
+ *
+ * Con el cobro por distancia el precio depende de la dirección, así que se
+ * anuncia «desde» el tramo más barato y la app lo dice así. Antes se anunciaba
+ * el domicilio fijo de $4.000 y en la caja aparecía otro valor: el cliente
+ * veía un precio y le cobraban otro.
+ */
+function _domicilioPublico(feeDelComercio: number | null): { deliveryFee: number; domicilioDesde?: true } {
+  if (domicilioPorDistancia()) {
+    return { deliveryFee: precioDelTramo(0, leerTramos(process.env['DOMICILIO_TRAMOS'])), domicilioDesde: true };
+  }
+  return { deliveryFee: domicilioDeTienda(feeDelComercio) };
 }
 
 export async function getBusinessPublicById(id: string): Promise<BusinessPublicDTO> {
@@ -1710,8 +1728,8 @@ export async function getBusinessPublicById(id: string): Promise<BusinessPublicD
     rating: b.ratingCount > 0 ? b.rating : null,
     ratingCount: b.ratingCount,
     etaMinutes: b.etaMinutes,
-    // El que se cobra, no el que puso el local (ver `lib/tarifa-domicilio`).
-    deliveryFee: domicilioDeTienda(b.deliveryFee),
+    // El que se cobra, no el que puso el local (ver `_domicilioPublico`).
+    ..._domicilioPublico(b.deliveryFee),
     ..._estadoVitrina(b),
     imageUrl: b.imageUrl ?? undefined,
     citySlug: b.citySlug,

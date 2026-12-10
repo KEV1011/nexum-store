@@ -697,9 +697,7 @@ class _InfoRow extends StatelessWidget {
           ),
           _Pastilla(
             icono: Icons.delivery_dining_rounded,
-            texto: business.deliveryFee == 0
-                ? 'Envío gratis'
-                : 'Envío ${CurrencyFormatter.format(business.deliveryFee)}',
+            texto: business.etiquetaDomicilio,
           ),
         ],
       ),

@@ -736,6 +736,8 @@ export interface BusinessPublicDTO {
   ratingCount: number;
   etaMinutes: number;
   deliveryFee: number;
+  /** El domicilio depende de la dirección: `deliveryFee` es el «desde». */
+  domicilioDesde?: true;
   isOpen: boolean;
   /** Por qué está cerrada, si lo está: «Abre mañana a las 08:00», «Pausado». */
   cerradoMotivo?: string;
