@@ -12,6 +12,7 @@ import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
 import 'package:nexum_client/core/network/api_client.dart';
+import 'package:nexum_client/core/services/geo_service.dart';
 import 'package:nexum_client/shared/widgets/declaracion_envio.dart';
 import 'package:nexum_client/core/ubicacion/ubicacion_gate.dart';
 import 'package:nexum_client/core/utils/currency_formatter.dart';
@@ -922,6 +923,8 @@ class _TransportBookingScreenState
     }
   }
 
+  static const _kMiUbicacion = 'Mi ubicación actual';
+
   /// Toma la ubicación actual del dispositivo (GPS en móvil, API del navegador
   /// en web) y la fija como origen. Así se puede pedir un viaje sin depender del
   /// autocompletado de Google: el matching solo necesita el punto de recogida.
@@ -950,8 +953,22 @@ class _TransportBookingScreenState
       setState(() {
         _originLat = pos.latitude;
         _originLng = pos.longitude;
-        _originCtrl.text = 'Mi ubicación actual';
+        _originCtrl.text = _kMiUbicacion;
       });
+      // «Mi ubicación actual» no le dice nada al conductor ni queda bien en el
+      // historial: se busca la calle real y se pone en su lugar. Solo si la
+      // persona no escribió otra cosa ni movió el punto mientras tanto. (El
+      // servidor hace lo mismo por si se pide antes de que llegue.)
+      final calle = await ref
+          .read(geoServiceProvider)
+          .reverseGeocode(pos.latitude, pos.longitude);
+      if (!mounted || calle == null || calle.trim().isEmpty) return;
+      if (_originCtrl.text != _kMiUbicacion ||
+          _originLat != pos.latitude ||
+          _originLng != pos.longitude) {
+        return;
+      }
+      setState(() => _originCtrl.text = calle.trim());
     } catch (_) {
       if (!silencioso) {
         messenger.showSnackBar(const SnackBar(

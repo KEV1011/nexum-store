@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { direccionLegible } from './direccion-legible.service';
 import { JWT_SECRET, JWT_EXPIRES_IN } from '../config/constants';
 import {
   ClientDTO,
@@ -470,12 +471,18 @@ export async function placeClientOrder(
   const promo = promoDeTienda(subtotal, biz.promoMinAmount, biz.promoDiscount);
   const descuentoPromo = promo?.descuento ?? 0;
 
+  const direccionEntrega = await direccionLegible(
+    dto.deliveryAddress,
+    Number.isFinite(dto.deliveryLat) ? dto.deliveryLat : null,
+    Number.isFinite(dto.deliveryLng) ? dto.deliveryLng : null,
+  );
+
   const order = await prisma.order.create({
     data: {
       orderRef,
       userId: clientId,
       businessId: dto.businessId,
-      deliveryAddress: dto.deliveryAddress,
+      deliveryAddress: direccionEntrega,
       deliveryLat: Number.isFinite(dto.deliveryLat) ? dto.deliveryLat : null,
       deliveryLng: Number.isFinite(dto.deliveryLng) ? dto.deliveryLng : null,
       // El pedido nace PENDING: espera que el restaurante lo acepte y fije el
@@ -1531,6 +1538,13 @@ export async function requestClientTrip(clientId: string, dto: RequestClientTrip
     }
   }
 
+  // «Mi ubicación actual» no es una dirección: con coordenadas se busca la
+  // calle real, que es lo que leen el conductor, la reserva y el historial.
+  const [direccionOrigen, direccionDestino] = await Promise.all([
+    direccionLegible(dto.originAddress, originLat, originLng),
+    direccionLegible(dto.destinationAddress, destLat, destLng),
+  ]);
+
   const trip = await prisma.trip.create({
     data: {
       requestRef,
@@ -1548,10 +1562,10 @@ export async function requestClientTrip(clientId: string, dto: RequestClientTrip
       // llega al conductor: él solo sabe que hace falta.
       boardingPin: llevaCodigoAbordaje(serviceType) ? generatePin() : null,
       passengerNote: sanearNotaConductor(dto.passengerNote),
-      originAddress: dto.originAddress,
+      originAddress: direccionOrigen,
       originLat,
       originLng,
-      destAddress: dto.destinationAddress,
+      destAddress: direccionDestino,
       destLat,
       destLng,
       ...(paradas !== undefined ? { stops: paradas } : {}),
