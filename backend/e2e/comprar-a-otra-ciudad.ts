@@ -24,6 +24,10 @@
 import { spawn, type ChildProcess } from 'child_process';
 import { prisma } from '../src/lib/prisma';
 
+// Esta prueba mide otra cosa que el cobro por distancia (ver
+// e2e/domicilio-por-distancia.ts): crea pedidos sin punto de entrega.
+process.env['DOMICILIO_TARIFA'] ??= 'fijo';
+
 const PUERTO = Number(process.env['E2E_PORT'] ?? 3123);
 const BASE = `http://localhost:${PUERTO}`;
 const OTP = '123456';
@@ -79,6 +83,8 @@ async function arrancarServidor(): Promise<ChildProcess> {
       // Este guion mide la aritmética del flete contra el domicilio que puso
       // CADA local, así que apaga el domicilio fijo de ZIPA (tarifa-domicilio).
       DOMICILIO_FIJO_COP: 'comercio',
+      // Mide el flete y el domicilio del comercio, no el cobro por distancia.
+      DOMICILIO_TARIFA: 'fijo',
       JWT_SECRET: process.env['JWT_SECRET'] ?? 'e2e-secreto-largo-para-firmar-0123456789',
     },
     stdio: ['ignore', 'pipe', 'pipe'],

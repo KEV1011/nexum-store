@@ -25,6 +25,7 @@ import { metodoPorValor } from '../lib/metodos-pago';
 import { separarPuntos, esRecogidaACriterio, cercaDe, type Punto } from '../lib/punto-mandado';
 import { geocodeAddress } from './geo.service';
 import { direccionLegible } from './direccion-legible.service';
+import { cotizarDomicilio, domicilioPorDistancia } from './domicilio-distancia.service';
 import { plazaDeCoordenadas, getMunicipality } from './municipality.service';
 
 // Inyectado por ws.handler al arrancar (mismo patrón que los demás servicios):
@@ -200,6 +201,14 @@ export async function requestClientErrand(
 ): Promise<ClientErrandWithPinsDTO> {
   const requestRef = nuevaReferencia('NXE');
   const puntos = await _resolverPuntos(dto);
+  // El servicio del mandado: con los dos puntos, la MISMA regla que el
+  // domicilio (tramos, sector y recargos) con piso en el mandado de siempre;
+  // sin recogida («a criterio del mensajero») el piso más los recargos. Una
+  // compra a un comercio trae su propio precio, ya calculado.
+  let servicio = opciones.serviceFee ?? ERRAND_SERVICE_FEE;
+  if (opciones.serviceFee == null && domicilioPorDistancia() && puntos.entrega) {
+    servicio = (await cotizarDomicilio(puntos.recogida, puntos.entrega, ERRAND_SERVICE_FEE)).total;
+  }
   const errand = await prisma.errand.create({
     data: {
       requestRef,
@@ -216,7 +225,7 @@ export async function requestClientErrand(
       // El segundo sitio donde se busca repartidor, y el destino real del mapa.
       dropoffLat: puntos.entrega?.lat ?? null,
       dropoffLng: puntos.entrega?.lng ?? null,
-      serviceFee: opciones.serviceFee ?? ERRAND_SERVICE_FEE,
+      serviceFee: servicio,
       purchaseBudget: dto.purchaseBudget ?? null,
       notes: dto.notes ?? null,
       paymentMethod: dto.paymentMethod ?? null,

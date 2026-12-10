@@ -1,4 +1,8 @@
 import jwt from 'jsonwebtoken';
+import {
+  cotizarDomicilio, domicilioPorDistancia, salidaDelComercio, ubicarDireccion, referenciaDelComercio,
+} from './domicilio-distancia.service';
+import { MOTIVO_MARCAR_UBICACION } from '../lib/tarifa-domicilio-distancia';
 import { direccionLegible } from './direccion-legible.service';
 import { JWT_SECRET, JWT_EXPIRES_IN } from '../config/constants';
 import {
@@ -306,9 +310,15 @@ export interface CotizacionEnvio {
    * dónde sí. Null = adelante.
    */
   rechazo: string | null;
+  /** «Domicilio 4,2 km · incluye recargo nocturno». Null con tarifa fija. */
+  domicilioDetalle?: string | null;
+  /** Distancia medida por las calles, para el desglose. */
+  domicilioKm?: number | null;
 }
 
 interface ComercioParaCotizar {
+  /** Para medir desde el local. Sin él, el domicilio es el fijo de antes. */
+  id?: string;
   name: string;
   citySlug?: string | null;
   deliveryFee: number;
@@ -359,10 +369,37 @@ export async function cotizarEnvio(
   });
   const lastMile = !!destino && entrega.lastMile === true && ultimaMillaMotivo === null;
 
+  // ── Domicilio por distancia (opción C, dic 2026) ────────────────────────────
+  // Solo en el pedido LOCAL: en uno a otra ciudad el domicilio es la última
+  // milla en destino, que sigue con su regla. Sin el punto de entrega no hay
+  // distancia que medir, y se pide marcarlo en vez de adivinar un tramo:
+  // cobrar el más bajo pierde plata y el más alto espanta al cliente.
+  let domicilio = domicilioDeTienda(biz.deliveryFee);
+  let domicilioDetalle: string | null = null;
+  let domicilioKm: number | null = null;
+  if (!destino && biz.id && domicilioPorDistancia()) {
+    const punto = typeof entrega.lat === 'number' && typeof entrega.lng === 'number'
+      ? { lat: entrega.lat, lng: entrega.lng }
+      : null;
+    if (!punto) {
+      return {
+        intercity: false, destCity, originCity,
+        intercityFee: 0, deliveryFee: 0, envioTotal: 0,
+        lastMile: false, ultimaMillaMotivo, promisedAt: null, etaMinutes: biz.etaMinutes,
+        rechazo: MOTIVO_MARCAR_UBICACION,
+      };
+    }
+    const precio = await cotizarDomicilio(await salidaDelComercio(biz.id, punto), punto);
+    domicilio = precio.total;
+    domicilioDetalle = precio.detalle;
+    domicilioKm = precio.distanciaKm;
+  }
+
   const envio = desgloseEnvio({
-    // El domicilio lo fija ZIPA (ver `lib/tarifa-domicilio`): la pantalla y la
-    // caja pasan las dos por aquí, así que no pueden decir cifras distintas.
-    deliveryFee: domicilioDeTienda(biz.deliveryFee),
+    // El domicilio lo fija ZIPA (ver `lib/tarifa-domicilio-distancia`): la
+    // pantalla y la caja pasan las dos por aquí, así que no pueden decir
+    // cifras distintas.
+    deliveryFee: domicilio,
     intercityFee: destino?.fee ?? null,
     intercity: !!destino,
     lastMile,
@@ -392,6 +429,8 @@ export async function cotizarEnvio(
     etaMinutes: destino ? destino.etaHours * 60 : biz.etaMinutes,
     promisedAt,
     rechazo: null,
+    domicilioDetalle,
+    domicilioKm,
   };
 }
 
@@ -437,6 +476,15 @@ export async function placeClientOrder(
   // copia aquí dentro y el precio del envío solo existía en la caja: la app
   // enseñaba el domicilio urbano y el servidor cobraba el flete. Un solo
   // cálculo, en un solo sitio.
+  // Sin punto de entrega (app vieja, dirección guardada a mano): se intenta
+  // ubicar lo escrito cerca del comercio antes de pedir que lo marque.
+  if (
+    domicilioPorDistancia() &&
+    !(Number.isFinite(dto.deliveryLat) && Number.isFinite(dto.deliveryLng))
+  ) {
+    const p = await ubicarDireccion(dto.deliveryAddress, await referenciaDelComercio(dto.businessId));
+    if (p) dto = { ...dto, deliveryLat: p.lat, deliveryLng: p.lng };
+  }
   const envio = await cotizarEnvio(biz, {
     lat: dto.deliveryLat,
     lng: dto.deliveryLng,

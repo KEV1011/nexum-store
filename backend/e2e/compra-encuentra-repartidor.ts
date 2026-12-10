@@ -17,6 +17,10 @@
  */
 import { prisma } from '../src/lib/prisma';
 
+// Esta prueba mide otra cosa que el cobro por distancia (ver
+// e2e/domicilio-por-distancia.ts): crea pedidos sin punto de entrega.
+process.env['DOMICILIO_TARIFA'] ??= 'fijo';
+
 let ok = 0;
 let fallos = 0;
 function comprobar(nombre: string, cond: boolean, detalle?: unknown): void {

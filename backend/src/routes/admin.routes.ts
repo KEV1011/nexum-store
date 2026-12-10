@@ -1,4 +1,6 @@
 import { listarComerciosMalUbicados } from '../services/ubicacion-comercio.service';
+import { domicilioPorDistancia, fijarLluvia, lluviaHastaCuando } from '../services/domicilio-distancia.service';
+import { leerTramos, leerSectores } from '../lib/tarifa-domicilio-distancia';
 import {
   CampanaError,
   actualizarCampana,
@@ -949,6 +951,32 @@ function _errorDeCampana(res: Response, err: unknown): void {
   res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
 }
 
+// GET /admin/domicilio/tarifa — tramos, sectores, recargos y modo lluvia.
+router.get('/domicilio/tarifa', (_req: Request, res: Response): void => {
+  res.json({
+    success: true,
+    data: {
+      porDistancia: domicilioPorDistancia(),
+      tramos: leerTramos(process.env['DOMICILIO_TRAMOS']),
+      sectores: leerSectores(process.env['DOMICILIO_SECTORES']),
+      recargos: {
+        noche: Number(process.env['DOMICILIO_RECARGO_NOCHE_COP'] ?? 1000),
+        domingo: Number(process.env['DOMICILIO_RECARGO_DOMINGO_COP'] ?? 1000),
+        lluvia: Number(process.env['DOMICILIO_RECARGO_LLUVIA_COP'] ?? 1500),
+      },
+      lluviaHasta: lluviaHastaCuando()?.toISOString() ?? null,
+    },
+  });
+});
+
+// POST /admin/domicilio/lluvia { activa, horas? } — enciende o apaga el
+// recargo por lluvia; se apaga solo pasadas las horas (2 por defecto).
+router.post('/domicilio/lluvia', (req: Request, res: Response): void => {
+  const b = (req.body ?? {}) as { activa?: unknown; horas?: unknown };
+  const hasta = fijarLluvia(b.activa === true, Number(b.horas ?? 2));
+  res.json({ success: true, data: { lluviaHasta: hasta?.toISOString() ?? null } });
+});
+
 // POST /admin/campanas { title, subtitle?, citySlug?, desde, hasta, icon?, color? }
 router.post('/campanas', async (req: Request, res: Response): Promise<void> => {
   try {
@@ -1588,6 +1616,13 @@ const PANEL_HTML = `<!DOCTYPE html>
     </section>
 
     <section id="tab-promos" style="display:none">
+      <h3 style="margin:4px 0 2px">Tarifa de domicilios</h3>
+      <p class="muted" style="margin:0 0 8px">Domicilios, compras y mandados se cobran por distancia (tramos), con mínimo por sector y recargos de noche y domingo/festivo. Se cambian en Render: <code>DOMICILIO_TRAMOS</code>, <code>DOMICILIO_SECTORES</code>, <code>DOMICILIO_RECARGO_*_COP</code>.</p>
+      <div id="tarifa-dom" class="muted">Cargando…</div>
+      <div style="margin:8px 0 18px">
+        <button class="btn-sm" onclick="setLluvia(true)">🌧️ Está lloviendo (2 h)</button>
+        <button class="btn-sm" onclick="setLluvia(false)">Ya no llueve</button>
+      </div>
       <h3 style="margin:4px 0 2px">Campañas de temporada</h3>
       <p class="muted" style="margin:0 0 8px">Una sección propia en el inicio de la app (por ejemplo «Burger Show»). Cada local inscribe sus productos desde su portal; los especiales solo existen entre estas fechas y se van solos al terminar.</p>
       <form class="inline" id="camp-form" onsubmit="guardarCampana(event)">
@@ -3042,7 +3077,30 @@ function encenderCampanaAdmin(id, active) {
     .then(() => loadCampanas()).catch((e) => showMsg(e.message, true));
 }
 
+function loadTarifaDomicilio() {
+  api('/admin/domicilio/tarifa').then((t) => {
+    const el = document.getElementById('tarifa-dom');
+    if (!el) return;
+    if (!t.porDistancia) { el.innerHTML = 'Domicilio <strong>fijo</strong> (DOMICILIO_TARIFA=fijo).'; return; }
+    const tramos = (t.tramos || []).map((x) => (x.hastaKm == null ? 'más lejos' : 'hasta ' + x.hastaKm + ' km') + ': <strong>' + money(x.precio) + '</strong>').join(' · ');
+    const sectores = (t.sectores || []).length
+      ? (t.sectores || []).map((x) => esc(x.nombre) + ' (mín. ' + money(x.minimo) + ')').join(' · ')
+      : 'ninguno';
+    const r = t.recargos || {};
+    el.innerHTML = tramos + '<br>Sectores: ' + sectores +
+      '<br>Recargos: noche ' + money(r.noche) + ' · domingo/festivo ' + money(r.domingo) + ' · lluvia ' + money(r.lluvia) +
+      '<br>Lluvia: ' + (t.lluviaHasta ? '<strong>ACTIVA</strong> hasta ' + when(t.lluviaHasta) : 'apagada');
+  }).catch((e) => showMsg(e.message, true));
+}
+
+function setLluvia(activa) {
+  api('/admin/domicilio/lluvia', { method: 'POST', body: JSON.stringify({ activa: activa, horas: 2 }) })
+    .then(() => { showMsg(activa ? 'Recargo por lluvia activo por 2 horas.' : 'Recargo por lluvia apagado.'); loadTarifaDomicilio(); })
+    .catch((e) => showMsg(e.message, true));
+}
+
 function loadPromos() {
+  loadTarifaDomicilio();
   loadCampanas();
   api('/admin/promos').then((rows) => {
     const tb = document.getElementById('promos-body');

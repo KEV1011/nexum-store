@@ -29,6 +29,10 @@ import { getOrderOfferInfo } from '../src/services/order-offer.service';
 import { historialDePedido } from '../src/services/pedido-eventos.service';
 import { lineaDeTiempoPedido } from '../src/lib/linea-tiempo-pedido';
 
+// Esta prueba mide otra cosa que el cobro por distancia (ver
+// e2e/domicilio-por-distancia.ts): crea pedidos sin punto de entrega.
+process.env['DOMICILIO_TARIFA'] ??= 'fijo';
+
 let fallos = 0;
 let ok = 0;
 function check(cond: boolean, msg: string, detalle?: unknown) {
