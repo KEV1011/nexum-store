@@ -45,6 +45,7 @@ jobs:
           apps = get("/v1/apps?limit=10&fields[apps]=bundleId,name")["data"]
           for a in apps:
               print("\n===== %s (%s) =====" % (a["attributes"]["name"], a["attributes"]["bundleId"]))
+              print("Enlace en App Store: https://apps.apple.com/co/app/id%s" % a["id"])
               builds = get("/v1/builds?filter[app]=%s&sort=-uploadedDate&limit=6&include=preReleaseVersion&fields[builds]=version,uploadedDate,processingState,expired&fields[preReleaseVersions]=version" % a["id"])
               versiones = {x["id"]: x["attributes"]["version"] for x in builds.get("included", [])}
               print("Builds subidos (más reciente primero):")
