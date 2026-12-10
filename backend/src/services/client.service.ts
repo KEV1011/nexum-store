@@ -1,3 +1,4 @@
+import { minimoDeZona } from '../lib/tarifa-domicilio-distancia';
 import jwt from 'jsonwebtoken';
 import { carreraDeSector } from '../lib/sector-taxi';
 import {
@@ -1557,6 +1558,14 @@ export async function requestClientTrip(clientId: string, dto: RequestClientTrip
     estimatedFare = Math.round(
       calcFare(t.distanceKm, t.durationMinutes).grossFare * multiplier,
     );
+    // Recoger o entregar en una loma (DOMICILIO_SECTORES) cuesta lo mismo que
+    // un domicilio allá: un envío es un domicilio de un paquete.
+    if (serviceType === 'ENVIOS') {
+      estimatedFare = Math.max(
+        estimatedFare,
+        minimoDeZona([{ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng }]),
+      );
+    }
   }
 
   // La plaza se sella al crear: el panel filtra por ella y contarla después,

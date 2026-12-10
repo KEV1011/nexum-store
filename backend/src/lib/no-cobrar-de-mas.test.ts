@@ -52,4 +52,12 @@ describe('al cerrar el viaje manda el precio cotizado', () => {
     const b = liquidarViaje('PARTICULAR', 3, 10, 1, 0.15, new Date(), null, null);
     expect(b).toEqual(a);
   });
+
+  it('un envío se liquida por lo cotizado (con su mínimo de loma), no por la fórmula', () => {
+    const r = liquidarViaje('ENVIOS', 1, 5, 1, 0.15, new Date(), null, 11_000);
+    expect(r.grossFare).toBe(11_000);
+    expect(r.netEarning + r.commission).toBe(11_000);
+    // Sin cotización, la fórmula de siempre.
+    expect(liquidarViaje('ENVIOS', 1, 5, 1, 0.15).grossFare).toBeLessThan(11_000);
+  });
 });

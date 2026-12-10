@@ -82,9 +82,14 @@ export async function cotizarDomicilio(
   entrega: Punto,
   minimo?: number,
   estudiante = false,
+  /** Mandados: la recogida también puede estar en una loma. */
+  recogidaCuenta = false,
 ): Promise<PrecioDomicilio> {
   const km = desde ? await medirKm(desde, entrega) : 0;
-  return precioDomicilio({ distanciaKm: km, entrega, lluvia: lluviaActiva(), minimo, estudiante });
+  return precioDomicilio({
+    distanciaKm: km, entrega, lluvia: lluviaActiva(), minimo, estudiante,
+    recogida: recogidaCuenta ? desde : null,
+  });
 }
 
 /** Lo que lee el repartidor en la nota: el descuento se sostiene con el carnet. */

@@ -140,6 +140,26 @@ export function leerSectores(valor: string | undefined): Sector[] {
   return sectores;
 }
 
+function sectorMasCaro(a: Sector | null, b: Sector | null): Sector | null {
+  if (!a) return b;
+  if (!b) return a;
+  return b.minimo > a.minimo ? b : a;
+}
+
+/** El mínimo de la zona más cara que toque cualquiera de los dos puntos (0 si ninguna). */
+export function minimoDeZona(
+  puntos: Array<{ lat: number; lng: number } | null | undefined>,
+  sectores: Sector[] = leerSectores(process.env['DOMICILIO_SECTORES']),
+): number {
+  let m = 0;
+  for (const p of puntos) {
+    if (!p) continue;
+    const s = sectorDe(p, sectores);
+    if (s && s.minimo > m) m = s.minimo;
+  }
+  return m;
+}
+
 function metros(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const R = 6_371_000;
   const rad = Math.PI / 180;
@@ -208,11 +228,20 @@ export function precioDomicilio(input: {
   minimo?: number;
   /** Marcó «Soy estudiante UP»: se aplica la tarifa si le corresponde. */
   estudiante?: boolean;
+  /**
+   * Donde recoge, cuando también cuenta: en un mandado o un envío el
+   * repartidor sube a la loma a recoger, no solo a entregar. En el pedido de
+   * un comercio no se pasa (la recogida es el local).
+   */
+  recogida?: { lat: number; lng: number } | null;
 }): PrecioDomicilio {
   const tramos = input.tramos ?? leerTramos(process.env['DOMICILIO_TRAMOS']);
   const sectores = input.sectores ?? leerSectores(process.env['DOMICILIO_SECTORES']);
   const km = Math.max(0, input.distanciaKm);
-  const sector = input.entrega ? sectorDe(input.entrega, sectores) : null;
+  const sector = sectorMasCaro(
+    input.entrega ? sectorDe(input.entrega, sectores) : null,
+    input.recogida ? sectorDe(input.recogida, sectores) : null,
+  );
   const base = Math.max(precioDelTramo(km, tramos), sector?.minimo ?? 0, input.minimo ?? 0);
   const recargos = recargosDe(input.cuando ?? new Date(), input.lluvia ?? false);
   const sumaRecargos = recargos.reduce((s, r) => s + r.valor, 0);
