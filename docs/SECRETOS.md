@@ -96,6 +96,10 @@ que derogó el 049 de 2023 — listos para copiar:
 | `TAXI_RECARGO_DOMINICAL_COP` | `1000` | Artículo segundo, domingos y festivos, por carrera |
 | `TAXI_KM_CARRERA_MAXIMA` | `7` | **NO sale del decreto** — ver abajo |
 | `TAXI_TARIFA_SERVICIO_COP` | `500` (si no se pone) | **NO sale del decreto**: tarifa de servicio de ZIPA que paga el pasajero encima de la carrera. La carrera entera es del taxista y los $500 son la comisión. `0` la apaga y vuelve el 15 % |
+| `DOMICILIO_TARIFA` | `distancia` (si no se pone) | Cómo se cobra el domicilio de pedidos, compras y mandados. `fijo` vuelve al domicilio fijo de antes (`DOMICILIO_FIJO_COP`) |
+| `DOMICILIO_TRAMOS` | `2:4000,3.5:6000,5:8000,*:10000` | Tramos por distancia por calles (km:precio). `*` = más lejos. Algo ilegible vuelve a estos valores |
+| `DOMICILIO_SECTORES` | vacío | JSON con barrios de precio mínimo: `[{"nombre":"Cristo Rey","lat":…,"lng":…,"radioM":500,"minimo":11000}]`. Las coordenadas se toman del mapa |
+| `DOMICILIO_RECARGO_NOCHE_COP` / `_DOMINGO_COP` / `_LLUVIA_COP` | `1000` / `1000` / `1500` | Recargos del domicilio: noche (21:00–05:59), domingo/festivo, y lluvia (solo con el botón del panel, se apaga solo a las 2 h). `0` apaga cada uno |
 
 `TAXI_KM_CARRERA_MAXIMA` es el único número que lo declara quien conoce la
 plaza: a cuántos kilómetros está el trayecto urbano más largo. Sirve para

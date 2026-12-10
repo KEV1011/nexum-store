@@ -255,10 +255,14 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
       // Patch the active entity with the server-assigned ID and ref. El
       // deliveryPin lo genera el backend: es lo que el cliente dicta al
       // mandadero para que pueda cerrar la entrega.
+      // El servicio lo calcula el servidor (distancia, sector, recargos):
+      // se adopta el suyo, que es el que se cobra.
+      final servicio = data['serviceFee'];
       final serverErrand = errand.copyWith(
         id: serverId,
         status: ErrandStatus.searching,
         deliveryPin: data['deliveryPin'] as String?,
+        serviceFee: servicio is num ? servicio.toDouble() : null,
       );
       state = state.copyWith(active: serverErrand, isLoading: false);
 

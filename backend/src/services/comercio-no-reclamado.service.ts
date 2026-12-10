@@ -14,6 +14,8 @@
 // Lo único que se añade es el PUENTE: traducir un carrito del catálogo a la
 // lista de compras que el repartidor lee en el mostrador.
 
+import { cotizarDomicilio, domicilioPorDistancia, ubicarDireccion } from './domicilio-distancia.service';
+import { MOTIVO_MARCAR_UBICACION } from '../lib/tarifa-domicilio-distancia';
 import { productoVisible } from '../lib/campanas';
 import { prisma } from '../lib/prisma';
 import { domicilioDeTienda } from '../lib/tarifa-domicilio';
@@ -163,9 +165,15 @@ export async function comprarEnComercio(
   // Un local sin ciudad y con un punto que no cae en NINGUNA plaza donde
   // operamos: ahí no hay repartidores, así que ese punto no sirve para buscar.
   if (local && !negocio.citySlug && !(await plazaDeCoordenadas(local.lat, local.lng))) local = null;
-  const entrega = typeof dto.dropoffLat === 'number' && typeof dto.dropoffLng === 'number'
+  let entrega = typeof dto.dropoffLat === 'number' && typeof dto.dropoffLng === 'number'
     ? { lat: dto.dropoffLat, lng: dto.dropoffLng }
     : null;
+  // Sin punto no hay distancia: se intenta ubicar lo escrito cerca del local
+  // y, si no se puede, se pide marcarlo (igual que en un pedido normal).
+  if (!entrega && domicilioPorDistancia()) {
+    entrega = await ubicarDireccion(dto.dropoffAddress, local ?? plaza);
+    if (!entrega) throw new CompraError(MOTIVO_MARCAR_UBICACION);
+  }
   const ancla = anclaDeCompra(local, plaza, entrega, INTERCITY_CITY_COORDS.pamplona);
   if (localLejosDeLaEntrega(local, entrega)) {
     // Queda escrito con nombre: es un comercio cuya ubicación hay que corregir.
@@ -197,7 +205,14 @@ export async function comprarEnComercio(
   }, {
     // Para el cliente es un domicilio de un restaurante, igual que un pedido
     // normal: cuesta lo mismo, no lo de un mandado.
-    serviceFee: domicilioDeTienda(negocio.deliveryFee),
+    serviceFee: domicilioPorDistancia() && entrega
+      // La MISMA regla que el pedido normal: tramos, sector y recargos, desde
+      // el punto de donde sale el repartidor a comprar.
+      ? (await cotizarDomicilio(
+          ancla.origen === 'entrega' ? null : { lat: ancla.lat, lng: ancla.lng },
+          entrega,
+        )).total
+      : domicilioDeTienda(negocio.deliveryFee),
   });
 
   return {

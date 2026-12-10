@@ -1,4 +1,5 @@
 import { isSmsConfigured } from './services/sms.service';
+import { domicilioPorDistancia, lluviaHastaCuando } from './services/domicilio-distancia.service';
 import { modoTelefonoCliente } from './lib/acceso-telefono';
 import { modoDomicilio } from './lib/tarifa-domicilio';
 import 'dotenv/config';
@@ -241,7 +242,9 @@ app.get('/health', async (_req, res) => {
     // El agente que revisa la carta leída: apagado | anthropic | anthropic-sin-llave | anthropic-rechazada.
     cartaIA: modoCartaIa(),
     // Domicilio de los pedidos a comercios: fijo de ZIPA o el de cada local.
-    domicilio: modoDomicilio(),
+    domicilio: domicilioPorDistancia() ? 'por-distancia' : modoDomicilio(),
+    // Recargo por lluvia encendido desde el panel (se apaga solo).
+    lluvia: lluviaHastaCuando() ? 'activa' : 'apagada',
     // Qué botones de acceso existen: «google+apple», «google» o «apagado».
     accesoSocial: modoAccesoSocial(),
     // ¿La app del pasajero ofrece entrar con número? (lib/acceso-telefono)

@@ -608,6 +608,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 : null,
             total: _totalAPagar(cart),
           ),
+          // Por qué el domicilio cuesta lo que cuesta: distancia y recargos.
+          if (_cotizacion?.domicilioDetalle != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _cotizacion!.domicilioDetalle!,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: context.textSecondaryColor,
+                  ),
+            ),
+          ],
           if (_promoDiscount > 0) ...[
             const SizedBox(height: AppConstants.spacingS),
             Row(

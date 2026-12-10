@@ -26,6 +26,7 @@ class CotizacionEnvio {
     this.promisedAt,
     this.rechazo,
     this.comprarPorMandado = false,
+    this.domicilioDetalle,
   });
 
   factory CotizacionEnvio.fromJson(Map<String, dynamic> j) => CotizacionEnvio(
@@ -41,7 +42,12 @@ class CotizacionEnvio {
         promisedAt: DateTime.tryParse(j['promisedAt'] as String? ?? ''),
         rechazo: j['rechazo'] as String?,
         comprarPorMandado: j['comprarPorMandado'] as bool? ?? false,
+        domicilioDetalle: j['domicilioDetalle'] as String?,
       );
+
+  /// «Domicilio 4,2 km · incluye recargo nocturno». Lo redacta el servidor;
+  /// null con tarifa fija o en un envío a otra ciudad.
+  final String? domicilioDetalle;
 
   /// Cruza de ciudad Y el comercio despacha allá.
   final bool intercity;

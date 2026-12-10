@@ -350,9 +350,11 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
             ),
             child: Column(
               children: [
+                // El servicio lo calcula el servidor según la distancia, el
+                // sector y la hora; aquí solo se puede decir desde cuánto.
                 _CostRow(
                   label: 'Servicio del mensajero',
-                  value: CurrencyFormatter.format(_kBaseServiceFee),
+                  value: 'Desde ${CurrencyFormatter.format(_kBaseServiceFee)}',
                 ),
                 if (_budget > 0) ...[
                   const SizedBox(height: 6),
@@ -367,8 +369,16 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                 ),
                 _CostRow(
                   label: 'Total estimado',
-                  value: CurrencyFormatter.format(_estimatedTotal),
+                  value: 'Desde ${CurrencyFormatter.format(_estimatedTotal)}',
                   isBold: true,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'El servicio depende de la distancia, la hora y el clima. '
+                  'Verás el valor exacto al confirmar.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: context.textSecondaryColor,
+                  ),
                 ),
               ],
             ),
@@ -402,7 +412,7 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                         const Icon(Icons.send_rounded, size: 20),
                         const SizedBox(width: 8),
                         Text(
-                          'Pedir envío · ${CurrencyFormatter.format(_estimatedTotal)}',
+                          'Pedir envío',
                           style: theme.textTheme.titleSmall?.copyWith(
                             color: Colors.white,
                             fontWeight: FontWeight.w700,

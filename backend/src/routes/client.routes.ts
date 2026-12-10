@@ -633,6 +633,10 @@ router.get('/businesses/:id/envio', async (req, res) => {
         etaMinutes: envio.etaMinutes,
         promisedAt: envio.promisedAt?.toISOString() ?? null,
         rechazo: envio.rechazo,
+        // Por qué cuesta lo que cuesta: «Domicilio 4,2 km · incluye recargo
+        // nocturno». Null con tarifa fija o en un envío a otra ciudad.
+        domicilioDetalle: envio.domicilioDetalle ?? null,
+        domicilioKm: envio.domicilioKm ?? null,
         // El local no recibe pedidos directos (no es aliado, o no está al
         // día): el pedido sale como compra por mandado — va un repartidor de
         // ZIPA, compra en su mostrador y lo entrega. La app lo hace sola.
