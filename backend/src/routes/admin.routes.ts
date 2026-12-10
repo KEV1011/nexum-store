@@ -50,7 +50,8 @@ import {
   versionDelDia,
 } from '../services/legal.service';
 import { contactoLegalConfigurado, contactos } from '../lib/contacto';
-import { probePush, enviarPushDePrueba, enviarPushDePruebaACliente } from '../services/push.service';
+import { probePush, enviarPushDePrueba, enviarPushDePruebaACliente, alcanceAvisoMasivo, enviarAvisoMasivo } from '../services/push.service';
+import { PLANTILLA_ACTUALIZAR, validarAviso } from '../lib/aviso-masivo';
 import {
   getAdminMetrics,
   getMetricasNegocio,
@@ -353,6 +354,35 @@ router.post('/drivers/:id/push-prueba', async (req: Request, res: Response): Pro
   res.status(r.enviado ? 200 : 400).json(
     r.enviado ? { success: true, data: r } : { success: false, error: r.motivo },
   );
+});
+
+// GET /admin/aviso-masivo/alcance · POST /admin/aviso-masivo — notificación a
+// todos los pasajeros, a todos los conductores o a los dos (p. ej. «actualiza
+// la app»). Las reglas viven en lib/aviso-masivo.
+router.get('/aviso-masivo/alcance', async (_req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ success: true, data: { ...(await alcanceAvisoMasivo()), plantilla: PLANTILLA_ACTUALIZAR } });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
+});
+
+router.post('/aviso-masivo', async (req: Request, res: Response): Promise<void> => {
+  const aviso = validarAviso(req.body);
+  if (typeof aviso === 'string') { res.status(400).json({ success: false, error: aviso }); return; }
+  try {
+    const r = await enviarAvisoMasivo(aviso);
+    if ('esperarMin' in r) {
+      res.status(429).json({
+        success: false,
+        error: `Ya se envió un aviso a ese público hace poco. Espera ${r.esperarMin} min para no repetirlo.`,
+      });
+      return;
+    }
+    res.json({ success: true, data: r });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
 });
 
 // POST /admin/clients/:id/push-prueba — lo mismo, a la app del pasajero.
@@ -1708,6 +1738,16 @@ const PANEL_HTML = `<!DOCTYPE html>
     </section>
 
     <section id="tab-promos" style="display:none">
+      <h3 style="margin:4px 0 2px">Aviso a todos</h3>
+      <p class="muted" style="margin:0 0 8px">Manda una notificación al teléfono de todos los pasajeros, de todos los conductores o de los dos. Sirve para pedir que actualicen la app. <span id="aviso-alcance"></span></p>
+      <div class="filtros" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px">
+        <select id="aviso-publico"><option value="todos">Todos</option><option value="pasajeros">Solo pasajeros</option><option value="conductores">Solo conductores</option></select>
+        <button class="ghost" onclick="plantillaActualizar()">Usar plantilla «Actualiza la app»</button>
+      </div>
+      <input id="aviso-titulo" maxlength="60" placeholder="Título (máx. 60)" style="width:100%;margin-bottom:6px">
+      <textarea id="aviso-cuerpo" maxlength="180" rows="2" placeholder="Mensaje (máx. 180)" style="width:100%;margin-bottom:6px"></textarea>
+      <button onclick="enviarAvisoMasivo()">Enviar aviso</button>
+      <hr style="margin:18px 0;border:none;border-top:1px solid var(--borde, #e2e8f0)">
       <h3 style="margin:4px 0 2px">Tarifa de domicilios</h3>
       <p class="muted" style="margin:0 0 8px">Domicilios, compras y mandados se cobran por distancia (tramos), con mínimo por sector y recargos de noche y domingo/festivo. Se cambian en Render: <code>DOMICILIO_TRAMOS</code>, <code>DOMICILIO_SECTORES</code>, <code>DOMICILIO_RECARGO_*_COP</code>.</p>
       <div id="tarifa-dom" class="muted">Cargando…</div>
@@ -3252,7 +3292,33 @@ function setLluvia(activa) {
     .catch((e) => showMsg(e.message, true));
 }
 
+let AVISO_ALCANCE = null;
+function loadAvisoAlcance() {
+  api('/admin/aviso-masivo/alcance').then((d) => {
+    AVISO_ALCANCE = d;
+    document.getElementById('aviso-alcance').textContent =
+      'Con la app y notificaciones activas: ' + d.pasajeros + ' pasajeros y ' + d.conductores + ' conductores.';
+  }).catch(() => {});
+}
+function plantillaActualizar() {
+  if (!AVISO_ALCANCE) return;
+  document.getElementById('aviso-titulo').value = AVISO_ALCANCE.plantilla.titulo;
+  document.getElementById('aviso-cuerpo').value = AVISO_ALCANCE.plantilla.cuerpo;
+}
+function enviarAvisoMasivo() {
+  const publico = document.getElementById('aviso-publico').value;
+  const titulo = document.getElementById('aviso-titulo').value;
+  const cuerpo = document.getElementById('aviso-cuerpo').value;
+  const a = AVISO_ALCANCE || { pasajeros: 0, conductores: 0 };
+  const n = publico === 'pasajeros' ? a.pasajeros : publico === 'conductores' ? a.conductores : a.pasajeros + a.conductores;
+  const ok = prompt('Se enviará a unas ' + n + ' personas. Escribe ENVIAR para confirmar.');
+  if ((ok || '').trim().toUpperCase() !== 'ENVIAR') return;
+  api('/admin/aviso-masivo', { method: 'POST', body: JSON.stringify({ publico, titulo, cuerpo }) })
+    .then((r) => showMsg('Aviso enviado a ' + r.enviados + ' de ' + r.intentados + (r.fallidos ? ' (' + r.fallidos + ' no le llegaron: app borrada o sin permiso).' : '.'), false))
+    .catch((e) => showMsg(e.message, true));
+}
 function loadPromos() {
+  loadAvisoAlcance();
   loadTarifaDomicilio();
   loadCampanas();
   api('/admin/promos').then((rows) => {

@@ -9,6 +9,7 @@ import {
 } from '../lib/voces-aviso';
 import { veredictoPush } from '../lib/veredicto-push';
 import { tokenMuerto } from '../lib/token-muerto';
+import { minutosParaReenviar, type AvisoValido } from '../lib/aviso-masivo';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Push notification service (Firebase Cloud Messaging).
@@ -424,4 +425,79 @@ export async function enviarPushDePrueba(driverId: string): Promise<{ enviado: b
   return fallo
     ? { enviado: false, motivo: estadisticasPush().ultimoError ?? 'Falló el envío.' }
     : { enviado: true, motivo: `Enviado a ${driver.name}. Mira su teléfono.` };
+}
+
+// ── Aviso a todos (panel) ─────────────────────────────────────────────────────
+
+const _ultimoAvisoMasivo: Partial<Record<'pasajeros' | 'conductores', number>> = {};
+
+/** Cuántas personas recibirían el aviso: cuentas vivas con token registrado. */
+export async function alcanceAvisoMasivo(): Promise<{ pasajeros: number; conductores: number }> {
+  const [pasajeros, conductores] = await Promise.all([
+    prisma.user.count({ where: { deletedAt: null, fcmToken: { not: null } } }),
+    prisma.driver.count({ where: { deletedAt: null, fcmToken: { not: null } } }),
+  ]);
+  return { pasajeros, conductores };
+}
+
+export interface ResultadoAvisoMasivo {
+  intentados: number;
+  enviados: number;
+  fallidos: number;
+}
+
+/**
+ * Manda el aviso a todas las cuentas vivas con token del público elegido, de
+ * 20 en 20 para no saturar Firebase. Un token que Google declara inservible se
+ * borra, como en cualquier envío. `null` con minutos = hay que esperar.
+ */
+export async function enviarAvisoMasivo(
+  aviso: AvisoValido,
+  ahora = Date.now(),
+): Promise<ResultadoAvisoMasivo | { esperarMin: number }> {
+  const esperarMin = minutosParaReenviar(aviso.publico, _ultimoAvisoMasivo, ahora);
+  if (esperarMin > 0) return { esperarMin };
+  const marcar: Array<'pasajeros' | 'conductores'> =
+    aviso.publico === 'todos' ? ['pasajeros', 'conductores'] : [aviso.publico];
+  for (const p of marcar) _ultimoAvisoMasivo[p] = ahora;
+
+  const destinos: Array<{ quien: 'driver' | 'user'; id: string; token: string }> = [];
+  if (aviso.publico !== 'conductores') {
+    const us = await prisma.user.findMany({
+      where: { deletedAt: null, fcmToken: { not: null } },
+      select: { id: true, fcmToken: true },
+    });
+    for (const u of us) destinos.push({ quien: 'user', id: u.id, token: u.fcmToken! });
+  }
+  if (aviso.publico !== 'pasajeros') {
+    const ds = await prisma.driver.findMany({
+      where: { deletedAt: null, fcmToken: { not: null } },
+      select: { id: true, fcmToken: true },
+    });
+    for (const d of ds) destinos.push({ quien: 'driver', id: d.id, token: d.fcmToken! });
+  }
+
+  const payload: PushPayload = {
+    title: aviso.titulo,
+    body: aviso.cuerpo,
+    data: { type: 'aviso_general' },
+  };
+  let enviados = 0;
+  let fallidos = 0;
+  for (let i = 0; i < destinos.length; i += 20) {
+    const lote = destinos.slice(i, i + 20);
+    const rs = await Promise.all(lote.map(async (d) => {
+      const r = await _sendToToken(
+        d.token, payload, `${d.quien}=${d.id} type=aviso_general`,
+        d.quien === 'driver' ? 'conductor' : 'cliente',
+      );
+      if (r === 'muerto') await _olvidarToken(d.quien, d.id, d.token);
+      return r;
+    }));
+    for (const r of rs) {
+      if (r === 'ok' || r === 'mock') enviados++; else fallidos++;
+    }
+  }
+  console.log(`[Push] Aviso masivo (${aviso.publico}): ${enviados} enviados, ${fallidos} fallidos de ${destinos.length}`);
+  return { intentados: destinos.length, enviados, fallidos };
 }
