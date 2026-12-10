@@ -246,6 +246,7 @@ export type WsMessageType =
   | 'driver_location'
   | 'trip_request_client'
   | 'ping'
+  | 'offer_resync'
   | 'pong'
   | 'error'
   | 'operator_auth'

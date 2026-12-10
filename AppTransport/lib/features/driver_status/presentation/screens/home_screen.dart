@@ -95,6 +95,10 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   _HomeState _state = const _HomeState();
+
+  /// Al volver al primer plano se pide la oferta pendiente: pudo llegar con
+  /// la app en segundo plano y el inicio se veía vacío.
+  AppLifecycleListener? _vida;
   final _mapController = MapController();
   bool _showHeatmap = false;
   bool _bannerDismissed = false;
@@ -177,6 +181,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _vida = AppLifecycleListener(
+      onResume: () {
+        if (DriverWsService().isConnected) {
+          DriverWsService().pedirOfertaVigente();
+        }
+      },
+    );
     // Si ya había fix (p. ej. se volvió al home desde otra pantalla), se pinta
     // sin esperar a la siguiente lectura.
     final ultima = LocationService().lastPosition;
@@ -275,6 +286,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _vida?.dispose();
     _countdownTimer?.cancel();
     _encargosTimer?.cancel();
     _wsTripSub?.cancel();

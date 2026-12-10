@@ -9,6 +9,7 @@ import 'package:nexum_driver/core/voces/canales_voz.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nexum_driver/app/router/app_router.dart';
 import 'package:nexum_driver/core/network/dio_client.dart';
+import 'package:nexum_driver/shared/services/driver_ws_service.dart';
 import 'package:nexum_driver/shared/services/opciones_firebase.dart';
 import 'package:nexum_driver/shared/services/push_routing.dart';
 
@@ -197,7 +198,11 @@ class PushNotificationService {
   void _abrirDesdeNotificacion(RemoteMessage msg) {
     final ruta = rutaDeNotificacion(msg.data);
     if (ruta == null) return;
-    unawaited(_navegarCuandoSePueda(ruta));
+    final esOferta = esAvisoDeOferta(msg.data);
+    // La oferta no viaja en el aviso: se le pide al servidor que la vuelva a
+    // mandar. Si el socket está caído, al reconectar la reenvía él solo.
+    if (esOferta) DriverWsService().pedirOfertaVigente();
+    unawaited(_navegarCuandoSePueda(ruta, noSacarDelViaje: esOferta));
   }
 
   /// Navega en cuanto haya árbol de widgets.
@@ -206,10 +211,20 @@ class PushNotificationService {
   /// que no hay `context` todavía. Se reintenta un rato corto y se abandona en
   /// silencio: quedarse esperando para siempre a un árbol que no llega (login
   /// pendiente, arranque fallido) sería peor que no navegar.
-  Future<void> _navegarCuandoSePueda(String ruta) async {
+  Future<void> _navegarCuandoSePueda(
+    String ruta, {
+    bool noSacarDelViaje = false,
+  }) async {
     for (var i = 0; i < 20; i++) {
       final ctx = rootNavigatorKey.currentContext;
       if (ctx != null && ctx.mounted) {
+        // Con un servicio en curso en pantalla, una oferta nueva (encadenada
+        // o apilada) se muestra AHÍ. Mandarlo al inicio lo sacaba del viaje.
+        if (noSacarDelViaje &&
+            GoRouter.of(ctx).routerDelegate.currentConfiguration.uri.path ==
+                AppRoutes.activeTrip) {
+          return;
+        }
         ctx.go(ruta);
         return;
       }
