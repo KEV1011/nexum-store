@@ -11,7 +11,7 @@
 // carnet al recibir (lo que se anuncia en redes).
 //
 // Todo es configurable por variable de entorno, sin desplegar código:
-//   DOMICILIO_TRAMOS            «2.5:5000,3.5:6000,5:8000,*:10000»
+//   DOMICILIO_TRAMOS            «3:5000,4:6000,*:8000»
 //   DOMICILIO_ESTUDIANTE_COP             (4000; 0 lo apaga)
 //   DOMICILIO_ESTUDIANTE_HASTA_KM        (2.5)
 //   DOMICILIO_SECTORES          JSON [{"nombre","lat","lng","radioM","minimo"}]
@@ -79,11 +79,11 @@ export function tarifaEstudiante(env: NodeJS.ProcessEnv = process.env): { precio
   return { precio, hastaKm: Number.isFinite(km) && km > 0 && km <= 20 ? km : 2.5 };
 }
 
+// Ajuste (dic 2026): hasta 3 km es el precio del centro; el máximo es $8.000.
 export const TRAMOS_POR_DEFECTO: Tramo[] = [
-  { hastaKm: 2.5, precio: 5000 },
-  { hastaKm: 3.5, precio: 6000 },
-  { hastaKm: 5, precio: 8000 },
-  { hastaKm: null, precio: 10_000 },
+  { hastaKm: 3, precio: 5000 },
+  { hastaKm: 4, precio: 6000 },
+  { hastaKm: null, precio: 8000 },
 ];
 
 /**
@@ -110,7 +110,7 @@ function precioSano(n: number): boolean {
 }
 
 /**
- * «2.5:5000,3.5:6000,5:8000,*:10000». Si algo no se entiende, se usan los
+ * «3:5000,4:6000,*:8000». Si algo no se entiende, se usan los
  * tramos por defecto completos: media tabla daría precios que nadie decidió.
  */
 export function leerTramos(valor: string | undefined): Tramo[] {
