@@ -14,6 +14,10 @@ import { saneaCobro, cobroGuardado, lineasDeCobro } from '../lib/cobro-pasaje';
 import { requiresAmount } from '../lib/freight-costs';
 import { getMunicipality } from './municipality.service';
 import { getDriverTrack, type DriverTrack } from './track.service';
+import { heredarDocumentosDelVehiculo } from './driver-profile.service';
+import { sendPushToDriver } from './push.service';
+import { serviciosAbiertos } from '../lib/liberar-conductor';
+import { motivoParaNoEntregar } from '../lib/vehiculo-compartido';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Empresas de transporte (operadores): registro, perfil, flota, conductores,
@@ -94,10 +98,98 @@ export async function getOperatorProfile(operatorId: string) {
 // ─── Flota: vehículos ──────────────────────────────────────────────────────────
 
 export async function listOperatorVehicles(operatorId: string) {
-  return prisma.vehicle.findMany({
+  const vehiculos = await prisma.vehicle.findMany({
     where: { operatorId },
     orderBy: { createdAt: 'desc' },
+    include: {
+      fleetAssignments: { where: { active: true }, orderBy: { startedAt: 'desc' }, take: 1, select: { startedAt: true } },
+    },
   });
+  // «Lo maneja desde…»: la última entrega, o el registro si nunca se entregó.
+  return vehiculos.map(({ fleetAssignments, ...v }) => ({
+    ...v,
+    driverSince: (fleetAssignments[0]?.startedAt ?? v.createdAt).toISOString(),
+  }));
+}
+
+/**
+ * El carro que un conductor afiliado registró en su app es de la flota que lo
+ * afilió. Sin esto el portal no lo mostraba y la empresa no podía entregarlo
+ * ni controlar sus papeles.
+ */
+export async function adoptarVehiculosDelConductor(driverId: string, operatorId: string): Promise<number> {
+  const r = await prisma.vehicle.updateMany({
+    where: { driverId, operatorId: null },
+    data: { operatorId },
+  });
+  return r.count;
+}
+
+export class EntregaError extends Error {}
+
+/**
+ * El dueño (o el despachador) le pasa el carro a otro conductor de la flota:
+ * el dueño lo maneja en el día y se lo entrega a otro en la noche.
+ *
+ * - Quien lo recibe deja de tener activo cualquier otro carro (un conductor
+ *   maneja uno a la vez, y el despacho toma el activo).
+ * - Quien lo recibe hereda los papeles aprobados del carro: no los sube otra vez.
+ * - Queda el historial de quién lo manejó y desde cuándo.
+ */
+export async function entregarVehiculo(operatorId: string, vehicleId: string, driverId: string) {
+  const [vehiculo, nuevo] = await Promise.all([
+    prisma.vehicle.findFirst({
+      where: { id: vehicleId, operatorId },
+      select: { id: true, plate: true, isActive: true, driverId: true, driver: { select: { name: true } } },
+    }),
+    prisma.driver.findFirst({ where: { id: driverId, operatorId }, select: { id: true, name: true } }),
+  ]);
+  if (!vehiculo) throw new EntregaError('Vehículo no encontrado.');
+  if (!nuevo) throw new EntregaError('El conductor indicado no está afiliado a la empresa.');
+  const mismo = vehiculo.driverId === nuevo.id;
+  const [delQueLoTiene, delQueLoRecibe] = await Promise.all([
+    mismo || !vehiculo.isActive ? 0 : serviciosAbiertos(vehiculo.driverId),
+    // Si ya lo tiene y solo se activa, sus servicios van en este mismo carro.
+    mismo && vehiculo.isActive ? 0 : serviciosAbiertos(nuevo.id),
+  ]);
+  const motivo = motivoParaNoEntregar({
+    vehiculoActivo: vehiculo.isActive,
+    mismoConductor: mismo,
+    serviciosDelQueLoTiene: delQueLoTiene,
+    serviciosDelQueLoRecibe: delQueLoRecibe,
+    nombreDelQueLoTiene: vehiculo.driver.name,
+    nombreDelQueLoRecibe: nuevo.name,
+  });
+  if (motivo) throw new EntregaError(motivo);
+
+  const ahora = new Date();
+  await prisma.$transaction([
+    // Un conductor maneja un carro a la vez.
+    prisma.vehicle.updateMany({
+      where: { driverId: nuevo.id, isActive: true, id: { not: vehicleId } },
+      data: { isActive: false },
+    }),
+    prisma.vehicle.update({ where: { id: vehicleId }, data: { driverId: nuevo.id, isActive: true } }),
+    prisma.fleetAssignment.updateMany({
+      where: { vehicleId, active: true },
+      data: { active: false, endedAt: ahora },
+    }),
+    prisma.fleetAssignment.create({
+      data: { operatorId, vehicleId, driverId: nuevo.id, startedAt: ahora },
+    }),
+  ]);
+  const heredados = await heredarDocumentosDelVehiculo(nuevo.id, vehicleId);
+  void sendPushToDriver(nuevo.id, {
+    title: `Te entregaron el vehículo ${vehiculo.plate}`,
+    body: 'Ya puedes conectarte con él y recibir servicios.',
+    data: { type: 'vehiculo_entregado' },
+  }).catch(() => undefined);
+  void sendPushToDriver(vehiculo.driverId, {
+    title: `Entregaste el vehículo ${vehiculo.plate}`,
+    body: `Ahora lo maneja ${nuevo.name}.`,
+    data: { type: 'vehiculo_entregado' },
+  }).catch(() => undefined);
+  return { vehicleId, driverId: nuevo.id, driverName: nuevo.name, documentosHeredados: heredados };
 }
 
 export interface CreateVehicleDTO {
@@ -127,9 +219,15 @@ export async function createOperatorVehicle(operatorId: string, dto: CreateVehic
     throw new Error('El conductor indicado no está afiliado a la empresa.');
   }
   const plate = normalizarPlaca(dto.plate);
+  // Un conductor maneja un carro a la vez: si el responsable ya tiene uno
+  // andando, el nuevo queda guardado hasta que se le entregue a alguien.
+  const yaManejaOtro = await prisma.vehicle.count({
+    where: { driverId: dto.driverId, isActive: true, plate: { not: plate } },
+  });
   const datos = {
     driverId: dto.driverId,
     operatorId,
+    isActive: yaManejaOtro === 0,
     type: dto.type,
     brand: dto.brand,
     model: dto.model,
@@ -157,7 +255,7 @@ export async function createOperatorVehicle(operatorId: string, dto: CreateVehic
       // otra empresa no se lo lleve en la misma fracción de segundo.
       const r = await prisma.vehicle.updateMany({
         where: { id: decision.vehiculoId, driverId: dto.driverId, operatorId: null },
-        data: { ...datos, isActive: true },
+        data: datos,
       });
       if (r.count === 0) throw new Error('El vehículo cambió mientras lo registrabas. Intenta de nuevo.');
       return prisma.vehicle.findUniqueOrThrow({ where: { id: decision.vehiculoId } });
@@ -209,17 +307,26 @@ export async function updateOperatorVehicle(
   });
   if (!existing) throw new Error('Vehículo no encontrado.');
 
-  // Si se reasigna el conductor, debe estar afiliado a la empresa.
+  // Cambiar el conductor desde «Editar» es una entrega: misma regla, mismos
+  // papeles heredados y mismo historial.
   if (dto.driverId !== undefined) {
-    const driver = await prisma.driver.findFirst({
-      where: { id: dto.driverId, operatorId },
-      select: { id: true },
-    });
-    if (!driver) throw new Error('El conductor indicado no está afiliado a la empresa.');
+    const actual = await prisma.vehicle.findUnique({ where: { id: vehicleId }, select: { driverId: true } });
+    if (actual?.driverId !== dto.driverId) await entregarVehiculo(operatorId, vehicleId, dto.driverId);
+  }
+  const { driverId: _entregado, ...resto } = dto;
+  if (resto.isActive === true) {
+    // Un conductor maneja un carro a la vez: activar este guarda los otros suyos.
+    const v = await prisma.vehicle.findUnique({ where: { id: vehicleId }, select: { driverId: true } });
+    if (v) {
+      await prisma.vehicle.updateMany({
+        where: { driverId: v.driverId, isActive: true, id: { not: vehicleId } },
+        data: { isActive: false },
+      });
+    }
   }
 
   try {
-    return await _actualizarVehiculo(vehicleId, dto);
+    return await _actualizarVehiculo(vehicleId, resto);
   } catch (err) {
     if (esChoqueDePlaca(err)) {
       throw new Error(`La placa ${normalizarPlaca(dto.plate ?? '')} ya está registrada en ZIPA con otro vehículo.`);
@@ -344,11 +451,13 @@ export async function affiliateDriver(operatorId: string, phone: string, name?: 
     if (existing.operatorId && existing.operatorId !== operatorId) {
       throw new Error('El conductor ya está afiliado a otra empresa.');
     }
-    return prisma.driver.update({
+    const afiliado = await prisma.driver.update({
       where: { id: existing.id },
       data: { operatorId, employmentType: 'AFFILIATED', ...(enableIntercity ? { intercityEnabled: true } : {}) },
       select: { id: true, name: true, phone: true, employmentType: true },
     });
+    await adoptarVehiculosDelConductor(existing.id, operatorId);
+    return afiliado;
   }
   return prisma.driver.create({
     data: {

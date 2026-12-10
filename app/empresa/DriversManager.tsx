@@ -202,6 +202,7 @@ export default function DriversManager({
       <p className="text-xs text-slate-400 mb-3">
         Afilia conductores por su celular. Al ingresar a la app con ese número quedarán
         vinculados a tu empresa; podrán operar cuando ZIPA apruebe sus documentos.
+        Si tú también manejas, afíliate con tu propio número.
       </p>
 
       <div className="bg-white border border-slate-200 rounded-xl p-3.5 mb-3">

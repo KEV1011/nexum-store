@@ -15,6 +15,7 @@ import { getDriverProStatus } from './pro.service';
 import { pilotSkipVerification } from './kyc.service';
 import { evaluateDriverCompliance } from './document-expiry.service';
 import { runDocumentOcr } from './ocr.service';
+import { documentosAHeredar, esDocumentoDelVehiculo } from '../lib/vehiculo-compartido';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Driver profile & document verification (Features D + E)
@@ -282,6 +283,7 @@ export async function upsertDriverDocument(
   // OCR env-gated: con proveedor extrae número/nombre/vencimiento (autollenar
   // expiresAt solo si el conductor no lo escribió); sin proveedor es no-op.
   const ocr = await runDocumentOcr(driverId, docType, dto.fileUrl, dto.expiresAt);
+  const vehicleId = await _vehiculoDelDocumento(driverId, docType);
   await prisma.driverDocument.upsert({
     where: { driverId_type: { driverId, type: docType } },
     update: {
@@ -290,6 +292,7 @@ export async function upsertDriverDocument(
       expiresAt: ocr.expiresAt,
       ocrFields: ocr.ocrFields,
       ocrConfidence: ocr.ocrConfidence,
+      vehicleId,
       rejectionReason: null,
       reviewedAt: null,
       reviewedBy: null,
@@ -303,6 +306,7 @@ export async function upsertDriverDocument(
       expiresAt: ocr.expiresAt,
       ocrFields: ocr.ocrFields,
       ocrConfidence: ocr.ocrConfidence,
+      vehicleId,
     },
   });
   // Renovar un documento vencido levanta el kill-switch (el doc pasa a PENDING
@@ -321,6 +325,7 @@ export async function uploadDriverDocument(
   // OCR env-gated (ver upsert de arriba): autollenado de expiresAt + campos
   // extraídos para la revisión del admin. No-op sin proveedor.
   const ocr = await runDocumentOcr(driverId, type, fileUrl, expiresAt);
+  const vehicleId = await _vehiculoDelDocumento(driverId, type);
   await prisma.driverDocument.upsert({
     where: { driverId_type: { driverId, type } },
     update: {
@@ -329,6 +334,7 @@ export async function uploadDriverDocument(
       expiresAt: ocr.expiresAt,
       ocrFields: ocr.ocrFields,
       ocrConfidence: ocr.ocrConfidence,
+      vehicleId,
       rejectionReason: null,
       reviewedAt: null,
       reviewedBy: null,
@@ -342,6 +348,7 @@ export async function uploadDriverDocument(
       expiresAt: ocr.expiresAt,
       ocrFields: ocr.ocrFields,
       ocrConfidence: ocr.ocrConfidence,
+      vehicleId,
     },
   });
   // Renovar un documento vencido levanta el kill-switch (ver upsert de arriba).
@@ -370,7 +377,7 @@ export async function adminReviewDocument(
   });
 
   await _syncIsVerified(doc.driverId);
-  if (approve) await _alAprobar(doc.driverId, doc.type, doc.fileUrl, reviewedBy);
+  if (approve) await _alAprobar(doc.driverId, doc.type, doc.fileUrl, reviewedBy, doc.vehicleId, doc.expiresAt);
   // La aprobación (con nueva fecha) o el rechazo cambian el cumplimiento.
   await evaluateDriverCompliance(doc.driverId);
   return getDriverProfile(doc.driverId);
@@ -397,7 +404,7 @@ export async function reviewDriverDocument(
   });
 
   await _syncIsVerified(driverId);
-  if (approve) await _alAprobar(driverId, doc.type, doc.fileUrl, 'revisión');
+  if (approve) await _alAprobar(driverId, doc.type, doc.fileUrl, 'revisión', doc.vehicleId, doc.expiresAt);
   // La aprobación (con nueva fecha) o el rechazo cambian el cumplimiento.
   await evaluateDriverCompliance(driverId);
   return getDriverProfile(driverId);
@@ -415,11 +422,21 @@ async function _alAprobar(
   type: DocumentType,
   fileUrl: string,
   revisor: string,
+  vehicleId: string | null = null,
+  expiresAt: string | null = null,
 ): Promise<void> {
+  // El documento dice de qué carro es; los viejos (sin carro) van al activo.
+  const delCarro = vehicleId ? { id: vehicleId } : { driverId, isActive: true };
   if (type === DocumentType.VEHICLE_PHOTO && fileUrl) {
+    await prisma.vehicle.updateMany({ where: delCarro, data: { photoUrl: fileUrl } });
+  }
+  // El vencimiento del SOAT aprobado llega solo a la ficha del carro en el
+  // portal de la empresa: antes había que escribirlo dos veces.
+  const vence = type === DocumentType.SOAT && expiresAt ? new Date(expiresAt) : null;
+  if (vence && !Number.isNaN(vence.getTime())) {
     await prisma.vehicle.updateMany({
-      where: { driverId, isActive: true },
-      data: { photoUrl: fileUrl },
+      where: { ...delCarro, OR: [{ soatExpiry: null }, { soatExpiry: { lt: vence } }] },
+      data: { soatExpiry: vence },
     });
   }
   if (type === DocumentType.BACKGROUND_CHECK) {
@@ -433,6 +450,59 @@ async function _alAprobar(
       },
     });
   }
+}
+
+/** De qué carro es un documento: solo los del vehículo, y del carro que lleva hoy. */
+async function _vehiculoDelDocumento(driverId: string, type: DocumentType): Promise<string | null> {
+  if (!esDocumentoDelVehiculo(type)) return null;
+  const v = await prisma.vehicle.findFirst({
+    where: { driverId, isActive: true },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true },
+  });
+  return v?.id ?? null;
+}
+
+/**
+ * Quien recibe un vehículo recibe sus papeles aprobados (SOAT, tarjeta de
+ * propiedad y foto), sin subirlos de nuevo ni esperar otra revisión. Devuelve
+ * cuántos documentos se le copiaron.
+ */
+export async function heredarDocumentosDelVehiculo(driverId: string, vehicleId: string): Promise<number> {
+  const [fuentes, actuales] = await Promise.all([
+    prisma.driverDocument.findMany({
+      where: { vehicleId, status: PrismaDocumentStatus.APPROVED, driverId: { not: driverId } },
+    }),
+    prisma.driverDocument.findMany({
+      where: { driverId },
+      select: { type: true, vehicleId: true, status: true, uploadedAt: true },
+    }),
+  ]);
+  const copiar = documentosAHeredar(fuentes, actuales, vehicleId);
+  for (const f of copiar) {
+    const datos = {
+      fileUrl: f.fileUrl,
+      status: PrismaDocumentStatus.APPROVED,
+      expiresAt: f.expiresAt,
+      ocrFields: f.ocrFields,
+      ocrConfidence: f.ocrConfidence,
+      rejectionReason: null,
+      reviewedBy: f.reviewedBy,
+      reviewedAt: f.reviewedAt,
+      uploadedAt: f.uploadedAt,
+      vehicleId,
+    };
+    await prisma.driverDocument.upsert({
+      where: { driverId_type: { driverId, type: f.type } },
+      update: datos,
+      create: { driverId, type: f.type, ...datos },
+    });
+  }
+  if (copiar.length > 0) {
+    await _syncIsVerified(driverId);
+    await evaluateDriverCompliance(driverId);
+  }
+  return copiar.length;
 }
 
 async function _syncIsVerified(driverId: string): Promise<void> {

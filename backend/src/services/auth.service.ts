@@ -224,6 +224,15 @@ export async function registerDriver(
       return { driver, vehicle };
     });
 
+    // Afiliado por una empresa antes de registrarse: el carro que acaba de
+    // registrar es de esa flota (si no, el portal de la empresa no lo veía).
+    if (result.driver.operatorId) {
+      await prisma.vehicle.updateMany({
+        where: { driverId: result.driver.id, operatorId: null },
+        data: { operatorId: result.driver.operatorId },
+      });
+    }
+
     const driverDTO = _driverToDTO(result.driver, result.vehicle);
     const payload: JwtPayload = { driverId: result.driver.id, phone };
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });

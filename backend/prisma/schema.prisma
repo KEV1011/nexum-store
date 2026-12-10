@@ -307,12 +307,17 @@ model DriverDocument {
   reviewedBy      String?
   uploadedAt      DateTime       @default(now())
   reviewedAt      DateTime?
+  // Vehículo al que pertenece el documento (solo SOAT, tarjeta de propiedad y
+  // foto del vehículo; ver `lib/vehiculo-compartido`). Así, cuando el carro
+  // pasa a otro conductor, sus papeles aprobados pasan con él.
+  vehicleId       String?
 
   driver Driver @relation(fields: [driverId], references: [id])
 
   @@unique([driverId, type])
   @@index([driverId])
   @@index([status])
+  @@index([vehicleId])
   @@map("driver_documents")
 }
 

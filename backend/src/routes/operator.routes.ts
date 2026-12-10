@@ -42,6 +42,8 @@ import {
   listOperatorVehicles,
   createOperatorVehicle,
   updateOperatorVehicle,
+  entregarVehiculo,
+  EntregaError,
   deleteOperatorVehicle,
   setOperatorVehiclePhoto,
   listOperatorDrivers,
@@ -434,6 +436,24 @@ router.patch('/vehicles/:id', requireOperatorRole('OWNER', 'DISPATCHER'), async 
     res.json({ success: true, data: vehicle });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'No se pudo actualizar el vehículo';
+    res.status(msg.includes('no encontrado') ? 404 : 400).json({ success: false, error: msg });
+  }
+});
+
+// POST /operator/vehicles/:id/entregar {driverId} — pasar el carro a otro
+// conductor de la flota (hereda los papeles del carro y queda el historial).
+router.post('/vehicles/:id/entregar', requireOperatorRole('OWNER', 'DISPATCHER'), async (req: Request, res: Response): Promise<void> => {
+  const driverId = (req.body as Record<string, unknown>)['driverId'];
+  if (typeof driverId !== 'string' || !driverId) {
+    res.status(400).json({ success: false, error: 'Elige a quién le entregas el vehículo.' });
+    return;
+  }
+  try {
+    const r = await entregarVehiculo(req.operatorId!, req.params['id'] as string, driverId);
+    res.json({ success: true, data: r });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'No se pudo entregar el vehículo';
+    if (!(err instanceof EntregaError)) console.error('[Flota] entregar vehículo:', err);
     res.status(msg.includes('no encontrado') ? 404 : 400).json({ success: false, error: msg });
   }
 });
