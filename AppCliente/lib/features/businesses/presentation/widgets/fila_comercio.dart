@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:nexum_client/app/theme/zipa_icon.dart';
 import 'package:nexum_client/app/theme/zipa_tokens.dart';
 import 'package:nexum_client/core/config/api_config.dart';
-import 'package:nexum_client/core/utils/currency_formatter.dart';
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
 
@@ -122,9 +121,7 @@ class FilaComercio extends StatelessWidget {
   /// «Restaurante · 25 min · Envío $3.000», con el domicilio gratis dicho con
   /// esa palabra: un «$0» se lee como que falta el dato.
   String _meta() {
-    final envio = comercio.deliveryFee <= 0
-        ? 'Envío gratis'
-        : 'Envío ${CurrencyFormatter.format(comercio.deliveryFee)}';
+    final envio = comercio.etiquetaDomicilio;
     return '${comercio.category.label} · ${comercio.etaMinutes} min · $envio';
   }
 }

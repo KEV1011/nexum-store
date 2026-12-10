@@ -414,9 +414,12 @@ class _TarjetaDestacadoState extends State<_TarjetaDestacado> {
                             const SizedBox(width: 6),
                             Flexible(
                               child: _Pildora(
-                                texto: c.deliveryFee <= 0
-                                    ? 'Envío gratis'
-                                    : CurrencyFormatter.format(c.deliveryFee),
+                                texto: c.domicilioDesde
+                                    ? 'Desde '
+                                        '${CurrencyFormatter.format(c.deliveryFee)}'
+                                    : c.deliveryFee <= 0
+                                        ? 'Envío gratis'
+                                        : CurrencyFormatter.format(c.deliveryFee),
                               ),
                             ),
                           ],

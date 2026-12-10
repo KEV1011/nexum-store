@@ -51,6 +51,10 @@ async function main(): Promise<void> {
   const lejos = { lat: P.lat - 0.04, lng: P.lng };    // ~4,4 km en recta, aún en Pamplona
 
   try {
+    console.log('\n[0] La lista anuncia «desde», no un fijo que luego cambie');
+    ok(biz.domicilioDesde === true && biz.deliveryFee === precioDelTramo(0, TRAMOS_POR_DEFECTO),
+      `la ficha pública dice «desde ${biz.deliveryFee}»`);
+
     console.log('\n[1] Cerca y lejos; pantalla = caja');
     const kmCerca = await medirKm(P, cerca);
     const kmLejos = await medirKm(P, lejos);

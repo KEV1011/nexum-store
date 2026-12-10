@@ -161,6 +161,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     });
   }
 
+  /// El domicilio aún no se sabe: se cobra por distancia y el servidor no ha
+  /// respondido (o falta la dirección). Entonces no se enseña ningún número.
+  bool _domicilioPendiente(CartState cart) =>
+      (cart.business?.domicilioDesde ?? false) &&
+      (_cotizando || _cotizacion == null || !_cotizacion!.puedePedir);
+
   /// Por qué NO se puede confirmar, en español. Null = adelante.
   ///
   /// El caso que obliga a que esto exista: con un destino elegido pero la
@@ -625,7 +631,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           // que se cobraría en un pedido local — y es lo que era antes.
           CartSummary(
             subtotal: cart.subtotal,
-            deliveryFee: _cotizacion?.deliveryFee ?? cart.deliveryFee,
+            // Con cobro por distancia el domicilio se enseña solo cuando el
+            // servidor lo calculó: antes salía el del local y luego cambiaba.
+            deliveryFee: _domicilioPendiente(cart)
+                ? null
+                : (_cotizacion?.deliveryFee ?? cart.deliveryFee),
+            deliveryNota: _cotizando
+                ? 'Calculando…'
+                : 'Se calcula con tu dirección',
             intercityFee: _cotizacion?.intercityFee ?? 0,
             intercityLabel: _cotizacion?.destCityLabel != null
                 ? 'Envío a ${_cotizacion!.destCityLabel}'
@@ -692,7 +705,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               // motivo está en pantalla, encima del botón. Dejarlo activo
               // sería invitar a pulsar para recibir el mismo texto en un
               // aviso que se va solo.
-              onPressed: _placing || _motivoParaNoPedir() != null
+              // Sin domicilio calculado no se pide: se pagaría un total que
+              // nadie vio.
+              onPressed: _placing ||
+                      _motivoParaNoPedir() != null ||
+                      _domicilioPendiente(cart)
                   ? null
                   : () => _placeOrder(cart),
               child: _placing

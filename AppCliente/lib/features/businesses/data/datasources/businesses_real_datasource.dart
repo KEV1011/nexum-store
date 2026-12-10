@@ -52,6 +52,7 @@ class BusinessesRealDataSource {
       ratingCount: (j['ratingCount'] as num?)?.toInt() ?? 0,
       etaMinutes: j['etaMinutes'] as int,
       deliveryFee: (j['deliveryFee'] as num).toDouble(),
+      domicilioDesde: j['domicilioDesde'] as bool? ?? false,
       promoMinAmount: (j['promoMinAmount'] as num?)?.toInt(),
       promoDiscount: (j['promoDiscount'] as num?)?.toInt(),
       address: j['address'] as String,

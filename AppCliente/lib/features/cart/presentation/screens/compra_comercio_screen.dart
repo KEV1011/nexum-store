@@ -26,7 +26,10 @@ import 'package:nexum_client/core/widgets/app_snackbar.dart';
 import 'package:nexum_client/features/addresses/presentation/providers/'
     'addresses_provider.dart';
 import 'package:nexum_client/features/cart/data/compra_api.dart';
+import 'package:nexum_client/features/cart/data/envio_api.dart';
 import 'package:nexum_client/features/cart/presentation/providers/cart_provider.dart';
+import 'package:nexum_client/features/cart/presentation/providers/'
+    'domicilio_cotizado_provider.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
     'cart_summary.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
@@ -229,10 +232,30 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
           // dueño): quien no ve cuánto va a pagar no pide. El domicilio es el
           // de la ficha pública del local, que el servidor ya resuelve con la
           // MISMA regla (`domicilioDeTienda`) con la que cobra esta compra.
-          CartSummary(
-            subtotal: cart.subtotal,
-            deliveryFee: cart.deliveryFee,
-            total: cart.total,
+          Builder(
+            builder: (context) {
+              final negocio = cart.business;
+              final domicilio = domicilioAMostrar(
+                negocio,
+                negocio == null
+                    ? const AsyncValue<CotizacionEnvio?>.data(null)
+                    : ref.watch(
+                        domicilioCotizadoProvider((
+                          businessId: negocio.id,
+                          lat: _lat,
+                          lng: _lng,
+                        )),
+                      ),
+              );
+              return CartSummary(
+                subtotal: cart.subtotal,
+                deliveryFee: domicilio.valor,
+                deliveryNota: domicilio.nota,
+                total: domicilio.valor == null
+                    ? null
+                    : cart.subtotal + domicilio.valor!,
+              );
+            },
           ),
           const SizedBox(height: 6),
           Text(
