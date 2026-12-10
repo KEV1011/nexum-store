@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  TRAMOS_POR_DEFECTO, esHorarioNocturno, leerSectores, leerTramos, minimoDeZona, precioDelTramo, precioDomicilio,
+  TRAMOS_POR_DEFECTO, domicilioMaximo, esHorarioNocturno, leerSectores, leerTramos, minimoDeZona, precioDelTramo, precioDomicilio,
 } from './tarifa-domicilio-distancia';
 
 const ENV = [
@@ -51,7 +51,7 @@ describe('domicilio por distancia (opción C)', () => {
     expect(lejos.totalEstudiante).toBeNull();
     expect(lejos.tarifaEstudiante).toBe(false);
     const sector = precioDomicilio({ distanciaKm: 1, entrega: CRISTO_REY, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES, estudiante: true });
-    expect(sector.total).toBe(11_000);
+    expect(sector.total).toBe(8000);
     expect(sector.totalEstudiante).toBeNull();
     const mandado = precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, minimo: 6000, sectores: [], estudiante: true });
     expect(mandado.total).toBe(6000);
@@ -68,7 +68,7 @@ describe('domicilio por distancia (opción C)', () => {
 
   it('un sector especial cobra su mínimo aunque esté cerca', () => {
     const p = precioDomicilio({ distanciaKm: 1.5, entrega: CRISTO_REY, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES });
-    expect(p.total).toBe(11_000);
+    expect(p.total).toBe(8000);
     expect(p.sector).toBe('Cristo Rey');
   });
 
@@ -103,18 +103,18 @@ describe('domicilio por distancia (opción C)', () => {
 
   it('una loma en la RECOGIDA cuenta cuando se pide (mandados y envíos)', () => {
     const entregaEnLoma = precioDomicilio({ distanciaKm: 1, entrega: CRISTO_REY, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES });
-    expect(entregaEnLoma.total).toBe(11_000);
+    expect(entregaEnLoma.total).toBe(8000);
     const sinRecogida = precioDomicilio({ distanciaKm: 1, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES });
     expect(sinRecogida.total).toBe(5000);
     const recogeEnLoma = precioDomicilio({
       distanciaKm: 1, entrega: CENTRO, recogida: CRISTO_REY, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES,
     });
-    expect(recogeEnLoma.total).toBe(11_000);
+    expect(recogeEnLoma.total).toBe(8000);
     expect(recogeEnLoma.sector).toBe('Cristo Rey');
   });
 
   it('el mínimo de la zona mira las dos puntas', () => {
-    expect(minimoDeZona([CENTRO, CRISTO_REY], SECTORES)).toBe(11_000);
+    expect(minimoDeZona([CENTRO, CRISTO_REY], SECTORES)).toBe(8000);
     expect(minimoDeZona([CENTRO, null], SECTORES)).toBe(0);
   });
 
@@ -134,5 +134,30 @@ describe('domicilio por distancia (opción C)', () => {
     ]));
     expect(s.map((x) => x.nombre)).toEqual(['Cristo Rey']);
     expect(leerSectores('no es json')).toEqual([]);
+  });
+});
+
+describe('tope del domicilio', () => {
+  it('por defecto $8.000: ni la loma a $11.000 ni el último tramo lo pasan', () => {
+    expect(domicilioMaximo({})).toBe(8000);
+    expect(domicilioMaximo({ DOMICILIO_MAXIMO_COP: '9.000' })).toBe(9000);
+    expect(domicilioMaximo({ DOMICILIO_MAXIMO_COP: 'sin-tope' })).toBeNull();
+    expect(domicilioMaximo({ DOMICILIO_MAXIMO_COP: 'abc' })).toBe(8000);
+    expect(precioDomicilio({ distanciaKm: 2.8, entrega: CRISTO_REY, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES }).total).toBe(8000);
+    expect(precioDomicilio({ distanciaKm: 9, entrega: CENTRO, cuando: MIERCOLES_MEDIODIA, sectores: [] }).total).toBe(8000);
+  });
+
+  it('los recargos van encima del tope', () => {
+    const noche = new Date('2026-12-10T03:00:00Z'); // miércoles 9 dic, 22:00 en Colombia
+    expect(precioDomicilio({ distanciaKm: 2.8, entrega: CRISTO_REY, cuando: noche, sectores: SECTORES }).total).toBe(9000);
+  });
+
+  it('sin tope, la loma vuelve a su mínimo', () => {
+    process.env['DOMICILIO_MAXIMO_COP'] = 'sin-tope';
+    try {
+      expect(precioDomicilio({ distanciaKm: 2.8, entrega: CRISTO_REY, cuando: MIERCOLES_MEDIODIA, sectores: SECTORES }).total).toBe(11_000);
+    } finally {
+      delete process.env['DOMICILIO_MAXIMO_COP'];
+    }
   });
 });

@@ -29,12 +29,12 @@ async function main(): Promise<void> {
       category: 'other', description: 'Recoger llaves', pickupAddress: 'Cristo Rey', dropoffAddress: 'Parque',
       pickupLat: LOMA.lat, pickupLng: LOMA.lng, dropoffLat: CENTRO.lat, dropoffLng: CENTRO.lng,
     } as never);
-    ok(sube.serviceFee >= 11000, `cobra el mínimo de la loma (${sube.serviceFee})`);
+    ok(sube.serviceFee === 8000, `cobra la loma con el tope de $8.000 (${sube.serviceFee})`);
     const plano = await requestClientErrand(cliente.id, {
       category: 'other', description: 'Recoger llaves', pickupAddress: 'Parque', dropoffAddress: 'Calle 5',
       pickupLat: CENTRO.lat, pickupLng: CENTRO.lng, dropoffLat: CENTRO.lat + 0.004, dropoffLng: CENTRO.lng,
     } as never);
-    ok(plano.serviceFee < 11000, `en el centro no (${plano.serviceFee})`);
+    ok(plano.serviceFee < 8000, `en el centro no (${plano.serviceFee})`);
 
     console.log('\n[2] Envío que entrega en la loma');
     const envio = await requestClientTrip(cliente.id, {
@@ -42,7 +42,7 @@ async function main(): Promise<void> {
       originLat: CENTRO.lat, originLng: CENTRO.lng, destLat: LOMA.lat, destLng: LOMA.lng,
     } as never);
     const fila = await prisma.trip.findUniqueOrThrow({ where: { id: envio.id } });
-    ok(fila.estimatedFare >= 11000, `el envío cotiza el mínimo de la loma (${fila.estimatedFare})`);
+    ok(fila.estimatedFare === 8000, `el envío cotiza la loma con el tope (${fila.estimatedFare})`);
     await prisma.trip.update({ where: { id: envio.id }, data: { status: 'IN_PROGRESS', driverId: conductor.id } });
     await updateClientTripStatus(envio.id, 'completed', fila.deliveryPin ?? undefined);
     const cerrado = await prisma.trip.findUniqueOrThrow({ where: { id: envio.id } });

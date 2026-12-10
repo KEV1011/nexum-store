@@ -18,6 +18,13 @@
 //   DOMICILIO_RECARGO_NOCHE_COP          (1000; de 21:00 a 05:59, hora Colombia)
 //   DOMICILIO_RECARGO_DOMINGO_COP        (1000; domingos y festivos de Colombia)
 //   DOMICILIO_RECARGO_LLUVIA_COP         (1500; solo con el modo lluvia encendido)
+//   DOMICILIO_MAXIMO_COP                 (8000; «sin-tope» lo quita)
+//
+// Ajuste (dic 2026): las lomas a $11.000 espantaban clientes en trayectos de
+// 2,5–3,5 km. El domicilio base nunca pasa de DOMICILIO_MAXIMO_COP (por
+// defecto $8.000, el precio de Cristo Rey, Santa Marta y El Progreso), por
+// alto que esté el mínimo de una zona o el último tramo. Los recargos de
+// noche, domingo y lluvia van encima.
 //
 // La pantalla y la caja llaman a la MISMA función: lo que se muestra es lo que
 // se cobra.
@@ -78,6 +85,22 @@ export const TRAMOS_POR_DEFECTO: Tramo[] = [
   { hastaKm: 5, precio: 8000 },
   { hastaKm: null, precio: 10_000 },
 ];
+
+/**
+ * Lo más que cuesta el domicilio base (sin recargos). Null = sin tope.
+ * Exportada para probarla.
+ */
+export function domicilioMaximo(env: NodeJS.ProcessEnv = process.env): number | null {
+  const crudo = (env['DOMICILIO_MAXIMO_COP'] ?? '').trim().toLowerCase();
+  if (crudo === 'sin-tope') return null;
+  const n = crudo ? Number(crudo.replace(/[$.\s]/g, '')) : 8000;
+  return Number.isFinite(n) && n > 0 && n <= 60_000 ? n : 8000;
+}
+
+function conTope(precio: number): number {
+  const tope = domicilioMaximo();
+  return tope == null ? precio : Math.min(precio, tope);
+}
 
 /** Por encima de esto es un cero de más, no una tarifa. */
 const PRECIO_MAXIMO = 60_000;
@@ -157,7 +180,7 @@ export function minimoDeZona(
     const s = sectorDe(p, sectores);
     if (s && s.minimo > m) m = s.minimo;
   }
-  return m;
+  return conTope(m);
 }
 
 function metros(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
@@ -242,7 +265,11 @@ export function precioDomicilio(input: {
     input.entrega ? sectorDe(input.entrega, sectores) : null,
     input.recogida ? sectorDe(input.recogida, sectores) : null,
   );
-  const base = Math.max(precioDelTramo(km, tramos), sector?.minimo ?? 0, input.minimo ?? 0);
+  // El tope baja el tramo y la zona, nunca el piso propio del servicio.
+  const base = Math.max(
+    conTope(Math.max(precioDelTramo(km, tramos), sector?.minimo ?? 0)),
+    input.minimo ?? 0,
+  );
   const recargos = recargosDe(input.cuando ?? new Date(), input.lluvia ?? false);
   const sumaRecargos = recargos.reduce((s, r) => s + r.valor, 0);
   // Estudiante: solo en el centro (sin sector con mínimo), sin bajar del piso
