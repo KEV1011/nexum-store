@@ -23,6 +23,8 @@ async function error(f: () => Promise<unknown>): Promise<string> {
 
 async function main(): Promise<void> {
   delete process.env['COMISION_BLOQUEO'];
+  // Las secciones 1–4 miden el cobro AUTOMÁTICO (ventana de 8 a 10); la 5, el manual.
+  process.env['COMISION_COBRO'] = 'automatico';
   const svc = await import('../src/services/cobro-comision.service');
   const { getDriverBalance } = await import('../src/services/payout.service');
   const { motivoParaNoConectar } = await import('../src/services/driver-online-guard');
@@ -80,6 +82,31 @@ async function main(): Promise<void> {
     const vencido = await svc.estadoCobroConductor(d.id, new Date(hoy.getTime() + 11 * 3_600_000));
     ok(vencido.fase === 'vencida', 'a las 11 a. m. la de ayer está vencida');
     ok((await motivoParaNoConectar(d.id)) === null, 'sin COMISION_BLOQUEO no se le corta el trabajo');
+
+    console.log('\n[5] Cobro manual: el admin cobra, registra o perdona');
+    process.env['COMISION_COBRO'] = 'manual';
+    process.env['COMISION_BLOQUEO'] = 'true';
+    const manual = await svc.estadoCobroConductor(d.id, new Date(hoy.getTime() + 11 * 3_600_000));
+    ok(manual.fase === 'pendiente', `en manual no queda vencida (${manual.fase})`);
+    ok((await motivoParaNoConectar(d.id)) === null, 'en manual no se bloquea aunque el bloqueo esté encendido');
+    svc._olvidarRecordatorio();
+    ok((await svc.recordarCobroDeComision(new Date(hoy.getTime() + 8 * 3_600_000 + 13 * 3_600_000))) === 0,
+      'en manual no sale el recordatorio de las 8');
+    const debe = manual.deudaTotal;
+    ok((await svc.pedirPagoAhora(d.id)) === debe, 'el admin le pide pagar ya por el valor que debe');
+    ok((await error(() => svc.registrarPagoAdmin(d.id, { amount: debe + 1, method: 'efectivo' }, 'admin'))).includes('Debe'),
+      'no registra más de lo que debe');
+    await svc.registrarPagoAdmin(d.id, { amount: 1000, method: 'efectivo', nota: 'en la oficina' }, 'admin');
+    ok((await svc.estadoCobroConductor(d.id)).deudaTotal === debe - 1000, 'registrar 1.000 en efectivo baja la deuda');
+    await svc.registrarPagoAdmin(d.id, { amount: debe - 1000, method: 'condonado', nota: 'piloto' }, 'admin');
+    const perdonado = await svc.estadoCobroConductor(d.id);
+    ok(perdonado.deudaTotal === 0 && perdonado.fase === 'al-dia', 'perdonar el resto lo deja al día');
+    ok((await getDriverBalance(d.id)).owed === 0, 'la billetera tampoco le cobra');
+    const cond = await prisma.commissionPayment.findFirst({ where: { driverId: d.id, method: 'condonado' } });
+    ok(cond?.status === 'APPROVED' && cond.reference === 'piloto', 'queda en el historial como perdonado, con el motivo');
+    ok((await svc.listarDeudores()).every((x) => x.driverId !== d.id), 'ya no sale en «Quién debe»');
+    ok((await error(() => svc.pedirPagoAhora(d.id))).includes('no tiene'), 'no se le cobra a quien no debe');
+    delete process.env['COMISION_BLOQUEO'];
   } finally {
     await prisma.commissionPayment.deleteMany({ where: { driverId: d.id } });
     await prisma.driverEarning.deleteMany({ where: { driverId: d.id } });

@@ -46,9 +46,27 @@ export function inicioDeHoyColombia(ahora = new Date()): Date {
   return new Date(Date.UTC(anio, mes - 1, dia) - HORAS_UTC_COLOMBIA * 3_600_000);
 }
 
+/**
+ * Cómo se cobra. Mientras arranca el piloto el cobro es MANUAL (decisión del
+ * dueño): nadie recibe el recordatorio de las 8, nadie queda «vencido» ni
+ * bloqueado, y el admin decide con quién cobra, a quién le registra el pago en
+ * efectivo y a quién le perdona la comisión para motivarlo. `COMISION_COBRO=
+ * automatico` enciende la ventana de 8 a 10 con su recordatorio.
+ */
+export type ModoCobro = 'manual' | 'automatico';
+export function modoCobro(env: NodeJS.ProcessEnv = process.env): ModoCobro {
+  return (env['COMISION_COBRO'] ?? '').trim().toLowerCase() === 'automatico' ? 'automatico' : 'manual';
+}
+
+/** Cómo llegó a ZIPA una comisión que se da por pagada. */
+export const METODOS_ADMIN = ['efectivo', 'breb', 'nequi', 'condonado'] as const;
+export type MetodoAdmin = (typeof METODOS_ADMIN)[number];
+
 export type FaseCobro =
   /** No debe nada (o lo que debe ya está reportado y en revisión). */
   | 'al-dia'
+  /** Cobro manual: debe, pero ZIPA le avisará cuándo pagar. */
+  | 'pendiente'
   /** Debe de días anteriores; la ventana de hoy aún no abre. */
   | 'antes-de-la-ventana'
   /** Son entre las 8 y las 10: hora de pagar. */
@@ -81,6 +99,7 @@ export function estadoDeCobro(p: {
   aprobado: number;
   reportado: number;
   ahora?: Date;
+  modo?: ModoCobro;
 }): EstadoCobro {
   const ahora = p.ahora ?? new Date();
   const aprobado = Math.max(0, p.aprobado);
@@ -93,7 +112,8 @@ export function estadoDeCobro(p: {
 
   const { hora } = enHoraColombia(ahora);
   let fase: FaseCobro;
-  if (sinCubrir <= 0) fase = 'al-dia';
+  if (sinCubrir <= 0 && (p.modo !== 'manual' || deudaTotal - enRevision <= 0)) fase = 'al-dia';
+  else if (p.modo === 'manual') fase = 'pendiente';
   else if (hora < VENTANA_DESDE_H) fase = 'antes-de-la-ventana';
   else if (hora < VENTANA_HASTA_H) fase = 'ventana-abierta';
   else fase = 'vencida';
@@ -106,6 +126,9 @@ export function estadoDeCobro(p: {
         : acumuladoHoy > 0
           ? `Hoy llevas ${pesos(acumuladoHoy)} de comisión: se paga mañana de 8 a 10 a. m.`
           : 'Estás al día con ZIPA.';
+      break;
+    case 'pendiente':
+      mensaje = `Llevas ${pesos(Math.max(0, deudaTotal - enRevision))} de comisión. ZIPA te avisará cuándo pagarla.`;
       break;
     case 'antes-de-la-ventana':
       mensaje = `Hoy de 8 a 10 a. m. paga ${pesos(sinCubrir)} de comisión.`;
@@ -140,6 +163,20 @@ export function validarReporte(p: {
   if (monto > pendiente) {
     throw new CobroError(`Lo pendiente por reportar es ${pesos(pendiente)}. Revisa el valor.`);
   }
+  return { monto, metodo };
+}
+
+/** Valida un pago que registra o perdona el admin. */
+export function validarPagoAdmin(p: { amount: unknown; method: unknown; deudaTotal: number }): {
+  monto: number;
+  metodo: MetodoAdmin;
+} {
+  const monto = Math.round(Number(p.amount));
+  if (!Number.isFinite(monto) || monto <= 0) throw new CobroError('Escribe el valor.');
+  const metodo = (METODOS_ADMIN as readonly unknown[]).includes(p.method) ? (p.method as MetodoAdmin) : null;
+  if (!metodo) throw new CobroError('Indica cómo se pagó (efectivo, Bre-B, Nequi) o si se perdona.');
+  if (p.deudaTotal <= 0) throw new CobroError('Ese conductor no debe comisión.');
+  if (monto > p.deudaTotal) throw new CobroError(`Debe ${pesos(p.deudaTotal)}. Revisa el valor.`);
   return { monto, metodo };
 }
 

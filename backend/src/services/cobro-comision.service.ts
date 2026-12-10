@@ -3,8 +3,8 @@
 
 import { prisma } from '../lib/prisma';
 import {
-  CobroError, datosDePago, estadoDeCobro, fechaDeHoyColombia, validarReporte,
-  type DatosDePago, type EstadoCobro,
+  CobroError, datosDePago, estadoDeCobro, fechaDeHoyColombia, modoCobro, validarPagoAdmin, validarReporte,
+  type DatosDePago, type EstadoCobro, type ModoCobro,
 } from '../lib/cobro-comision';
 import { enHoraColombia } from '../lib/tarifa-decreto';
 import { sendPushToDriver } from './push.service';
@@ -51,6 +51,7 @@ export async function estadoCobroConductor(driverId: string, ahora = new Date())
     aprobado: suma('APPROVED'),
     reportado: suma('REPORTED'),
     ahora,
+    modo: modoCobro(),
   });
 }
 
@@ -64,7 +65,9 @@ export async function cobroDelConductor(driverId: string): Promise<CobroConducto
   return {
     ...estado,
     pago: datosDePago(),
-    ventana: 'Al día siguiente, de 8:00 a 10:00 a. m.',
+    ventana: modoCobro() === 'manual'
+      ? 'ZIPA te avisará cuándo pagarla.'
+      : 'Al día siguiente, de 8:00 a 10:00 a. m.',
     pagos: pagos.map(_dto),
   };
 }
@@ -149,6 +152,51 @@ export interface DeudorDTO {
   fase: string;
 }
 
+/**
+ * El admin da por pagada una comisión: la recibió en efectivo o por
+ * transferencia sin que el conductor la reportara, o la PERDONA para motivarlo
+ * («condonado»: no entró plata, y así queda en el historial).
+ */
+export async function registrarPagoAdmin(
+  driverId: string,
+  body: { amount?: unknown; method?: unknown; nota?: unknown },
+  admin: string,
+): Promise<PagoComisionDTO> {
+  const conductor = await prisma.driver.findUnique({ where: { id: driverId }, select: { id: true } });
+  if (!conductor) throw new CobroError('Conductor no encontrado.');
+  const estado = await estadoCobroConductor(driverId);
+  const { monto, metodo } = validarPagoAdmin({ amount: body.amount, method: body.method, deudaTotal: estado.deudaTotal });
+  const nota = typeof body.nota === 'string' ? body.nota.trim().slice(0, 120) : '';
+  const ahora = new Date();
+  const p = await prisma.commissionPayment.create({
+    data: {
+      driverId, amount: monto, method: metodo, reference: nota || null,
+      status: 'APPROVED', reviewedBy: admin, reviewedAt: ahora,
+    },
+  });
+  void sendPushToDriver(driverId, metodo === 'condonado'
+    ? { title: 'ZIPA te perdonó la comisión', body: `No tienes que pagar $${monto.toLocaleString('es-CO')}. ¡Gracias por tu trabajo!`, data: { type: 'comision' } }
+    : { title: 'Pago de comisión registrado', body: `Registramos tu pago de $${monto.toLocaleString('es-CO')}. ¡Gracias!`, data: { type: 'comision' } },
+  ).catch(() => undefined);
+  return _dto(p);
+}
+
+/** Cobro manual: el admin le pide a UN conductor que pague ahora. */
+export async function pedirPagoAhora(driverId: string): Promise<number> {
+  const estado = await estadoCobroConductor(driverId);
+  const monto = Math.max(0, estado.deudaTotal - estado.enRevision);
+  if (monto <= 0) throw new CobroError('Ese conductor no tiene comisión por pagar.');
+  const { llaveBreb, nequi } = datosDePago();
+  await sendPushToDriver(driverId, {
+    title: 'ZIPA te pide pagar la comisión',
+    body: `$${monto.toLocaleString('es-CO')} · Bre-B ${llaveBreb} o Nequi ${nequi}. Repórtalo en tu billetera.`,
+    data: { type: 'comision' },
+  });
+  return monto;
+}
+
+export function modoDeCobro(): ModoCobro { return modoCobro(); }
+
 /** Conductores con comisión por pagar (de días anteriores), de mayor a menor. */
 export async function listarDeudores(): Promise<DeudorDTO[]> {
   const conDeuda = await prisma.driverEarning.groupBy({
@@ -177,6 +225,8 @@ let ultimoDiaAvisado: string | null = null;
 export async function recordarCobroDeComision(ahora = new Date()): Promise<number> {
   const { anio, mes, dia, hora } = enHoraColombia(ahora);
   const hoy = `${anio}-${mes}-${dia}`;
+  // En cobro manual nadie recibe el recordatorio: lo pide el admin a quien quiera.
+  if (modoCobro() === 'manual') return 0;
   if (hora !== 8 || ultimoDiaAvisado === hoy) return 0;
   ultimoDiaAvisado = hoy;
   const { llaveBreb, nequi } = datosDePago();
