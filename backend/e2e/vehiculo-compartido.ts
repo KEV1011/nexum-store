@@ -151,6 +151,61 @@ async function main(): Promise<void> {
     try { await entregarVehiculo(flota.id, carroRaul.id, ajeno.id); } catch (e) { m2 = (e as Error).message; }
     ok(m2.includes('no está afiliado'), 'rechaza al que no es de la flota');
 
+    console.log('\n[7] El carro que el DUEÑO registró con su propia cuenta de conductor');
+    // Raúl (dueño) se registró como conductor en la app con su carro, sin
+    // afiliarse a su propia empresa. Su celular es el del acceso al portal.
+    const telDueno = tel('8');
+    await prisma.operatorMember.create({ data: { operatorId: flota.id, phone: telDueno, role: 'OWNER' } });
+    const duenoConductor = await prisma.driver.create({
+      data: {
+        name: 'Raúl dueño', phone: telDueno,
+        vehicles: { create: { brand: 'Hyundai', model: 'Grand i10', year: 2020, color: 'Amarillo', type: 'TAXI', plate: placa('DUE') } },
+      },
+    });
+    ids.push(duenoConductor.id);
+    const delDueno = await prisma.vehicle.findUniqueOrThrow({ where: { plate: placa('DUE') } });
+    await prisma.driverDocument.create({
+      data: { driverId: duenoConductor.id, type: 'SOAT', fileUrl: '/soat-dueno.png', status: 'APPROVED', vehicleId: delDueno.id },
+    });
+    const registrado = await createOperatorVehicle(flota.id, {
+      driverId: gerson.id, type: 'TAXI', brand: 'HYUNDAI', model: 'GRAN i10', year: 2020,
+      plate: placa('DUE').toLowerCase(), color: 'Amarillo',
+    });
+    ok(registrado.id === delDueno.id && registrado.operatorId === flota.id, 'el carro del dueño pasa a la flota (no se duplica)');
+    ok(registrado.driverId === gerson.id && registrado.isActive, 'y lo maneja el conductor elegido');
+    const soatG = await prisma.driverDocument.findUnique({ where: { driverId_type: { driverId: gerson.id, type: 'SOAT' } } });
+    ok(soatG?.vehicleId === delDueno.id && soatG.status === 'APPROVED', 'el conductor hereda el SOAT del carro');
+
+    console.log('\n[8] El carro de una cuenta BORRADA');
+    const borrado = await prisma.driver.create({
+      data: {
+        name: 'Conductor eliminado', phone: `borrado:${n}`, deletedAt: new Date(),
+        vehicles: { create: { brand: 'Kia', model: 'Rio', year: 2019, color: 'Amarillo', type: 'TAXI', plate: placa('BOR') } },
+      },
+    });
+    ids.push(borrado.id);
+    const deBorrado = await createOperatorVehicle(flota.id, {
+      driverId: reg.driver.id, type: 'TAXI', brand: 'Kia', model: 'Rio', year: 2019, plate: placa('BOR'), color: 'Amarillo',
+    });
+    ok(deBorrado.operatorId === flota.id && deBorrado.driverId === reg.driver.id, 'se recupera para la flota');
+
+    console.log('\n[9] El carro de un conductor independiente que no es de esta casa');
+    const indep = await prisma.driver.create({
+      data: {
+        name: 'Independiente', phone: tel('9'),
+        vehicles: { create: { brand: 'Chevrolet', model: 'Aveo', year: 2018, color: 'Amarillo', type: 'TAXI', plate: placa('IND') } },
+      },
+    });
+    ids.push(indep.id);
+    let m3 = '';
+    try {
+      await createOperatorVehicle(flota.id, {
+        driverId: gerson.id, type: 'TAXI', brand: 'Chevrolet', model: 'Aveo', year: 2018, plate: placa('IND'), color: 'Amarillo',
+      });
+    } catch (e) { m3 = (e as Error).message; }
+    ok(m3.includes('ya está registrada'), 'se sigue rechazando: no es de esta empresa');
+    await prisma.operatorMember.deleteMany({ where: { operatorId: flota.id } });
+
     await prisma.trip.delete({ where: { id: viaje.id } });
     await prisma.user.delete({ where: { id: cliente.id } });
   } finally {
@@ -158,6 +213,7 @@ async function main(): Promise<void> {
     await prisma.driverDocument.deleteMany({ where: { driverId: { in: ids } } });
     await prisma.vehicle.deleteMany({ where: { driverId: { in: ids } } });
     await prisma.driver.deleteMany({ where: { id: { in: ids } } });
+    await prisma.operatorMember.deleteMany({ where: { operatorId: flota.id } });
     await prisma.operator.delete({ where: { id: flota.id } });
     await prisma.$disconnect();
   }

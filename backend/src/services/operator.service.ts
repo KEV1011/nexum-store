@@ -242,22 +242,45 @@ export async function createOperatorVehicle(operatorId: string, dto: CreateVehic
     rtmExpiry: _toDateOrNull(dto.rtmExpiry) ?? null,
     operationCardExpiry: _toDateOrNull(dto.operationCardExpiry) ?? null,
   };
-  const existente = await prisma.vehicle.findUnique({
+  const fila = await prisma.vehicle.findUnique({
     where: { plate },
-    select: { id: true, driverId: true, operatorId: true },
+    select: {
+      id: true, driverId: true, operatorId: true,
+      driver: { select: { deletedAt: true, operatorId: true, phone: true } },
+    },
   });
+  // ¿El que lo tiene es de esta casa? (el dueño con su propia cuenta de
+  // conductor, o alguien de su equipo, entra por el mismo celular).
+  const esMiembro = fila && !fila.operatorId
+    ? (await prisma.operatorMember.count({ where: { operatorId, phone: fila.driver.phone } })) > 0
+    : false;
+  const existente = fila
+    ? {
+        id: fila.id, driverId: fila.driverId, operatorId: fila.operatorId,
+        conductorBorrado: fila.driver.deletedAt != null,
+        conductorOperatorId: fila.driver.operatorId,
+        conductorEsDeLaEmpresa: esMiembro,
+      }
+    : null;
   const decision = decidirPlacaExistente(plate, existente, { driverId: dto.driverId, operatorId });
   if (decision.accion === 'rechazar') throw new Error(decision.motivo);
   try {
     if (decision.accion === 'adoptar') {
-      // Es el carro que el conductor registró en la app: pasa a la flota con
-      // lo que la empresa escribió. El `where` repite la condición para que
-      // otra empresa no se lo lleve en la misma fracción de segundo.
+      // El carro pasa a la flota con lo que la empresa escribió. El `where`
+      // repite «sin empresa» para que otra empresa no se lo lleve en la misma
+      // fracción de segundo. Quien lo manejaba lo sigue teniendo hasta la
+      // entrega de abajo.
+      const { driverId: _responsable, isActive: _activo, ...ficha } = datos;
       const r = await prisma.vehicle.updateMany({
-        where: { id: decision.vehiculoId, driverId: dto.driverId, operatorId: null },
-        data: datos,
+        where: { id: decision.vehiculoId, operatorId: null },
+        data: { ...ficha, isActive: true },
       });
       if (r.count === 0) throw new Error('El vehículo cambió mientras lo registrabas. Intenta de nuevo.');
+      // Si lo tenía otra persona (el dueño, o una cuenta borrada), se le
+      // entrega al conductor elegido: hereda los papeles y queda el historial.
+      if (fila!.driverId !== dto.driverId) {
+        await entregarVehiculo(operatorId, decision.vehiculoId, dto.driverId);
+      }
       return prisma.vehicle.findUniqueOrThrow({ where: { id: decision.vehiculoId } });
     }
     return await prisma.vehicle.create({ data: datos });
