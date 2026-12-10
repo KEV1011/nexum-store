@@ -29,6 +29,8 @@ import 'package:nexum_client/features/cart/data/compra_api.dart';
 import 'package:nexum_client/features/cart/presentation/providers/cart_provider.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
     'cart_summary.dart';
+import 'package:nexum_client/features/cart/presentation/widgets/'
+    'casilla_estudiante.dart';
 import 'package:nexum_client/features/payments/presentation/providers/'
     'payment_method_provider.dart';
 import 'package:nexum_client/features/payments/presentation/widgets/'
@@ -49,6 +51,7 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
   double? _lat;
   double? _lng;
   bool _enviando = false;
+  bool _estudiante = false;
 
   @override
   void initState() {
@@ -95,6 +98,7 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
         lng: _lng,
         notas: _notas.text,
         metodoPago: _metodoDeCompra(ref.read(metodoPagoEfectivoProvider)).valorApi,
+        estudianteUP: _estudiante,
       );
       if (!mounted) return;
       ref.read(cartProvider.notifier).clear();
@@ -281,6 +285,13 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
             ),
           ),
 
+          const SizedBox(height: AppConstants.spacingM),
+          // En el centro (hasta 2,5 km) el servidor cobra la tarifa de
+          // estudiante; más lejos no aplica y se cobra el tramo normal.
+          CasillaEstudiante(
+            marcada: _estudiante,
+            onCambio: (v) => setState(() => _estudiante = v),
+          ),
           const SizedBox(height: AppConstants.spacingL),
           Text(
             '¿Cómo le pagas?',

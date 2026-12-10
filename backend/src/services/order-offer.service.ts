@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { NOTA_ESTUDIANTE } from './domicilio-distancia.service';
 import { metodoPorValor } from '../lib/metodos-pago';
 import { anclaDeCompra, localLejosDeLaEntrega } from '../lib/ubicacion-comercio';
 import { coordsOf, plazaDeCoordenadas } from './municipality.service';
@@ -106,9 +107,13 @@ export async function getOrderOfferInfo(orderId: string): Promise<{
       // catálogo, para que un método nuevo no le deje un hueco en blanco.
       ...(() => {
         const m = metodoPorValor(o.paymentMethod);
-        if (!m) return {};
+        // Tarifa de estudiante UP: el descuento se sostiene con el carnet, y la
+        // nota de pago es lo que el repartidor ya lee en la oferta (también en
+        // las apps instaladas).
+        const carnet = o.studentRate ? ` · ${NOTA_ESTUDIANTE}` : '';
+        if (!m) return carnet ? { paymentNote: `Te paga en efectivo${carnet}`, cobraElRepartidor: true } : {};
         return {
-          paymentNote: m.avisoAlConductor ?? 'Te paga en efectivo',
+          paymentNote: (m.avisoAlConductor ?? 'Te paga en efectivo') + carnet,
           cobraElRepartidor: m.quienCobra === 'conductor',
         };
       })(),

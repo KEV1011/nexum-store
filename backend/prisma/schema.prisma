@@ -964,6 +964,8 @@ model Order {
   /// Nulo en los pedidos anteriores a esto y en los que manden las apps ya
   /// instaladas: se leen como efectivo, que es lo que de hecho ocurría.
   paymentMethod String?
+  /// Domicilio con tarifa de estudiante UP: el repartidor pide el carnet.
+  studentRate   Boolean  @default(false)
 
   /// Remito con el que viaja, si es una encomienda ya subida a un despacho.
   manifest FreightManifest?
@@ -1581,6 +1583,8 @@ model Errand {
   /// Con qué le paga el cliente al repartidor al entregar (catálogo de `lib/metodos-pago.ts`).
   /// Nunca `en_linea`: el total de una compra sale del recibo y no se conoce al pedir.
   paymentMethod    String?
+  /// Tarifa de domicilio de estudiante UP (debe mostrar el carnet al recibir).
+  studentRate      Boolean   @default(false)
   actualCost       Float?
   /// Minutos que PROMETIÓ el repartidor, escritos por él.
   ///

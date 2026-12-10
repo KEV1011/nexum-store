@@ -27,6 +27,8 @@ class CotizacionEnvio {
     this.rechazo,
     this.comprarPorMandado = false,
     this.domicilioDetalle,
+    this.deliveryFeeEstudiante,
+    this.tarifaEstudiante = false,
   });
 
   factory CotizacionEnvio.fromJson(Map<String, dynamic> j) => CotizacionEnvio(
@@ -43,7 +45,16 @@ class CotizacionEnvio {
         rechazo: j['rechazo'] as String?,
         comprarPorMandado: j['comprarPorMandado'] as bool? ?? false,
         domicilioDetalle: j['domicilioDetalle'] as String?,
+        deliveryFeeEstudiante: (j['deliveryFeeEstudiante'] as num?)?.toDouble(),
+        tarifaEstudiante: j['tarifaEstudiante'] as bool? ?? false,
       );
+
+  /// Domicilio con tarifa de estudiante UP (con carnet). Null = no aplica a
+  /// esta entrega (lejos del centro o en un sector), y no se ofrece la casilla.
+  final double? deliveryFeeEstudiante;
+
+  /// El domicilio de esta cotización ya es el de estudiante.
+  final bool tarifaEstudiante;
 
   /// «Domicilio 4,2 km · incluye recargo nocturno». Lo redacta el servidor;
   /// null con tarifa fija o en un envío a otra ciudad.
@@ -100,6 +111,7 @@ class EnvioApi {
     double? lat,
     double? lng,
     bool lastMile = false,
+    bool estudiante = false,
   }) async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(
@@ -108,6 +120,7 @@ class EnvioApi {
           if (lat != null) 'lat': lat,
           if (lng != null) 'lng': lng,
           'lastMile': lastMile,
+          if (estudiante) 'estudiante': true,
         },
       );
       final data = res.data?['data'] as Map<String, dynamic>?;

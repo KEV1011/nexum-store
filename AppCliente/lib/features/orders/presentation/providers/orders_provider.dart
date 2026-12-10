@@ -162,6 +162,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     /// Con qué paga. Se sanea en el servidor contra su catálogo y se SELLA:
     /// de él depende si el repartidor cobra en la puerta.
     String? paymentMethod,
+    /// Marcó «Soy estudiante UP»: el servidor decide si aplica la tarifa.
+    bool estudianteUP = false,
   }) async {
     final business = cart.business!;
 
@@ -182,6 +184,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
           if (deliveryLng != null) 'deliveryLng': deliveryLng,
           if (lastMile) 'lastMile': true,
           if (paymentMethod != null) 'paymentMethod': paymentMethod,
+          if (estudianteUP) 'estudianteUP': true,
           'items': cart.items
               .map(
                 (item) => {

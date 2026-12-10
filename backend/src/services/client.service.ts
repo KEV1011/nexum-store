@@ -315,6 +315,13 @@ export interface CotizacionEnvio {
   domicilioDetalle?: string | null;
   /** Distancia medida por las calles, para el desglose. */
   domicilioKm?: number | null;
+  /**
+   * Domicilio con tarifa de estudiante UP (con carnet). Null si no aplica a
+   * esta entrega: la app solo ofrece la casilla cuando hay algo que ahorrar.
+   */
+  deliveryFeeEstudiante?: number | null;
+  /** El domicilio de esta cotización ya es el de estudiante. */
+  tarifaEstudiante?: boolean;
 }
 
 interface ComercioParaCotizar {
@@ -330,7 +337,7 @@ interface ComercioParaCotizar {
 
 export async function cotizarEnvio(
   biz: ComercioParaCotizar,
-  entrega: { lat?: number | null; lng?: number | null; lastMile?: boolean },
+  entrega: { lat?: number | null; lng?: number | null; lastMile?: boolean; estudiante?: boolean },
 ): Promise<CotizacionEnvio> {
   // La plaza de la entrega sale del MISMO resolutor que la del comercio y la
   // de los viajes. Sin coordenadas no hay plaza, y entonces el pedido es
@@ -378,6 +385,8 @@ export async function cotizarEnvio(
   let domicilio = domicilioDeTienda(biz.deliveryFee);
   let domicilioDetalle: string | null = null;
   let domicilioKm: number | null = null;
+  let deliveryFeeEstudiante: number | null = null;
+  let tarifaEstudiante = false;
   if (!destino && biz.id && domicilioPorDistancia()) {
     const punto = typeof entrega.lat === 'number' && typeof entrega.lng === 'number'
       ? { lat: entrega.lat, lng: entrega.lng }
@@ -390,10 +399,12 @@ export async function cotizarEnvio(
         rechazo: MOTIVO_MARCAR_UBICACION,
       };
     }
-    const precio = await cotizarDomicilio(await salidaDelComercio(biz.id, punto), punto);
+    const precio = await cotizarDomicilio(await salidaDelComercio(biz.id, punto), punto, undefined, entrega.estudiante === true);
     domicilio = precio.total;
     domicilioDetalle = precio.detalle;
     domicilioKm = precio.distanciaKm;
+    deliveryFeeEstudiante = precio.totalEstudiante;
+    tarifaEstudiante = precio.tarifaEstudiante;
   }
 
   const envio = desgloseEnvio({
@@ -432,6 +443,8 @@ export async function cotizarEnvio(
     rechazo: null,
     domicilioDetalle,
     domicilioKm,
+    deliveryFeeEstudiante,
+    tarifaEstudiante,
   };
 }
 
@@ -490,6 +503,7 @@ export async function placeClientOrder(
     lat: dto.deliveryLat,
     lng: dto.deliveryLng,
     lastMile: dto.lastMile,
+    estudiante: dto.estudianteUP === true,
   });
   if (envio.rechazo) throw new Error(envio.rechazo);
 
@@ -550,6 +564,8 @@ export async function placeClientOrder(
       // repartidor cobra en la puerta. Un valor no reconocido cae a null,
       // que se lee como efectivo.
       paymentMethod: saneaMetodoPago(dto.paymentMethod),
+      // Solo si de verdad se cobró como estudiante (cerca y sin sector).
+      studentRate: envio.tarifaEstudiante === true,
       promisedAt,
       subtotal,
       promoDiscount: descuentoPromo > 0 ? descuentoPromo : null,

@@ -197,7 +197,7 @@ export async function requestClientErrand(
   // domicilio de los comercios, no el del mandado. NO va en el DTO a
   // propósito: el DTO lo arma la ruta con lo que manda la app, y el precio no
   // puede decidirlo el teléfono.
-  opciones: { serviceFee?: number } = {},
+  opciones: { serviceFee?: number; studentRate?: boolean } = {},
 ): Promise<ClientErrandWithPinsDTO> {
   const requestRef = nuevaReferencia('NXE');
   const puntos = await _resolverPuntos(dto);
@@ -229,6 +229,7 @@ export async function requestClientErrand(
       purchaseBudget: dto.purchaseBudget ?? null,
       notes: dto.notes ?? null,
       paymentMethod: dto.paymentMethod ?? null,
+      studentRate: opciones.studentRate === true,
       status: 'SEARCHING',
       // Cadena de custodia: SOLO PIN de entrega. Se recoge en establecimientos
       // que no están registrados en la plataforma y no podrían dictar un PIN.

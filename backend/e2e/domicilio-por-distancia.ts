@@ -91,6 +91,28 @@ async function main(): Promise<void> {
     fijarLluvia(false);
     ok((await cotizarEnvio(biz, { lat: cerca.lat, lng: cerca.lng })).deliveryFee === qCerca.deliveryFee, 'apagado, vuelve al precio normal');
 
+    console.log('\n[3b] Estudiante UP: $4.000 en el centro, con carnet');
+    ok(qCerca.deliveryFeeEstudiante === 4000 + recargo(), `cerca se ofrece la tarifa de estudiante (${qCerca.deliveryFeeEstudiante})`);
+    ok(qLejos.deliveryFeeEstudiante === null, 'lejos no se ofrece (no aparece la casilla)');
+    const qEst = await cotizarEnvio(biz, { lat: cerca.lat, lng: cerca.lng, estudiante: true });
+    ok(qEst.deliveryFee === 4000 + recargo() && qEst.tarifaEstudiante === true, `marcada, la pantalla cobra ${qEst.deliveryFee}`);
+    ok(/estudiante UP/.test(qEst.domicilioDetalle ?? ''), 'y lo dice en el detalle');
+    const pEst = await placeClientOrder(cliente.id, cliente.phone, {
+      businessId: negocio.id, deliveryAddress: 'Residencia UP', deliveryLat: cerca.lat, deliveryLng: cerca.lng,
+      paymentMethod: 'efectivo', estudianteUP: true, items: [{ productId: prod.id, quantity: 1 }],
+    } as never);
+    const fEst = await prisma.order.findUniqueOrThrow({ where: { id: pEst.id } });
+    ok(fEst.deliveryFee === qEst.deliveryFee && fEst.studentRate, `la caja cobra la de estudiante y la sella (${fEst.deliveryFee})`);
+    const { getOrderOfferInfo } = await import('../src/services/order-offer.service');
+    const oferta = await getOrderOfferInfo(pEst.id);
+    ok(/carnet/.test(oferta?.dto.paymentNote ?? ''), `el repartidor lee que pida el carnet («${oferta?.dto.paymentNote}»)`);
+    const pLejosEst = await placeClientOrder(cliente.id, cliente.phone, {
+      businessId: negocio.id, deliveryAddress: 'Lejos', deliveryLat: lejos.lat, deliveryLng: lejos.lng,
+      paymentMethod: 'efectivo', estudianteUP: true, items: [{ productId: prod.id, quantity: 1 }],
+    } as never);
+    const fLejosEst = await prisma.order.findUniqueOrThrow({ where: { id: pLejosEst.id } });
+    ok(fLejosEst.deliveryFee === qLejos.deliveryFee && !fLejosEst.studentRate, 'lejos, marcarla no cambia nada');
+
     console.log('\n[4] Mandado');
     const corto = await requestClientErrand(cliente.id, {
       category: 'pharmacy', description: 'Acetaminofén', pickupAddress: 'Droguería', dropoffAddress: 'Casa',
@@ -103,6 +125,18 @@ async function main(): Promise<void> {
     } as never);
     ok(largo.serviceFee === Math.max(6000, precioDelTramo(kmLejos, TRAMOS_POR_DEFECTO)) + recargo(),
       `largo: por distancia (${largo.serviceFee})`);
+
+    console.log('\n[5] Compra en un local sin portal, como estudiante');
+    await prisma.business.update({ where: { id: negocio.id }, data: { claimed: false } });
+    const { comprarEnComercio } = await import('../src/services/comercio-no-reclamado.service');
+    const compra = await comprarEnComercio(cliente.id, {
+      businessId: negocio.id, items: [{ productId: prod.id, quantity: 1 }],
+      dropoffAddress: 'Residencia UP', dropoffLat: cerca.lat, dropoffLng: cerca.lng,
+      paymentMethod: 'efectivo', estudianteUP: true,
+    } as never);
+    const m = await prisma.errand.findUniqueOrThrow({ where: { id: compra.errand.id } });
+    ok(m.serviceFee === qEst.deliveryFee && m.studentRate, `cobra la de estudiante (${m.serviceFee})`);
+    ok(/carnet/.test(m.notes ?? ''), 'la nota le dice al repartidor que pida el carnet');
   } finally {
     const ids = (await prisma.order.findMany({ where: { businessId: negocio.id }, select: { id: true } })).map((o) => o.id);
     await prisma.orderLine.deleteMany({ where: { orderId: { in: ids } } });

@@ -6,8 +6,14 @@
 // pagan el mantenimiento y la gasolina del repartidor; el centro —donde viven
 // la mayoría de los estudiantes— se queda en el precio más bajo.
 //
+// Ajuste (dic 2026): el centro —hasta 2,5 km— cuesta $5.000 para todos y
+// $4.000 para los estudiantes de la UP que lo marquen al pedir y muestren el
+// carnet al recibir (lo que se anuncia en redes).
+//
 // Todo es configurable por variable de entorno, sin desplegar código:
-//   DOMICILIO_TRAMOS            «2:4000,3.5:6000,5:8000,*:10000»
+//   DOMICILIO_TRAMOS            «2.5:5000,3.5:6000,5:8000,*:10000»
+//   DOMICILIO_ESTUDIANTE_COP             (4000; 0 lo apaga)
+//   DOMICILIO_ESTUDIANTE_HASTA_KM        (2.5)
 //   DOMICILIO_SECTORES          JSON [{"nombre","lat","lng","radioM","minimo"}]
 //   DOMICILIO_RECARGO_NOCHE_COP          (1000; de 21:00 a 05:59, hora Colombia)
 //   DOMICILIO_RECARGO_DOMINGO_COP        (1000; domingos y festivos de Colombia)
@@ -48,10 +54,26 @@ export interface PrecioDomicilio {
   recargos: Recargo[];
   /** «Domicilio 4,2 km · incluye recargo nocturno», listo para enseñar. */
   detalle: string;
+  /**
+   * Lo que pagaría un estudiante UP con carnet, con los mismos recargos. Null
+   * si no aplica: lejos del centro, en un sector con mínimo, o apagado.
+   */
+  totalEstudiante: number | null;
+  /** Si este precio ya es el de estudiante (lo pidió y aplica). */
+  tarifaEstudiante: boolean;
+}
+
+/** Tarifa de estudiante UP: precio y hasta dónde vale. Null = apagada. */
+export function tarifaEstudiante(env: NodeJS.ProcessEnv = process.env): { precio: number; hastaKm: number } | null {
+  const crudo = (env['DOMICILIO_ESTUDIANTE_COP'] ?? '').trim();
+  const precio = crudo ? Number(crudo.replace(/[$.\s]/g, '')) : 4000;
+  if (!precioSano(precio) || precio <= 0) return null;
+  const km = Number((env['DOMICILIO_ESTUDIANTE_HASTA_KM'] ?? '').trim().replace(',', '.') || '2.5');
+  return { precio, hastaKm: Number.isFinite(km) && km > 0 && km <= 20 ? km : 2.5 };
 }
 
 export const TRAMOS_POR_DEFECTO: Tramo[] = [
-  { hastaKm: 2, precio: 4000 },
+  { hastaKm: 2.5, precio: 5000 },
   { hastaKm: 3.5, precio: 6000 },
   { hastaKm: 5, precio: 8000 },
   { hastaKm: null, precio: 10_000 },
@@ -65,7 +87,7 @@ function precioSano(n: number): boolean {
 }
 
 /**
- * «2:4000,3.5:6000,5:8000,*:10000». Si algo no se entiende, se usan los
+ * «2.5:5000,3.5:6000,5:8000,*:10000». Si algo no se entiende, se usan los
  * tramos por defecto completos: media tabla daría precios que nadie decidió.
  */
 export function leerTramos(valor: string | undefined): Tramo[] {
@@ -176,6 +198,8 @@ export function precioDomicilio(input: {
   sectores?: Sector[];
   /** Piso propio del servicio (un mandado nunca baja de $6.000). */
   minimo?: number;
+  /** Marcó «Soy estudiante UP»: se aplica la tarifa si le corresponde. */
+  estudiante?: boolean;
 }): PrecioDomicilio {
   const tramos = input.tramos ?? leerTramos(process.env['DOMICILIO_TRAMOS']);
   const sectores = input.sectores ?? leerSectores(process.env['DOMICILIO_SECTORES']);
@@ -183,10 +207,25 @@ export function precioDomicilio(input: {
   const sector = input.entrega ? sectorDe(input.entrega, sectores) : null;
   const base = Math.max(precioDelTramo(km, tramos), sector?.minimo ?? 0, input.minimo ?? 0);
   const recargos = recargosDe(input.cuando ?? new Date(), input.lluvia ?? false);
-  const total = base + recargos.reduce((s, r) => s + r.valor, 0);
+  const sumaRecargos = recargos.reduce((s, r) => s + r.valor, 0);
+  // Estudiante: solo en el centro (sin sector con mínimo), sin bajar del piso
+  // propio del servicio, y solo si de verdad es más barato.
+  const est = tarifaEstudiante();
+  const baseEstudiante = est && km <= est.hastaKm && !sector && (input.minimo ?? 0) <= est.precio && est.precio < base
+    ? est.precio
+    : null;
+  const totalEstudiante = baseEstudiante == null ? null : baseEstudiante + sumaRecargos;
+  const esEstudiante = input.estudiante === true && baseEstudiante != null;
+  const baseFinal = esEstudiante ? baseEstudiante! : base;
+  const total = baseFinal + sumaRecargos;
   const extras = recargos.map((r) => r.etiqueta);
-  const detalle = `Domicilio ${kmLegible(km)} km` + (extras.length ? ` · incluye ${extras.join(' y ')}` : '');
-  return { total, base, distanciaKm: km, sector: sector?.nombre ?? null, recargos, detalle };
+  const detalle = `Domicilio ${kmLegible(km)} km` +
+    (esEstudiante ? ' · tarifa estudiante UP' : '') +
+    (extras.length ? ` · incluye ${extras.join(' y ')}` : '');
+  return {
+    total, base: baseFinal, distanciaKm: km, sector: sector?.nombre ?? null, recargos, detalle,
+    totalEstudiante, tarifaEstudiante: esEstudiante,
+  };
 }
 
 /** Lo que el cliente lee cuando falta el punto de entrega. */
