@@ -1270,6 +1270,11 @@ const PANEL_HTML = `<!DOCTYPE html>
     nav.tabs button { width: auto; flex: 0 0 auto; padding: 8px 16px; background: var(--superficie); color: var(--marca-oscura); border: 1px solid var(--borde-fuerte); font-size: .85rem; border-radius: 999px; white-space: nowrap; }
     nav.tabs button.active { background: var(--marca); color: #fff; border-color: var(--marca); }
     section h3 { font-size: 1rem; margin: 24px 0 8px; }
+    .filtros-tabla { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+    .filtros-tabla .filtro-q { flex: 1 1 220px; min-width: 0; }
+    .filtros-tabla select { max-width: 220px; }
+    .filtros-tabla .filtro-limpiar { width: auto; flex: 0 0 auto; padding: 10px 14px; background: transparent; color: var(--texto-2, #475569); border: 1px solid var(--borde); }
+    .filtros-tabla .filtro-cuenta { font-size: 13px; color: var(--texto-2, #64748b); }
     .tabla { overflow-x: auto; border-radius: var(--radio); box-shadow: var(--sombra); background: var(--superficie); margin-bottom: 4px; }
     table { width: 100%; background: var(--superficie); border-radius: var(--radio); border-collapse: collapse; }
     .tabla table { box-shadow: none; }
@@ -3363,7 +3368,139 @@ function etiquetarTablas(raiz) {
         if (td.getAttribute && td.getAttribute('data-label') !== titulo) td.setAttribute('data-label', titulo);
       }
     }
+    if (titulos) {
+      try { filtrarTabla(tabla, titulos, filas); } catch (e) { /* un filtro nunca tumba el panel */ }
+    }
   }
+}
+
+// ── Filtros de tabla ─────────────────────────────────────────────────────────
+// Toda tabla con varias filas gana, sola, una barra: buscar por texto y elegir
+// por columna (estado, verificado, ciudad…). Vive aquí y no en cada pestaña
+// para que las tablas que se añadan mañana también la tengan. Lo elegido se
+// recuerda por tabla y sobrevive a «Actualizar».
+const FILTROS_MIN_FILAS = 6;
+const ESTADO_FILTROS = {};
+
+function normalizarFiltro(s) {
+  return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim();
+}
+
+/** Columnas que sirven para elegir: pocos valores distintos y cortos. */
+function columnasFiltrables(titulos, filasDatos) {
+  const res = [];
+  for (let c = 0; c < titulos.length; c++) {
+    const titulo = titulos[c] || '';
+    if (!titulo || /^acci/i.test(titulo)) continue;
+    const vistos = {};
+    let n = 0;
+    let largo = false;
+    for (let f = 0; f < filasDatos.length; f++) {
+      const v = (filasDatos[f][c] || '').trim();
+      if (!v) continue;
+      if (v.length > 28) { largo = true; break; }
+      if (!(v in vistos)) { vistos[v] = 1; n++; }
+      if (n > 8) break;
+    }
+    if (!largo && n >= 2 && n <= 8) res.push({ col: c, titulo: titulo, valores: Object.keys(vistos).sort() });
+  }
+  return res.slice(0, 4);
+}
+
+/** ¿La fila pasa? Texto en cualquier celda + cada columna elegida igual. */
+function filaPasaFiltro(celdas, estado) {
+  const q = normalizarFiltro(estado && estado.q);
+  if (q) {
+    const todo = normalizarFiltro(celdas.join(' '));
+    const partes = q.split(' ');
+    for (let i = 0; i < partes.length; i++) if (partes[i] && todo.indexOf(partes[i]) < 0) return false;
+  }
+  const cols = (estado && estado.cols) || {};
+  for (const k in cols) {
+    if (cols[k] && (celdas[Number(k)] || '').trim() !== cols[k]) return false;
+  }
+  return true;
+}
+
+function filtrarTabla(tabla, titulos, filas) {
+  const caja = tabla.parentNode;
+  if (!caja || !caja.parentNode || !document.createElement) return;
+  const datos = [];
+  for (let f = 0; f < filas.length; f++) {
+    const fila = filas[f];
+    const celdas = fila.children || [];
+    if (!celdas.length || celdas[0].tagName === 'TH') continue;
+    if (celdas.length === 1 && Number(celdas[0].colSpan) > 1) continue; // «Sin datos»
+    const textos = [];
+    for (let c = 0; c < celdas.length; c++) textos.push((celdas[c].textContent || '').trim());
+    datos.push({ fila: fila, textos: textos });
+  }
+  let barra = caja.previousSibling;
+  const yaTiene = barra && barra.classList && barra.classList.contains('filtros-tabla');
+  if (datos.length < FILTROS_MIN_FILAS && !yaTiene) return;
+  const seccion = caja.closest ? caja.closest('[id]') : null;
+  const clave = ((seccion && seccion.id) || '') + '|' + titulos.join('|');
+  const estado = ESTADO_FILTROS[clave] || (ESTADO_FILTROS[clave] = { q: '', cols: {} });
+  const columnas = columnasFiltrables(titulos, datos.map((d) => d.textos));
+  const firma = clave + '#' + columnas.map((c) => c.col + ':' + c.valores.join(',')).join(';');
+
+  if (!yaTiene || barra.getAttribute('data-firma') !== firma) {
+    if (!yaTiene) {
+      barra = document.createElement('div');
+      barra.className = 'filtros-tabla';
+      caja.parentNode.insertBefore(barra, caja);
+    }
+    barra.setAttribute('data-firma', firma);
+    let html = '<input type="search" class="filtro-q" placeholder="Buscar en esta tabla…" value="' + esc(estado.q) + '">';
+    for (let i = 0; i < columnas.length; i++) {
+      const c = columnas[i];
+      html += '<select class="filtro-col" data-col="' + c.col + '"><option value="">' + esc(c.titulo) + ': todos</option>';
+      for (let j = 0; j < c.valores.length; j++) {
+        const v = c.valores[j];
+        html += '<option value="' + esc(v) + '"' + (estado.cols[c.col] === v ? ' selected' : '') + '>' + esc(v) + '</option>';
+      }
+      html += '</select>';
+    }
+    html += '<button type="button" class="filtro-limpiar">Limpiar</button><span class="filtro-cuenta"></span>';
+    barra.innerHTML = html;
+    const aplicarYa = () => aplicarFiltro(barra, caja, clave);
+    const q = barra.querySelector('.filtro-q');
+    if (q) q.addEventListener('input', () => { estado.q = q.value; aplicarYa(); });
+    const sels = barra.querySelectorAll('.filtro-col');
+    for (let i = 0; i < sels.length; i++) {
+      const sel = sels[i];
+      sel.addEventListener('change', () => { estado.cols[sel.getAttribute('data-col')] = sel.value; aplicarYa(); });
+    }
+    const limpiar = barra.querySelector('.filtro-limpiar');
+    if (limpiar) limpiar.addEventListener('click', () => {
+      estado.q = ''; estado.cols = {};
+      barra.removeAttribute('data-firma');
+      etiquetarTablas(caja.parentNode);
+    });
+  }
+  aplicarFiltro(barra, caja, clave);
+}
+
+function aplicarFiltro(barra, caja, clave) {
+  const estado = ESTADO_FILTROS[clave] || { q: '', cols: {} };
+  const filas = caja.querySelectorAll('tr');
+  let total = 0;
+  let vistas = 0;
+  for (let f = 0; f < filas.length; f++) {
+    const fila = filas[f];
+    const celdas = fila.children || [];
+    if (!celdas.length || celdas[0].tagName === 'TH') continue;
+    if (celdas.length === 1 && Number(celdas[0].colSpan) > 1) continue;
+    total++;
+    const textos = [];
+    for (let c = 0; c < celdas.length; c++) textos.push((celdas[c].textContent || '').trim());
+    const pasa = filaPasaFiltro(textos, estado);
+    if (pasa) vistas++;
+    const display = pasa ? '' : 'none';
+    if (fila.style && fila.style.display !== display) fila.style.display = display;
+  }
+  const cuenta = barra.querySelector('.filtro-cuenta');
+  if (cuenta) cuenta.textContent = vistas === total ? total + ' en total' : 'Mostrando ' + vistas + ' de ' + total;
 }
 
 (function vigilarTablas() {

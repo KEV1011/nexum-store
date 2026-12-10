@@ -1062,7 +1062,7 @@ describe('el panel actuando sobre lo que muestra', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadComisiones, loadTarifaDomicilio };`,
+      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
     const fn = crear(documentoFalso, {}, fetchFalso, almacen(), almacen(), () => 0);
     return { fn, el, documentoFalso };
@@ -1295,5 +1295,26 @@ describe('el panel actuando sobre lo que muestra', () => {
     expect(fila.children[2]!.classList.set.has('acciones')).toBe(true);
     expect(fila.children[2]!.attrs['data-label']).toBeUndefined();
     expect(vacia.children[0]!.attrs['data-label']).toBeUndefined();
+  });
+
+  it('los filtros de tabla buscan sin tildes y por columna', () => {
+    const { fn } = montar({}, []);
+    const pasa = fn['filaPasaFiltro']! as (c: string[], e: unknown) => boolean;
+    const fila = ['Jesús Antonio Rincón', '+573152606304', 'OFFLINE', 'Sí'];
+    expect(pasa(fila, { q: 'jesus rincon', cols: {} })).toBe(true);
+    expect(pasa(fila, { q: 'gerson', cols: {} })).toBe(false);
+    expect(pasa(fila, { q: '', cols: { 2: 'OFFLINE' } })).toBe(true);
+    expect(pasa(fila, { q: '', cols: { 2: 'ONLINE' } })).toBe(false);
+    expect(pasa(fila, { q: '', cols: { 3: '' } })).toBe(true); // «todos»
+  });
+
+  it('solo se ofrecen para elegir las columnas con pocos valores cortos', () => {
+    const { fn } = montar({}, []);
+    const cols = fn['columnasFiltrables']! as (t: string[], f: string[][]) => Array<{ titulo: string; valores: string[] }>;
+    const titulos = ['Nombre', 'Estado', 'Verificado', 'Acciones'];
+    const filas = Array.from({ length: 12 }, (_, i) => [`Conductor ${i}`, i % 2 ? 'ONLINE' : 'OFFLINE', i % 3 ? 'Sí' : 'No', 'Liberar']);
+    const r = cols(titulos, filas);
+    expect(r.map((c) => c.titulo)).toEqual(['Estado', 'Verificado']); // el nombre tiene 12 valores; acciones no
+    expect(r[0]!.valores).toEqual(['OFFLINE', 'ONLINE']);
   });
 });
