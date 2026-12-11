@@ -144273,6 +144273,7 @@ if(n!=null)J.aF(l,"pickupLng",n.b)
 if(a0!=null&&a1!=null)J.va(l,A.ao(["dropoffLat",a0,"dropoffLng",a1],e,t.i))
 if(m!=null)J.aF(l,"clienteLat",m.a)
 if(m!=null)J.aF(l,"clienteLng",m.b)
+J.aF(l,"cotizado",!0)
 e=t.P
 s=7
 return A.j(o.r.ee("/client/errands/request",l,e),$async$z3)
