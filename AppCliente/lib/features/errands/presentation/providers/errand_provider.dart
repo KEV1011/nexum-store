@@ -284,6 +284,9 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
           },
           if (cliente != null) 'clienteLat': cliente.$1,
           if (cliente != null) 'clienteLng': cliente.$2,
+          // Esta pantalla enseña el precio exacto antes de pedir: el
+          // servidor cobra lo cotizado (a las apps viejas, el mínimo).
+          'cotizado': true,
         },
       );
 

@@ -113,6 +113,7 @@ import {
   getIntercityRoute,
   INTERCITY_REMOVE_CAP,
   INTERCITY_DUAL_MODEL,
+  ERRAND_SERVICE_FEE,
 } from '../config/constants';
 import {
   createPaymentLink,
@@ -1095,6 +1096,10 @@ router.post('/errands/request', clientAuthMiddleware, clientRequestRateLimit, as
     return;
   }
   try {
+    // Las apps hasta la 1.0.3 enseñan «Desde $6.000» y nunca el valor por
+    // distancia: a quien pide desde ellas se le cobra lo que vio. La app que
+    // cotiza antes de pedir lo dice con `cotizado: true` y paga lo cotizado.
+    const vioElPrecio = (req.body as { cotizado?: unknown }).cotizado === true;
     const errand = await requestClientErrand(req.clientId!, {
       category: dto.category, description: dto.description,
       pickupAddress: dto.pickupAddress, dropoffAddress: dto.dropoffAddress,
@@ -1102,7 +1107,7 @@ router.post('/errands/request', clientAuthMiddleware, clientRequestRateLimit, as
       dropoffLat: dto.dropoffLat, dropoffLng: dto.dropoffLng,
       clienteLat: dto.clienteLat, clienteLng: dto.clienteLng,
       purchaseBudget: dto.purchaseBudget, notes: dto.notes,
-    });
+    }, vioElPrecio ? {} : { serviceFee: ERRAND_SERVICE_FEE });
     res.status(201).json({ success: true, data: errand });
 
     // Matching real: ofrece el mandado a conductores cercanos en línea (mismo
