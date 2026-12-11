@@ -202,6 +202,45 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
     }
   }
 
+  /// Cuánto costará el servicio del mandado, antes de pedirlo. Manda al
+  /// servidor exactamente lo mismo que [createErrand] y el servidor calcula con
+  /// la misma función, así el precio que se enseña es el que se cobra. Null si
+  /// no se pudo (sin red, o un servidor viejo sin la ruta).
+  Future<double?> cotizar({
+    required String pickupAddress,
+    required String dropoffAddress,
+    double? pickupLat,
+    double? pickupLng,
+    double? dropoffLat,
+    double? dropoffLng,
+  }) async {
+    try {
+      final cliente = await _currentCoords();
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/client/errands/cotizar',
+        data: {
+          'pickupAddress': pickupAddress,
+          'dropoffAddress': dropoffAddress,
+          if (pickupLat != null && pickupLng != null) ...{
+            'pickupLat': pickupLat,
+            'pickupLng': pickupLng,
+          },
+          if (dropoffLat != null && dropoffLng != null) ...{
+            'dropoffLat': dropoffLat,
+            'dropoffLng': dropoffLng,
+          },
+          if (cliente != null) 'clienteLat': cliente.$1,
+          if (cliente != null) 'clienteLng': cliente.$2,
+        },
+      );
+      final data = res.data?['data'];
+      final fee = data is Map ? data['serviceFee'] : null;
+      return fee is num ? fee.toDouble() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// [pickupLat]/[pickupLng] vienen de la dirección que el cliente eligió en
   /// la lista o en el mapa. Mandan sobre el GPS del teléfono: la recogida
   /// suele ser en otro sitio (una tienda, la casa de alguien), y anclar el
