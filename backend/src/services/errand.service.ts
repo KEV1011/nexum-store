@@ -190,6 +190,33 @@ export async function anclaDeMandadoNuevo(
   return cliente ?? INTERCITY_CITY_COORDS.pamplona;
 }
 
+/**
+ * El servicio del mandado: con el punto de entrega, la MISMA regla que el
+ * domicilio (tramos, sector y recargos) con piso en el mandado de siempre;
+ * sin él, el piso. Lo usan la cotización que ve el cliente y la creación,
+ * así el precio que acepta es el que se cobra.
+ */
+async function _precioDelMandado(
+  puntos: { recogida: Punto | null; entrega: Punto | null },
+): Promise<{ total: number; detalle: string | null }> {
+  if (!domicilioPorDistancia() || !puntos.entrega) return { total: ERRAND_SERVICE_FEE, detalle: null };
+  const p = await cotizarDomicilio(puntos.recogida, puntos.entrega, ERRAND_SERVICE_FEE, false, true);
+  return { total: p.total, detalle: p.detalle };
+}
+
+/**
+ * Lo que costará el mandado, antes de pedirlo. Recibe lo mismo que la
+ * creación y resuelve los puntos igual, para que la cifra no cambie al pedir.
+ */
+export async function cotizarMandado(
+  dto: Pick<RequestClientErrandDTO, 'pickupAddress' | 'dropoffAddress'> &
+    Partial<RequestClientErrandDTO>,
+): Promise<{ serviceFee: number; detalle: string | null }> {
+  const puntos = await _resolverPuntos(dto as RequestClientErrandDTO);
+  const r = await _precioDelMandado(puntos);
+  return { serviceFee: r.total, detalle: r.detalle };
+}
+
 export async function requestClientErrand(
   clientId: string,
   dto: RequestClientErrandDTO,
@@ -201,14 +228,9 @@ export async function requestClientErrand(
 ): Promise<ClientErrandWithPinsDTO> {
   const requestRef = nuevaReferencia('NXE');
   const puntos = await _resolverPuntos(dto);
-  // El servicio del mandado: con los dos puntos, la MISMA regla que el
-  // domicilio (tramos, sector y recargos) con piso en el mandado de siempre;
-  // sin recogida («a criterio del mensajero») el piso más los recargos. Una
-  // compra a un comercio trae su propio precio, ya calculado.
-  let servicio = opciones.serviceFee ?? ERRAND_SERVICE_FEE;
-  if (opciones.serviceFee == null && domicilioPorDistancia() && puntos.entrega) {
-    servicio = (await cotizarDomicilio(puntos.recogida, puntos.entrega, ERRAND_SERVICE_FEE, false, true)).total;
-  }
+  // Una compra a un comercio trae su propio precio, ya calculado; el mandado
+  // se cobra con la MISMA cuenta que la app enseñó antes de pedir.
+  const servicio = opciones.serviceFee ?? (await _precioDelMandado(puntos)).total;
   const errand = await prisma.errand.create({
     data: {
       requestRef,

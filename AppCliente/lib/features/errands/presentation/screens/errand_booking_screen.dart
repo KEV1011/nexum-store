@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -51,10 +53,67 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
     return double.tryParse(cleaned) ?? 0;
   }
 
-  double get _estimatedTotal => _kBaseServiceFee + _budget;
+  /// El servicio exacto que cotizó el servidor para estas direcciones. Null
+  /// mientras no hay entrega escrita o si no se pudo cotizar (ahí se dice
+  /// «Desde», como antes).
+  double? _servicio;
+  bool _cotizando = false;
+  int _cotizacion = 0;
+  Timer? _espera;
+
+  double get _servicioMostrado => _servicio ?? _kBaseServiceFee;
+  double get _estimatedTotal => _servicioMostrado + _budget;
+
+  String get _recogidaTexto => _pickupCtrl.text.trim().isEmpty
+      ? 'A criterio del mensajero'
+      : _pickupCtrl.text.trim();
+
+  @override
+  void initState() {
+    super.initState();
+    _pickupCtrl.addListener(_programarCotizacion);
+    _dropoffCtrl.addListener(_programarCotizacion);
+  }
+
+  /// Vuelve a cotizar un momento después de que se deja de escribir (o al
+  /// instante si se eligió de la lista o del mapa).
+  void _programarCotizacion({bool ya = false}) {
+    _espera?.cancel();
+    if (_dropoffCtrl.text.trim().isEmpty) {
+      if (_servicio != null || _cotizando) {
+        setState(() {
+          _servicio = null;
+          _cotizando = false;
+        });
+      }
+      return;
+    }
+    if (!_cotizando) setState(() => _cotizando = true);
+    _espera = Timer(Duration(milliseconds: ya ? 0 : 900), _cotizar);
+  }
+
+  Future<void> _cotizar() async {
+    final n = ++_cotizacion;
+    final fee = await ref.read(errandProvider.notifier).cotizar(
+          pickupAddress: _recogidaTexto,
+          dropoffAddress: _dropoffCtrl.text.trim(),
+          pickupLat: _pickupPlace?.lat,
+          pickupLng: _pickupPlace?.lng,
+          dropoffLat: _dropoffPlace?.lat,
+          dropoffLng: _dropoffPlace?.lng,
+        );
+    // Solo la última respuesta cuenta: una vieja que llega tarde traería el
+    // precio de otra dirección.
+    if (!mounted || n != _cotizacion) return;
+    setState(() {
+      _servicio = fee;
+      _cotizando = false;
+    });
+  }
 
   @override
   void dispose() {
+    _espera?.cancel();
     _descCtrl.dispose();
     _pickupCtrl.dispose();
     _dropoffCtrl.dispose();
@@ -79,11 +138,9 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
       id: 'ER_${DateTime.now().millisecondsSinceEpoch}',
       category: _category,
       description: _descCtrl.text.trim(),
-      pickupAddress: _pickupCtrl.text.trim().isEmpty
-          ? 'A criterio del mensajero'
-          : _pickupCtrl.text.trim(),
+      pickupAddress: _recogidaTexto,
       dropoffAddress: _dropoffCtrl.text.trim(),
-      serviceFee: _kBaseServiceFee,
+      serviceFee: _servicioMostrado,
       purchaseBudget: _budget > 0 ? _budget : null,
       status: ErrandStatus.searching,
       createdAt: DateTime.now(),
@@ -108,6 +165,14 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
     }
     if (!mounted) return;
     context.go('/errand/status');
+  }
+
+  /// El valor exacto si ya se cotizó; «Calculando…» mientras tanto; y
+  /// «Desde» solo si no hubo forma de cotizar.
+  String _textoServicio(double valor) {
+    if (_cotizando) return 'Calculando…';
+    final cifra = CurrencyFormatter.format(valor);
+    return _servicio == null ? 'Desde $cifra' : cifra;
   }
 
   void _showError(String msg) {
@@ -268,7 +333,10 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
             label: 'Recogida',
             hint: 'Dónde se hace el encargo (opcional)',
             requiredField: false,
-            onPlaceSelected: (p) => _pickupPlace = p,
+            onPlaceSelected: (p) {
+              _pickupPlace = p;
+              _programarCotizacion(ya: true);
+            },
             onManualEdit: () => _pickupPlace = null,
           ),
           const SizedBox(height: 8),
@@ -277,7 +345,10 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
             label: 'Entrega',
             hint: 'Tu dirección de entrega',
             requiredField: true,
-            onPlaceSelected: (p) => _dropoffPlace = p,
+            onPlaceSelected: (p) {
+              _dropoffPlace = p;
+              _programarCotizacion(ya: true);
+            },
             onManualEdit: () => _dropoffPlace = null,
           ),
           const SizedBox(height: 18),
@@ -351,10 +422,10 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
             child: Column(
               children: [
                 // El servicio lo calcula el servidor según la distancia, el
-                // sector y la hora; aquí solo se puede decir desde cuánto.
+                // sector y la hora, con la misma cuenta con la que cobra.
                 _CostRow(
                   label: 'Servicio del mensajero',
-                  value: 'Desde ${CurrencyFormatter.format(_kBaseServiceFee)}',
+                  value: _textoServicio(_servicioMostrado),
                 ),
                 if (_budget > 0) ...[
                   const SizedBox(height: 6),
@@ -368,18 +439,22 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                   child: Divider(height: 1),
                 ),
                 _CostRow(
-                  label: 'Total estimado',
-                  value: 'Desde ${CurrencyFormatter.format(_estimatedTotal)}',
+                  label: _budget > 0 ? 'Total estimado' : 'Total',
+                  value: _textoServicio(_estimatedTotal),
                   isBold: true,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'El servicio depende de la distancia, la hora y el clima. '
-                  'Verás el valor exacto al confirmar.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: context.textSecondaryColor,
+                if (_servicio == null && !_cotizando) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    _dropoffCtrl.text.trim().isEmpty
+                        ? 'El servicio se calcula con tu dirección de entrega.'
+                        : 'No pudimos calcular el valor exacto ahora; '
+                            'lo verás al confirmar.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: context.textSecondaryColor,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -389,7 +464,7 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
           SizedBox(
             height: 52,
             child: ElevatedButton(
-              onPressed: _isSubmitting ? null : _submit,
+              onPressed: _isSubmitting || _cotizando ? null : _submit,
               style: ElevatedButton.styleFrom(
                 backgroundColor: accent,
                 foregroundColor: colorDeTextoSobre(accent),

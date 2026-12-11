@@ -88,7 +88,7 @@ import {
   PooledTripError,
 } from '../services/intercity-pool.service';
 import {
-  requestClientErrand,
+  requestClientErrand, cotizarMandado,
   getActiveClientErrand,
   getClientErrandById,
   listClientErrands,
@@ -1062,6 +1062,31 @@ router.post(
 );
 
 // ─── Errands (Mandados) ───────────────────────────────────────────────────────
+
+// POST /client/errands/cotizar — cuánto costará el mandado, antes de pedirlo.
+// Recibe lo mismo que /errands/request y calcula con la MISMA función, así el
+// precio que el cliente acepta es el que se cobra (antes la app decía
+// «Desde $6.000» y el valor real aparecía después).
+router.post('/errands/cotizar', clientAuthMiddleware, async (req, res) => {
+  const dto = req.body as Partial<RequestClientErrandDTO>;
+  if (!dto.pickupAddress || !dto.dropoffAddress) {
+    res.status(400).json({ success: false, error: 'Falta la dirección de recogida o de entrega.' });
+    return;
+  }
+  try {
+    res.json({
+      success: true,
+      data: await cotizarMandado({
+        pickupAddress: dto.pickupAddress, dropoffAddress: dto.dropoffAddress,
+        pickupLat: dto.pickupLat, pickupLng: dto.pickupLng,
+        dropoffLat: dto.dropoffLat, dropoffLng: dto.dropoffLng,
+        clienteLat: dto.clienteLat, clienteLng: dto.clienteLng,
+      }),
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'No se pudo cotizar' });
+  }
+});
 
 router.post('/errands/request', clientAuthMiddleware, clientRequestRateLimit, async (req, res) => {
   const dto = req.body as Partial<RequestClientErrandDTO> & { pickupLat?: number; pickupLng?: number };
