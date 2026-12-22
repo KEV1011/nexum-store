@@ -273,6 +273,7 @@ class _RoutePreviewMapState extends ConsumerState<RoutePreviewMap> {
               ),
             for (final (i, parada) in widget.paradas.indexed)
               Marker(
+                rotate: true,
                 point: parada,
                 width: MapPin.markerWidth,
                 height: MapPin.markerHeight,
@@ -281,6 +282,7 @@ class _RoutePreviewMapState extends ConsumerState<RoutePreviewMap> {
               ),
             if (destino != null)
               Marker(
+                rotate: true,
                 point: destino,
                 width: MapPin.markerWidth,
                 height: MapPin.markerHeight,

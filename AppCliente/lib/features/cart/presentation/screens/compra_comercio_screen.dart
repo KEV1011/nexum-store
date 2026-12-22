@@ -25,11 +25,12 @@ import 'package:nexum_client/core/utils/safe_back.dart';
 import 'package:nexum_client/core/widgets/app_snackbar.dart';
 import 'package:nexum_client/features/addresses/presentation/providers/'
     'addresses_provider.dart';
-import 'package:nexum_client/features/cart/data/compra_api.dart';
 import 'package:nexum_client/features/cart/data/envio_api.dart';
 import 'package:nexum_client/features/cart/presentation/providers/cart_provider.dart';
 import 'package:nexum_client/features/cart/presentation/providers/'
     'domicilio_cotizado_provider.dart';
+import 'package:nexum_client/features/cart/presentation/providers/'
+    'enviar_pedido.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
     'cart_summary.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
@@ -84,63 +85,50 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
       return;
     }
     setState(() => _enviando = true);
+    final PedidoCreado r;
     try {
-      final r = await ref.read(compraApiProvider).comprar(
-        businessId: negocio.id,
-        items: lineasDeCompra([
-          for (final i in cart.items)
-            (
-              productId: i.product.id,
-              quantity: i.quantity,
-              opciones: i.optionsSummary,
-              notas: i.notes,
-            ),
-        ]),
-        direccion: _direccion.text.trim(),
-        lat: _lat,
-        lng: _lng,
-        notas: _notas.text,
-        metodoPago: _metodoDeCompra(ref.read(metodoPagoEfectivoProvider)).valorApi,
-        estudianteUP: _estudiante,
-      );
-      if (!mounted) return;
-      ref.read(cartProvider.notifier).clear();
-      AppSnackbar.showSuccess(
-        context,
-        'Buscando quién vaya a comprarlo. Presupuesto: '
-        '${CurrencyFormatter.format(r.presupuesto)}.',
-      );
-      // Al seguimiento del mandado, que es el de siempre: esta compra ES un
-      // mandado, y tener dos pantallas de seguimiento para lo mismo las haría
-      // divergir. Pero ese seguimiento lee el mandado ACTIVO del proveedor, y
-      // este lo creó el servidor: hay que dárselo antes de ir, o la pantalla
-      // se abre vacía, rebota al inicio y el cliente nunca ve su compra.
-      final siguiendo =
-          await ref.read(errandProvider.notifier).seguirMandado(r.errandId);
-      if (!mounted) return;
-      if (!siguiendo) {
-        AppSnackbar.showError(
-          context,
-          'Tu compra quedó pedida, pero no pudimos abrir su seguimiento. '
-          'Revisa tu conexión.',
-        );
-        context.go('/home');
-        return;
-      }
-      context.go(AppRoutes.errandStatus);
-    } on CompraError catch (e) {
+      r = await ref.read(enviarPedidoProvider).enviar(
+            cart,
+            entrega: (texto: _direccion.text.trim(), lat: _lat, lng: _lng),
+            metodo: metodoAlRecibir(ref.read(metodoPagoEfectivoProvider)),
+            estudiante: _estudiante,
+            notas: _notas.text,
+          );
+    } catch (e) {
       if (!mounted) return;
       setState(() => _enviando = false);
-      AppSnackbar.showError(context, e.motivo);
+      AppSnackbar.showError(context, motivoDeEnvio(e));
+      return;
     }
+    if (!mounted) return;
+    ref.read(cartProvider.notifier).clear();
+    AppSnackbar.showSuccess(
+      context,
+      'Pedido enviado. Ya buscamos quién te lo lleve.',
+    );
+    if (!r.esCompra) {
+      context.go(AppRoutes.orderPath(r.id));
+      return;
+    }
+    // Al seguimiento del mandado, que es el de siempre: esta compra ES un
+    // mandado, y tener dos pantallas de seguimiento para lo mismo las haría
+    // divergir. Pero ese seguimiento lee el mandado ACTIVO del proveedor, y
+    // este lo creó el servidor: hay que dárselo antes de ir, o la pantalla
+    // se abre vacía, rebota al inicio y el cliente nunca ve su compra.
+    final siguiendo =
+        await ref.read(errandProvider.notifier).seguirMandado(r.id);
+    if (!mounted) return;
+    if (!siguiendo) {
+      AppSnackbar.showError(
+        context,
+        'Tu compra quedó pedida, pero no pudimos abrir su seguimiento. '
+        'Revisa tu conexión.',
+      );
+      context.go(AppRoutes.home);
+      return;
+    }
+    context.go(AppRoutes.errandStatus);
   }
-
-  /// La compra la paga el repartidor en el mostrador y el cliente se la
-  /// devuelve al recibirla, así que el pago EN LÍNEA no sirve: cobra un monto
-  /// fijo al pedir y el total sale del recibo. Si quedó elegido de un viaje
-  /// anterior, aquí se cae a efectivo (el servidor lo rechazaría).
-  static MetodoPago _metodoDeCompra(MetodoPago m) =>
-      m.exigePasarela ? MetodoPago.efectivo : m;
 
   @override
   Widget build(BuildContext context) {
@@ -246,6 +234,7 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
                           lng: _lng,
                         )),
                       ),
+                estudiante: _estudiante,
               );
               return CartSummary(
                 subtotal: cart.subtotal,
@@ -283,20 +272,23 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
           const SizedBox(height: AppConstants.spacingS),
           AddressAutocompleteField(
             controller: _direccion,
+            punto: (lat: _lat, lng: _lng),
             label: 'Dirección de entrega',
             hint: 'Carrera 6 # 4-20',
             requiredField: true,
-            onPlaceSelected: (p) {
+            onPlaceSelected: (p) => setState(() {
+              // Con setState: el domicilio depende del punto, y sin repintar
+              // la pantalla seguía enseñando el de la dirección anterior.
               _lat = p.lat;
               _lng = p.lng;
-            },
-            onManualEdit: () {
+            }),
+            onManualEdit: () => setState(() {
               // Si la reescribe a mano, el punto anterior deja de valer: es de
               // otra dirección, y mandar al repartidor ahí sería peor que no
               // mandarle ninguno.
               _lat = null;
               _lng = null;
-            },
+            }),
           ),
           const SizedBox(height: AppConstants.spacingM),
           TextField(
@@ -337,13 +329,13 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
           ),
           const SizedBox(height: AppConstants.spacingS),
           // La misma lista y la misma opción del checkout, sin el pago en
-          // línea (ver `_metodoDeCompra`).
+          // línea (ver `metodoAlRecibir`).
           for (final metodo in ref.watch(metodosDePagoProvider))
             if (!metodo.exigePasarela)
               OpcionMetodoPago(
                 metodo: metodo,
                 selected:
-                    _metodoDeCompra(ref.watch(metodoPagoEfectivoProvider)) == metodo,
+                    metodoAlRecibir(ref.watch(metodoPagoEfectivoProvider)) == metodo,
                 onTap: () {
                   // ignore: discarded_futures — se recuerda en segundo plano.
                   ref.read(metodoPagoProvider.notifier).elegir(metodo);

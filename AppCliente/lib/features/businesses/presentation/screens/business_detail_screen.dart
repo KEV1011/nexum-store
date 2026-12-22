@@ -158,7 +158,9 @@ class _DetailViewState extends ConsumerState<_DetailView>
   @override
   Widget build(BuildContext context) {
     final business = widget.business;
-    final cart = ref.watch(cartProvider);
+    final todo = ref.watch(cartProvider);
+    // Lo de ESTE local: puede haber pedidos armados en otros a la vez.
+    final cart = todo.de(business.id);
     final cartNotifier = ref.read(cartProvider.notifier);
 
     // Sin tildes ni mayúsculas, con el MISMO criterio que el buscador de la
@@ -267,7 +269,7 @@ class _DetailViewState extends ConsumerState<_DetailView>
                 child: BannerPromoTienda(
                   minimo: business.promoMinAmount!,
                   descuento: business.promoDiscount!,
-                  subtotal: cart.business?.id == business.id ? cart.subtotal : 0,
+                  subtotal: cart.subtotal,
                 ),
               ),
             ),
@@ -386,7 +388,7 @@ class _DetailViewState extends ConsumerState<_DetailView>
           ),
         ],
       ),
-      bottomNavigationBar: _CartBar(cart: cart),
+      bottomNavigationBar: _CartBar(cart: todo),
     );
   }
 }
@@ -496,7 +498,10 @@ class _RejillaProductos extends StatelessWidget {
                 );
               }
             },
-            onRemove: () => cartNotifier.removeOne(product.id),
+            onRemove: () => cartNotifier.removeOne(
+              product.id,
+              businessId: business.id,
+            ),
           );
         },
       ),
@@ -836,6 +841,7 @@ class _CartBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (cart.isEmpty) return const SizedBox.shrink();
+    final locales = cart.locales;
 
     return SafeArea(
       child: Padding(
@@ -853,7 +859,7 @@ class _CartBar extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    '${cart.totalItems}',
+                    '${locales.fold(0, (n, c) => n + c.totalItems)}',
                     style: const TextStyle(
                       fontFamily: 'Inter',
                       fontWeight: FontWeight.w700,
@@ -862,9 +868,15 @@ class _CartBar extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppConstants.spacingM),
-                const Text('Ver carrito'),
+                Text(
+                  locales.length > 1
+                      ? 'Ver carrito (${locales.length} locales)'
+                      : 'Ver carrito',
+                ),
                 const Spacer(),
-                Text(CurrencyFormatter.format(cart.subtotal)),
+                Text(CurrencyFormatter.format(
+                    locales.fold(0, (t, c) => t + c.subtotal),
+                  )),
               ],
             ),
           ),

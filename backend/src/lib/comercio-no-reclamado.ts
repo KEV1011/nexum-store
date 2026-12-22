@@ -27,6 +27,7 @@
 //     poder quedarse con el portal cuando diga que sí. Sin esa puerta esto no
 //     es una estrategia comercial, es un problema.
 
+import { nombreConTipo } from './nombre-con-tipo';
 import { saneaMetodoPago } from './metodos-pago';
 
 /** Lo mínimo que hace falta saber del comercio para decidir cómo se pide. */
@@ -66,6 +67,9 @@ export function atiendeDirecto(c: { claimed: boolean; unpaidSince?: Date | null 
  */
 export const CODIGO_COMPRAR_POR_MANDADO = 'comprar_por_mandado';
 
+/** El reverso: se pidió como compra y el local SÍ atiende directo. */
+export const CODIGO_PEDIR_DIRECTO = 'pedir_directo';
+
 export class ComercioSinPortalError extends Error {
   readonly code = CODIGO_COMPRAR_POR_MANDADO;
 }
@@ -73,6 +77,8 @@ export class ComercioSinPortalError extends Error {
 /** Una línea de la lista de compras, ya resuelta contra el catálogo. */
 export interface LineaDeCompra {
   nombre: string;
+  /** Sección de la carta: dice QUÉ es («Panzerottis») cuando el nombre no. */
+  seccion?: string | null | undefined;
   cantidad: number;
   /** Precio de referencia por unidad, tal como salió de la carta. */
   precioRef: number;
@@ -141,16 +147,23 @@ export function motivoParaNoPedirDirecto(c: ComercioParaPedir): string | null {
  * cuándo algo está raro— pero marcado como aproximado, para que no discuta
  * con el cajero un número que no salió de él.
  */
+const PREFIJO_COMPRA = 'Compra en ';
+
+/** ¿Este mandado es la compra de un carrito (y no un mandado escrito a mano)? */
+export function esCompraEnComercio(descripcion: string): boolean {
+  return descripcion.startsWith(PREFIJO_COMPRA) && descripcion.includes('\n• ');
+}
+
 export function listaDeCompra(
   comercio: string,
   lineas: LineaDeCompra[],
 ): string {
   const items = lineas.map((l) => {
     const nota = l.notas?.trim() ? ` (${l.notas.trim()})` : '';
-    return `• ${l.cantidad} × ${l.nombre}${nota} — aprox. $${miles(l.precioRef * l.cantidad)}`;
+    return `• ${l.cantidad} × ${nombreConTipo(l.nombre, l.seccion)}${nota} — aprox. $${miles(l.precioRef * l.cantidad)}`;
   });
   return [
-    `Compra en ${comercio}:`,
+    `${PREFIJO_COMPRA}${comercio}:`,
     ...items,
     '',
     'Los precios son aproximados (salieron de su carta). Paga lo que diga la '

@@ -20,6 +20,7 @@ import { productoVisible } from '../lib/campanas';
 import { prisma } from '../lib/prisma';
 import { domicilioDeTienda } from '../lib/tarifa-domicilio';
 import {
+  CODIGO_PEDIR_DIRECTO,
   atiendeDirecto,
   listaDeCompra,
   motivoParaNoComprar,
@@ -34,7 +35,12 @@ import { anclaDeCompra, localLejosDeLaEntrega, type OrigenAncla } from '../lib/u
 import { INTERCITY_CITY_COORDS } from '../config/constants';
 import type { BusinessCategory } from '@prisma/client';
 
-export class CompraError extends Error {}
+export class CompraError extends Error {
+  /** Con `code`, la app sabe qué hacer sin enseñarle el rechazo a nadie. */
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
 
 export interface ItemDeCompra {
   productId: string;
@@ -116,6 +122,7 @@ export async function comprarEnComercio(
   if (atiendeDirecto(negocio)) {
     throw new CompraError(
       `${negocio.name} recibe pedidos directamente: pídelo desde su catálogo.`,
+      CODIGO_PEDIR_DIRECTO,
     );
   }
   if (!Array.isArray(dto.items) || dto.items.length === 0) {
@@ -133,7 +140,7 @@ export async function comprarEnComercio(
     const p = await prisma.product.findUnique({
       where: { id: item.productId },
       select: {
-        businessId: true, name: true, price: true, isAvailable: true, campaignOnly: true,
+        businessId: true, name: true, category: true, price: true, isAvailable: true, campaignOnly: true,
         campaign: { select: { title: true, active: true, startsAt: true, endsAt: true } },
       },
     });
@@ -148,6 +155,7 @@ export async function comprarEnComercio(
     }
     lineas.push({
       nombre: p.name,
+      seccion: p.category,
       cantidad: Math.round(item.quantity),
       precioRef: p.price,
       notas: item.notes,

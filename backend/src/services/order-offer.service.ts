@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { NOTA_ESTUDIANTE } from './domicilio-distancia.service';
+import { nombreConTipo } from '../lib/nombre-con-tipo';
 import { metodoPorValor } from '../lib/metodos-pago';
 import { anclaDeCompra, localLejosDeLaEntrega } from '../lib/ubicacion-comercio';
 import { coordsOf, plazaDeCoordenadas } from './municipality.service';
@@ -63,7 +64,10 @@ export async function getOrderOfferInfo(orderId: string): Promise<{
     where: { id: orderId },
     include: {
       business: { select: { id: true, name: true, address: true, lat: true, lng: true, citySlug: true } },
-      lines: { select: { quantity: true, productName: true, optionsSummary: true, notes: true } },
+      lines: { select: {
+        quantity: true, productName: true, optionsSummary: true, notes: true,
+        product: { select: { category: true } },
+      } },
     },
   });
   if (!o) return null;
@@ -91,7 +95,7 @@ export async function getOrderOfferInfo(orderId: string): Promise<{
       deliveryFee: o.deliveryFee,
       itemsCount: o.lines.reduce((sum, l) => sum + l.quantity, 0),
       items: o.lines.map((l) => ({
-        name: l.productName,
+        name: nombreConTipo(l.productName, l.product?.category),
         quantity: l.quantity,
         ...(l.optionsSummary ? { options: l.optionsSummary } : {}),
         ...(l.notes ? { notes: l.notes } : {}),

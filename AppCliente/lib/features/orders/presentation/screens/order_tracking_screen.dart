@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:nexum_client/shared/services/cambio_entrega.dart';
 import 'package:nexum_client/shared/widgets/boton_chat.dart';
 import 'package:nexum_client/shared/widgets/driver_info_card.dart';
 import 'package:flutter/scheduler.dart';
@@ -163,6 +164,26 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
           ],
           const SizedBox(height: AppConstants.spacingL),
           _OrderSummary(order: order),
+          if (order.entregaEditable) ...[
+            const SizedBox(height: AppConstants.spacingS),
+            TextButton.icon(
+              onPressed: () => cambiarEntrega(
+                context,
+                ref,
+                tipo: TipoEntrega.orders,
+                id: order.id,
+                direccion: order.deliveryAddress,
+                lat: order.deliveryLat,
+                lng: order.deliveryLng,
+              ).then((n) {
+                if (n != null) {
+                  ref.read(ordersProvider.notifier).trackOrder(order.id);
+                }
+              }),
+              icon: const Icon(Icons.edit_location_alt_outlined, size: 20),
+              label: const Text('Cambiar dirección de entrega'),
+            ),
+          ],
           // Se puede cancelar mientras el repartidor no haya recogido el pedido.
           if (order.isActive &&
               order.status != CustomerOrderStatus.inTransit) ...[
@@ -890,6 +911,7 @@ class _TrackingMapState extends ConsumerState<_TrackingMap>
                 MarkerLayer(
                   markers: [
                     Marker(
+                      rotate: true,
                       point: _negocio,
                       width: MapPin.markerWidth,
                       height: MapPin.markerHeight,
@@ -900,6 +922,7 @@ class _TrackingMapState extends ConsumerState<_TrackingMap>
                       ),
                     ),
                     Marker(
+                      rotate: true,
                       point: _entrega,
                       width: MapPin.markerWidth,
                       height: MapPin.markerHeight,

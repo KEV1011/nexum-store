@@ -15,8 +15,15 @@
  *   local). Es lo único que el conductor necesita leer de reojo.
  * - El agua es más oscura que el suelo, para que el río de Pamplona no compita
  *   con las calles.
- * - Los puntos de interés se apagan casi por completo: un mapa de trabajo no
- *   necesita restaurantes marcados, y cada etiqueta de más tapa una calle.
+ * - Los puntos de interés SÍ se ven, apagados: en un pueblo la gente se ubica
+ *   por «el hospital» o «la plazuela», no por la nomenclatura. Se apagaban del
+ *   todo y el selector de dirección era un fondo liso sin una sola referencia.
+ *   Google decide cuántos caben según el zoom, así que no tapan las calles.
+ * - Las vías llevan regla propia para el RELLENO (`geometry.fill`) y los
+ *   edificios un tono distinto del suelo. Medido en una captura de zoom 17: el
+ *   94 % de los píxeles era el color del suelo, solo se leían los nombres. De
+ *   cerca Google dibuja la vía como un polígono entre manzanas, y con la vía,
+ *   la manzana y el edificio del mismo color no hay calle que ver.
  * - Se conservan las etiquetas de calles y localidades. Un mapa oscuro sin
  *   nombres es bonito y no sirve para llegar a ninguna parte.
  */
@@ -29,39 +36,59 @@ export const ESTILO_MAPA_OSCURO: ReadonlyArray<Record<string, unknown>> = [
   { elementType: 'labels.text.stroke', stylers: [{ color: '#1f2429' }] },
   { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
 
-  // Puntos de interés: fuera. Sobra ruido y tapan calles.
-  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+  // Manzanas y edificios: apenas más claros que el suelo, para que de cerca
+  // se vea la forma de la cuadra.
+  {
+    featureType: 'landscape.man_made',
+    elementType: 'geometry.fill',
+    stylers: [{ color: '#282f36' }],
+  },
+  {
+    featureType: 'landscape.man_made',
+    elementType: 'geometry.stroke',
+    stylers: [{ color: '#363f48' }],
+  },
+
+  // Puntos de interés: nombre e icono, en tono apagado.
+  { featureType: 'poi', elementType: 'geometry', stylers: [{ color: '#262d34' }] },
+  { featureType: 'poi', elementType: 'labels.text.fill', stylers: [{ color: '#b9a77c' }] },
+  { featureType: 'poi', elementType: 'labels.icon', stylers: [{ visibility: 'on' }] },
   {
     featureType: 'poi.park',
     elementType: 'geometry',
-    stylers: [{ color: '#232c26' }, { visibility: 'on' }],
+    stylers: [{ color: '#23332a' }],
   },
 
   // Vías, de más importante a menos. La autopista es la más clara.
   {
-    featureType: 'road.highway',
-    elementType: 'geometry',
-    stylers: [{ color: '#4a5560' }],
+    featureType: 'road',
+    elementType: 'geometry.fill',
+    stylers: [{ color: '#424d58' }],
+  },
+  {
+    featureType: 'road',
+    elementType: 'geometry.stroke',
+    stylers: [{ color: '#171b1f' }],
   },
   {
     featureType: 'road.highway',
-    elementType: 'geometry.stroke',
-    stylers: [{ color: '#2a3138' }],
+    elementType: 'geometry.fill',
+    stylers: [{ color: '#6d7c8a' }],
   },
   {
     featureType: 'road.arterial',
-    elementType: 'geometry',
-    stylers: [{ color: '#3a434c' }],
+    elementType: 'geometry.fill',
+    stylers: [{ color: '#566370' }],
   },
   {
     featureType: 'road.local',
-    elementType: 'geometry',
-    stylers: [{ color: '#2e353d' }],
+    elementType: 'geometry.fill',
+    stylers: [{ color: '#424d58' }],
   },
   {
     featureType: 'road',
     elementType: 'labels.text.fill',
-    stylers: [{ color: '#8d979f' }],
+    stylers: [{ color: '#c3ccd4' }],
   },
 
   // Tránsito y agua.

@@ -138,6 +138,10 @@ enum ErrandStatus {
 
   bool get canCancel =>
       this == ErrandStatus.searching || this == ErrandStatus.accepted;
+
+  /// Se puede corregir a dónde lo llevan hasta que el repartidor sale con él
+  /// (`estadosEditables` en `lib/cambio-entrega.ts`; el servidor decide).
+  bool get entregaEditable => canCancel || this == ErrandStatus.shopping;
 }
 
 // ── Entidad principal ─────────────────────────────────────────────────────────
@@ -162,6 +166,8 @@ class ErrandEntity {
     this.deliveryPin,
     this.driverCard,
     this.sinRepartidor = false,
+    this.dropoffLat,
+    this.dropoffLng,
   });
 
   /// El mandado tal como lo devuelve el servidor (`GET /client/errands/:id`).
@@ -193,6 +199,8 @@ class ErrandEntity {
       deliveryPin: j['deliveryPin'] as String?,
       driverCard: DriverCardInfo.fromJson(j),
       sinRepartidor: j['sinRepartidor'] == true,
+      dropoffLat: (j['dropoffLat'] as num?)?.toDouble(),
+      dropoffLng: (j['dropoffLng'] as num?)?.toDouble(),
     );
   }
 
@@ -201,6 +209,10 @@ class ErrandEntity {
   final String description;
   final String pickupAddress;
   final String dropoffAddress;
+
+  /// El punto de entrega. Null si la dirección se escribió a mano.
+  final double? dropoffLat;
+  final double? dropoffLng;
 
   /// Tarifa del servicio (lo que cobra el mensajero por hacer el encargo).
   final double serviceFee;
@@ -265,6 +277,8 @@ class ErrandEntity {
     String? deliveryPin,
     DriverCardInfo? driverCard,
     bool? sinRepartidor,
+    double? dropoffLat,
+    double? dropoffLng,
     /// Borra la ficha del conductor. Para cuando el servicio vuelve a buscar
     /// porque el conductor lo soltó: con el `??` de siempre, la ficha del que
     /// se fue seguiría en pantalla debajo de «Buscando conductor».
@@ -289,6 +303,8 @@ class ErrandEntity {
         deliveryPin: deliveryPin ?? this.deliveryPin,
         driverCard: sinConductor ? null : (driverCard ?? this.driverCard),
         sinRepartidor: sinRepartidor ?? this.sinRepartidor,
+        dropoffLat: dropoffLat ?? this.dropoffLat,
+        dropoffLng: dropoffLng ?? this.dropoffLng,
       );
 }
 

@@ -47,6 +47,28 @@ class PlaceDetails {
   final double lng;
 }
 
+/// Un lugar conocido cerca de un punto: el hospital, la plazuela, una tienda.
+class LugarCercano {
+  const LugarCercano({
+    required this.nombre,
+    required this.lat,
+    required this.lng,
+    required this.metros,
+  });
+
+  factory LugarCercano.fromJson(Map<String, dynamic> json) => LugarCercano(
+        nombre: json['nombre'] as String,
+        lat: (json['lat'] as num).toDouble(),
+        lng: (json['lng'] as num).toDouble(),
+        metros: (json['metros'] as num?)?.toInt() ?? 0,
+      );
+
+  final String nombre;
+  final double lat;
+  final double lng;
+  final int metros;
+}
+
 /// Ruta real entre dos puntos (distancia, duración y polyline).
 class RouteInfo {
   const RouteInfo({
@@ -135,6 +157,20 @@ class GeoService {
       return data?['address'] as String?;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Lugares conocidos cerca de un punto, del más cercano al más lejano. Vacío
+  /// ante cualquier fallo: ayudan a ubicarse, no son necesarios para marcar.
+  Future<List<LugarCercano>> lugaresCercanos(double lat, double lng) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/geo/nearby',
+        queryParameters: {'lat': lat, 'lng': lng},
+      );
+      return listaDeJson(res.data?['data'], LugarCercano.fromJson);
+    } catch (_) {
+      return const [];
     }
   }
 

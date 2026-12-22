@@ -1122,6 +1122,7 @@ class _LiveTripMapState extends ConsumerState<_LiveTripMap>
                   MarkerLayer(
                     markers: [
                       Marker(
+                        rotate: true,
                         point: origin,
                         width: MapPin.markerWidth,
                         height: MapPin.markerHeight,
@@ -1132,6 +1133,7 @@ class _LiveTripMapState extends ConsumerState<_LiveTripMap>
                         ),
                       ),
                       Marker(
+                        rotate: true,
                         point: destination,
                         width: MapPin.markerWidth,
                         height: MapPin.markerHeight,

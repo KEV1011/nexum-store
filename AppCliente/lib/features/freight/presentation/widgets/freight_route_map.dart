@@ -137,6 +137,7 @@ class _FreightRouteMapState extends ConsumerState<FreightRouteMap> {
               MarkerLayer(
                 markers: [
                   Marker(
+                    rotate: true,
                     point: origin,
                     width: MapPin.markerWidth,
                     height: MapPin.markerHeight,
@@ -147,6 +148,7 @@ class _FreightRouteMapState extends ConsumerState<FreightRouteMap> {
                     ),
                   ),
                   Marker(
+                    rotate: true,
                     point: dest,
                     width: MapPin.markerWidth,
                     height: MapPin.markerHeight,

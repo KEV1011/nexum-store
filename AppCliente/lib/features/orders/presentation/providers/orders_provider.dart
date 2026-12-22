@@ -311,6 +311,9 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         // mueve al repartidor en el mapa. El WS no la trae; se conserva.
         businessLat: (payload['businessLat'] as num?)?.toDouble() ?? order.businessLat,
         businessLng: (payload['businessLng'] as num?)?.toDouble() ?? order.businessLng,
+        deliveryAddress: payload['deliveryAddress'] as String?,
+        deliveryFee: (payload['deliveryFee'] as num?)?.toDouble(),
+        totalCobrado: (payload['total'] as num?)?.toDouble(),
         deliveryLat: (payload['deliveryLat'] as num?)?.toDouble() ?? order.deliveryLat,
         deliveryLng: (payload['deliveryLng'] as num?)?.toDouble() ?? order.deliveryLng,
         driverLat: (payload['driverLat'] as num?)?.toDouble() ?? order.driverLat,

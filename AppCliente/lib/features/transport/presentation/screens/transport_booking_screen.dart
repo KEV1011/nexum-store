@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:nexum_client/app/router/app_router.dart';
@@ -15,6 +14,7 @@ import 'package:nexum_client/core/network/api_client.dart';
 import 'package:nexum_client/core/services/geo_service.dart';
 import 'package:nexum_client/shared/widgets/declaracion_envio.dart';
 import 'package:nexum_client/core/ubicacion/ubicacion_gate.dart';
+import 'package:nexum_client/core/ubicacion/ubicacion_precisa.dart';
 import 'package:nexum_client/core/utils/currency_formatter.dart';
 import 'package:nexum_client/core/utils/safe_back.dart';
 import 'package:nexum_client/features/addresses/domain/entities/address_entity.dart';
@@ -716,6 +716,7 @@ class _TransportBookingScreenState
     return [
       AddressAutocompleteField(
         controller: _originCtrl,
+        punto: (lat: _originLat, lng: _originLng),
         label: 'Origen',
         hint: '¿Desde dónde saldrás?',
         requiredField: true,
@@ -761,6 +762,7 @@ class _TransportBookingScreenState
       ),
       AddressAutocompleteField(
         controller: _destCtrl,
+        punto: (lat: _destLat, lng: _destLng),
         label: 'Destino',
         hint: '¿A dónde vas?',
         requiredField: true,
@@ -948,7 +950,11 @@ class _TransportBookingScreenState
           : await Ubicacion.pedir(context);
       if (!hayPermiso) return;
       if (!mounted) return;
-      final pos = await Geolocator.getCurrentPosition();
+      // La mejor lectura en unos segundos, no la primera: esa suele ser la de
+      // la antena y dejaba la recogida a varias cuadras.
+      final pos = await ubicacionAfinada(
+        limite: const Duration(seconds: 8),
+      ).last;
       if (!mounted) return;
       setState(() {
         _originLat = pos.latitude;

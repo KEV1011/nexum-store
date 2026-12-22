@@ -134,6 +134,11 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
       // Cada actualización trae el estado completo: si no viene la marca, la
       // búsqueda está viva (o el mandado ya tiene quién lo haga).
       sinRepartidor: dto['sinRepartidor'] == true,
+      // La entrega se puede corregir después de pedir, y con ella el valor.
+      dropoffAddress: dto['dropoffAddress'] as String?,
+      dropoffLat: (dto['dropoffLat'] as num?)?.toDouble(),
+      dropoffLng: (dto['dropoffLng'] as num?)?.toDouble(),
+      serviceFee: (dto['serviceFee'] as num?)?.toDouble(),
     );
 
     if (status == ErrandStatus.delivered) {

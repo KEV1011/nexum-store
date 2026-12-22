@@ -119,6 +119,7 @@ class _RutaPuestosMapState extends State<RutaPuestosMap> {
               MarkerLayer(
                 markers: [
                   Marker(
+                    rotate: true,
                     point: origen,
                     width: MapPin.markerWidth,
                     height: MapPin.markerHeight,
@@ -129,6 +130,7 @@ class _RutaPuestosMapState extends State<RutaPuestosMap> {
                     ),
                   ),
                   Marker(
+                    rotate: true,
                     point: destino,
                     width: MapPin.markerWidth,
                     height: MapPin.markerHeight,
@@ -142,6 +144,7 @@ class _RutaPuestosMapState extends State<RutaPuestosMap> {
                   // el taxista busca, y la del autor cae sobre el origen.
                   for (var i = 0; i < widget.recogidas.length; i++)
                     Marker(
+                      rotate: true,
                       point: LatLng(widget.recogidas[i].lat, widget.recogidas[i].lng),
                       width: MapPin.markerWidth,
                       height: MapPin.markerHeight,

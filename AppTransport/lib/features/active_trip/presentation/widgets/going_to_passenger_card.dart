@@ -434,7 +434,9 @@ class _EnviosPickupInfo extends StatelessWidget {
                   Text(
                     'Al llegar: fotografía el pedido',
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: accent.withValues(alpha: 0.8),
+                      // El verde de envíos es casi negro: sobre la tarjeta
+                      // oscura la instrucción no se leía.
+                      color: context.textPrimaryColor,
                       fontWeight: FontWeight.w600,
                       fontSize: 11.5,
                     ),

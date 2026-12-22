@@ -281,6 +281,7 @@ export type WsMessageType =
   | 'order_rejected'
   | 'order_status'
   | 'order_status_ack'
+  | 'entrega_cambiada' // server → driver: el cliente corrigió a dónde se lleva
   | 'order_cancelled' // server → driver: el cliente canceló el pedido
   // Intercity messages
   | 'subscribe_intercity'
@@ -1246,6 +1247,9 @@ export interface ClientErrandDTO extends DriverCardFields {
   description: string;
   pickupAddress: string;
   dropoffAddress: string;
+  /** Punto de entrega, si se conoce: para corregirlo desde donde está. */
+  dropoffLat?: number;
+  dropoffLng?: number;
   serviceFee: number;
   purchaseBudget?: number;
   actualPurchaseCost?: number;

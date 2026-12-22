@@ -451,6 +451,7 @@ class _MapaViajeState extends ConsumerState<_MapaViaje> {
             MarkerLayer(
               markers: [
                 Marker(
+                  rotate: true,
                   point: ps.first,
                   width: MapPin.markerWidth,
                   height: MapPin.markerHeight,
@@ -458,6 +459,7 @@ class _MapaViajeState extends ConsumerState<_MapaViaje> {
                   child: const MapPin(color: Color(0xFF16A34A), icon: Icons.trip_origin),
                 ),
                 Marker(
+                  rotate: true,
                   point: ps.last,
                   width: MapPin.markerWidth,
                   height: MapPin.markerHeight,
@@ -466,6 +468,7 @@ class _MapaViajeState extends ConsumerState<_MapaViaje> {
                 ),
                 if (recogida != null)
                   Marker(
+                    rotate: true,
                     point: recogida,
                     width: MapPin.markerWidth,
                     height: MapPin.markerHeight,

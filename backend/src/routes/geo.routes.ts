@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { acortarDireccion } from '../lib/direccion-legible';
 import { prisma } from '../lib/prisma';
-import { listMunicipalities, zonaDeCoordenadas } from '../services/municipality.service';
+import { listMunicipalities, nombreMunicipioSync, plazaDeCoordenadas, zonaDeCoordenadas } from '../services/municipality.service';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../config/constants';
 import { emitirTilePase, verificarTilePase, TILE_TICKET_TTL_S } from '../lib/tile-ticket';
@@ -15,9 +15,11 @@ import {
   geoHealth,
   fetchMapTile,
   isGeoConfigured,
+  lugaresCercanos,
   GeoError,
 } from '../services/geo.service';
 import { normalizaDireccion } from '../lib/direccion-colombiana';
+import { masCercanos } from '../lib/lugares';
 
 const router = Router();
 
@@ -190,7 +192,7 @@ router.get('/tile/:z/:x/:y', async (req: Request, res: Response) => {
     return;
   }
   try {
-    const tile = await fetchMapTile(z, x, y);
+    const tile = await fetchMapTile(z, x, y, req.query['hd'] === '1');
     res.setHeader('Content-Type', tile.contentType);
     // La imagen de una calle no cambia de un día para otro. Estaba en 1 día;
     // 30 y `immutable` para que ni el teléfono ni ningún proxy intermedio la
@@ -243,7 +245,8 @@ router.get('/autocomplete', async (req, res) => {
   const lat = req.query['lat'] ? parseFloat(req.query['lat'] as string) : undefined;
   const lng = req.query['lng'] ? parseFloat(req.query['lng'] as string) : undefined;
   try {
-    const suggestions = await autocomplete(input, lat, lng);
+    const plaza = lat !== undefined && lng !== undefined ? await plazaDeCoordenadas(lat, lng) : null;
+    const suggestions = await autocomplete(input, lat, lng, nombreMunicipioSync(plaza) ?? undefined);
     res.json({ success: true, data: suggestions });
   } catch (err) {
     handleGeoError(res, err);
@@ -306,6 +309,22 @@ router.get('/reverse', async (req, res) => {
     // Calle y ciudad: el departamento y el país solo alargan lo que ve el
     // conductor y lo que queda en el historial.
     res.json({ success: true, data: { address: address ? acortarDireccion(address) : address } });
+  } catch (err) {
+    handleGeoError(res, err);
+  }
+});
+
+// GET /geo/nearby?lat=&lng= — lugares conocidos cerca del punto, del más
+// cercano al más lejano. Es ayuda para ubicarse: sin ella el selector sigue.
+router.get('/nearby', async (req, res) => {
+  const lat = parseFloat(req.query['lat'] as string);
+  const lng = parseFloat(req.query['lng'] as string);
+  if (Number.isNaN(lat) || Number.isNaN(lng)) {
+    res.status(400).json({ success: false, error: 'lat and lng are required' });
+    return;
+  }
+  try {
+    res.json({ success: true, data: masCercanos(await lugaresCercanos(lat, lng), { lat, lng }) });
   } catch (err) {
     handleGeoError(res, err);
   }

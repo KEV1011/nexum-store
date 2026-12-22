@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'package:nexum_driver/shared/models/entrega_vigente.dart';
 import 'package:nexum_driver/core/config/api_config.dart';
 import 'package:nexum_driver/core/constants/app_constants.dart';
 import 'package:nexum_driver/core/domain/work_mode.dart';
@@ -87,6 +88,8 @@ class DriverWsService {
   final _tripCancelCtrl = StreamController<String>.broadcast();
   final _errandCancelCtrl = StreamController<String>.broadcast();
   final _orderCancelCtrl = StreamController<String>.broadcast();
+  final _entregaCtrl = StreamController<EntregaVigente>.broadcast();
+  final _entregas = <String, EntregaVigente>{};
   /// Rechazos del PIN de custodia (mensaje en español listo para mostrar).
   final _custodyPinErrorCtrl = StreamController<String>.broadcast();
   /// Reservas: «tu reserva empieza ahora» y «se te liberó por no aparecer».
@@ -132,6 +135,13 @@ class DriverWsService {
   /// Emits the `orderId` from every `order_cancelled` server message (el cliente
   /// canceló el pedido antes de que el repartidor lo recogiera).
   Stream<String> get orderCancellations => _orderCancelCtrl.stream;
+
+  /// El cliente corrigió a dónde se lleva un encargo.
+  Stream<EntregaVigente> get cambiosDeEntrega => _entregaCtrl.stream;
+
+  /// La última entrega que dijo el servidor para ese encargo. Se guarda porque
+  /// llega justo al aceptar, antes de que exista la pantalla del viaje.
+  EntregaVigente? entregaDe(String id) => _entregas[id];
 
   /// Emite cuando el backend rechaza el PIN: el servicio no avanzó de estado.
   Stream<String> get custodyPinErrors => _custodyPinErrorCtrl.stream;
@@ -681,6 +691,13 @@ class DriverWsService {
         case 'order_cancelled':
           final orderId = msg['orderId'] as String?;
           if (orderId != null) _orderCancelCtrl.add(orderId);
+
+        case 'entrega_cambiada':
+          final e = EntregaVigente.fromJson(msg);
+          if (e != null) {
+            _entregas[e.id] = e;
+            _entregaCtrl.add(e);
+          }
 
         // La reserva que apartó con antelación llegó a su hora (o se le
         // liberó por no dar señales). El servidor ya la pasó a viaje aceptado;

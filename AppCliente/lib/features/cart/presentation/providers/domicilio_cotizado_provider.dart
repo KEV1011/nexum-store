@@ -22,19 +22,23 @@ final domicilioCotizadoProvider = FutureProvider.autoDispose
 
 /// Qué enseñar en el renglón «Domicilio»: el valor, o por qué todavía no hay.
 class DomicilioAMostrar {
-  const DomicilioAMostrar(this.valor, this.nota);
+  const DomicilioAMostrar(this.valor, this.nota, {this.motivo});
 
   /// Null = todavía no se sabe; entonces se enseña [nota].
   final double? valor;
   final String? nota;
+
+  /// Por qué no se puede entregar ahí, completo.
+  final String? motivo;
 }
 
 /// Decide el renglón del domicilio. Con tarifa fija (el local no cobra por
 /// distancia) el valor del local ya es el real y se enseña tal cual.
 DomicilioAMostrar domicilioAMostrar(
   BusinessEntity? negocio,
-  AsyncValue<CotizacionEnvio?> cotizacion,
-) {
+  AsyncValue<CotizacionEnvio?> cotizacion, {
+  bool estudiante = false,
+}) {
   if (negocio == null) return const DomicilioAMostrar(0, null);
   if (!negocio.domicilioDesde) {
     return DomicilioAMostrar(negocio.deliveryFee, null);
@@ -48,9 +52,12 @@ DomicilioAMostrar domicilioAMostrar(
         return const DomicilioAMostrar(null, 'Se calcula con tu dirección');
       }
       if (!q.puedePedir) {
-        return const DomicilioAMostrar(null, 'Revisa tu dirección');
+        return DomicilioAMostrar(null, 'Revisa tu dirección', motivo: q.rechazo);
       }
-      return DomicilioAMostrar(q.deliveryFee, null);
+      return DomicilioAMostrar(
+        estudiante ? q.deliveryFeeEstudiante ?? q.deliveryFee : q.deliveryFee,
+        null,
+      );
     },
   );
 }

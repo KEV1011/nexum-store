@@ -14,7 +14,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { LruCache } from '../lib/lru-cache';
-import { normalizaDireccion } from '../lib/direccion-colombiana';
+import { normalizaDireccion, pareceDireccion } from '../lib/direccion-colombiana';
+import { celdaDe, idDePunto, lugaresDeGoogle, mejorDireccion, puntoDeId, puntoExacto, type LugarCercano } from '../lib/lugares';
 import { ESTILO_MAPA_OSCURO } from '../config/estilo-mapa';
 import { LIMITES, traerConLimite, motivoDeFallo } from '../lib/fetch-con-limite';
 
@@ -273,8 +274,16 @@ export async function autocomplete(
   input: string,
   lat?: number,
   lng?: number,
+  ciudad?: string,
 ): Promise<PlaceSuggestion[]> {
-  const json = await _googleFetch(
+  // «Calle 6 # 3-40» no la predice Places casi nunca: se resuelve aparte y va
+  // de primera. Llega como una sugerencia más, así que sirve también a las
+  // apps ya instaladas.
+  const [exacta, json] = await Promise.all([
+    pareceDireccion(input) && /\d\D+\d/.test(input)
+      ? _direccionExacta(input, ciudad ?? 'Pamplona', lat ?? DEFAULT_LAT, lng ?? DEFAULT_LNG)
+      : Promise.resolve(null),
+    _googleFetch(
     'https://places.googleapis.com/v1/places:autocomplete',
     {
       method: 'POST',
@@ -294,10 +303,11 @@ export async function autocomplete(
         },
       },
     },
-  );
+    ),
+  ]);
 
   const suggestions = (json['suggestions'] ?? []) as Array<Record<string, unknown>>;
-  const results: PlaceSuggestion[] = [];
+  const results: PlaceSuggestion[] = exacta ? [exacta] : [];
   for (const s of suggestions) {
     const p = s['placePrediction'] as Record<string, unknown> | undefined;
     if (!p) continue;
@@ -315,6 +325,58 @@ export async function autocomplete(
   return results;
 }
 
+async function _direccionExacta(
+  texto: string,
+  ciudad: string,
+  lat: number,
+  lng: number,
+): Promise<PlaceSuggestion | null> {
+  const r = await _geocodificar(texto, ciudad);
+  const punto = r ? puntoExacto(r, { lat, lng }) : null;
+  if (!punto) return null;
+  const canonica = normalizaDireccion(texto);
+  return {
+    placeId: idDePunto(punto),
+    description: `${canonica}, ${ciudad}`,
+    mainText: canonica,
+    secondaryText: ciudad,
+  };
+}
+
+// ─── Lugares conocidos cerca de un punto (Places New, searchNearby) ──────────
+//
+// En un pueblo la gente se ubica por «el hospital» o «la plazuela Bolívar». La
+// consulta se paga, así que se pregunta por CELDA (~110 m) y se guarda una
+// semana: mover el pin dentro de la misma cuadra no vuelve a costar.
+const _cercanosCache = new LruCache<LugarCercano[]>(2000, 7 * 24 * 60 * 60 * 1000);
+const RADIO_CERCANOS_M = 220;
+
+export async function lugaresCercanos(lat: number, lng: number): Promise<LugarCercano[]> {
+  const celda = celdaDe(lat, lng);
+  const guardados = _cercanosCache.get(celda.clave);
+  if (guardados) return guardados;
+  const json = await _googleFetch('https://places.googleapis.com/v1/places:searchNearby', {
+    method: 'POST',
+    limiteMs: LIMITES.INTERACTIVO,
+    fieldMask: 'places.id,places.displayName,places.location,places.primaryType',
+    body: {
+      languageCode: 'es',
+      regionCode: 'CO',
+      maxResultCount: 15,
+      rankPreference: 'POPULARITY',
+      locationRestriction: {
+        circle: {
+          center: { latitude: celda.lat, longitude: celda.lng },
+          radius: RADIO_CERCANOS_M,
+        },
+      },
+    },
+  });
+  const lugares = lugaresDeGoogle(json);
+  _cercanosCache.set(celda.clave, lugares);
+  return lugares;
+}
+
 // ─── Place Details (New) ──────────────────────────────────────────────────────
 
 export interface PlaceDetails {
@@ -325,6 +387,9 @@ export interface PlaceDetails {
 }
 
 export async function placeDetails(placeId: string): Promise<PlaceDetails> {
+  // Una dirección que resolvimos nosotros: el punto ya viaja en el id.
+  const propio = puntoDeId(placeId);
+  if (propio) return { placeId, address: '', ...propio };
   const json = await _googleFetch(
     `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=es`,
     { fieldMask: 'id,formattedAddress,location', limiteMs: LIMITES.INTERACTIVO },
@@ -348,7 +413,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string |
   const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
   url.searchParams.set('latlng', `${lat},${lng}`);
   url.searchParams.set('language', 'es');
-  url.searchParams.set('result_type', 'street_address|route|neighborhood');
+  url.searchParams.set('result_type', 'street_address|premise|intersection|route|neighborhood');
   url.searchParams.set('key', GOOGLE_MAPS_API_KEY);
 
   let res: Response;
@@ -363,7 +428,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string |
   if (status === 'ZERO_RESULTS') return null;
   if (status !== 'OK') throw new GeoError(`Reverse geocode failed: ${status}`);
   const results = json['results'] as Array<Record<string, unknown>>;
-  return (results[0]?.['formatted_address'] as string | undefined) ?? null;
+  return mejorDireccion(results, { lat, lng });
 }
 
 /**
@@ -377,6 +442,18 @@ export async function geocodeAddress(
   address: string,
   city?: string,
 ): Promise<{ lat: number; lng: number } | null> {
+  const r = await _geocodificar(address, city);
+  const loc = (r?.['geometry'] as Record<string, unknown> | undefined)?.['location'] as
+    | { lat: number; lng: number }
+    | undefined;
+  return loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng) ? loc : null;
+}
+
+/** El primer resultado de Google para una dirección escrita, o null ante cualquier fallo. */
+async function _geocodificar(
+  address: string,
+  city?: string,
+): Promise<Record<string, unknown> | null> {
   if (!isGeoConfigured() || !address.trim()) return null;
   // La dirección va en forma canónica: el dueño la escribe como está en el
   // recibo («carrera 4a#10-53») y así Google la resuelve mucho peor.
@@ -399,11 +476,7 @@ export async function geocodeAddress(
     if (!res.ok) return null;
     const json = (await res.json()) as Record<string, unknown>;
     if (json['status'] !== 'OK') return null;
-    const results = json['results'] as Array<Record<string, unknown>>;
-    const loc = (results[0]?.['geometry'] as Record<string, unknown> | undefined)?.['location'] as
-      | { lat: number; lng: number }
-      | undefined;
-    return loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng) ? loc : null;
+    return (json['results'] as Array<Record<string, unknown>>)[0] ?? null;
   } catch {
     return null;
   }
@@ -515,8 +588,14 @@ interface MapSession {
   expiry: number;
 }
 
-let _mapSession: MapSession | null = null;
-let _mapSessionInFlight: Promise<string> | null = null;
+/**
+ * Dos sesiones: la normal (teselas de 256 px, la que piden las apps ya
+ * instaladas) y la de ALTA DENSIDAD (512 px por la misma cuadrícula). Con la
+ * segunda la app nueva pide UNA imagen nítida donde antes pedía cuatro del zoom
+ * siguiente, que además traían los nombres a la mitad de tamaño.
+ */
+const _mapSessions = new Map<boolean, MapSession>();
+const _mapSessionInFlight = new Map<boolean, Promise<string>>();
 
 /**
  * Cuerpo de `createSession`. Uno solo, usado por la sesión real Y por el
@@ -527,8 +606,9 @@ let _mapSessionInFlight: Promise<string> | null = null;
  * sesión se cachea ~2 semanas en memoria, un cambio de estilo se ve tras el
  * siguiente redespliegue.
  */
-export function _cuerpoSesionMapa(): Record<string, unknown> {
+export function _cuerpoSesionMapa(hd = false): Record<string, unknown> {
   return {
+    ...(hd ? { scale: 'scaleFactor2x', highDpi: true } : {}),
     mapType: 'roadmap',
     language: 'es-419',
     region: 'CO',
@@ -536,7 +616,7 @@ export function _cuerpoSesionMapa(): Record<string, unknown> {
   };
 }
 
-async function _createMapSession(): Promise<string> {
+async function _createMapSession(hd: boolean): Promise<string> {
   // Esta llamada BLOQUEA todas las teselas: hay un `in-flight` compartido, así
   // que si se queda colgada no se dibuja un solo trozo de mapa en ninguna app.
   const res = await traerConLimite(
@@ -544,7 +624,7 @@ async function _createMapSession(): Promise<string> {
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(_cuerpoSesionMapa()),
+      body: JSON.stringify(_cuerpoSesionMapa(hd)),
     },
     LIMITES.MAPA,
   );
@@ -557,19 +637,20 @@ async function _createMapSession(): Promise<string> {
   const expiry =
     parseInt((json['expiry'] as string | undefined) ?? '0', 10) ||
     Math.floor(Date.now() / 1000) + 3600;
-  _mapSession = { token, expiry };
+  _mapSessions.set(hd, { token, expiry });
   return token;
 }
 
-async function _getMapSession(): Promise<string> {
+async function _getMapSession(hd: boolean): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  if (_mapSession && _mapSession.expiry - 60 > now) return _mapSession.token;
-  if (!_mapSessionInFlight) {
-    _mapSessionInFlight = _createMapSession().finally(() => {
-      _mapSessionInFlight = null;
-    });
+  const viva = _mapSessions.get(hd);
+  if (viva && viva.expiry - 60 > now) return viva.token;
+  let pidiendo = _mapSessionInFlight.get(hd);
+  if (!pidiendo) {
+    pidiendo = _createMapSession(hd).finally(() => _mapSessionInFlight.delete(hd));
+    _mapSessionInFlight.set(hd, pidiendo);
   }
-  return _mapSessionInFlight;
+  return pidiendo;
 }
 
 export interface MapTile {
@@ -598,10 +679,10 @@ export function tileCacheSize(): number {
   return _tileCache.size;
 }
 
-export async function fetchMapTile(z: number, x: number, y: number): Promise<MapTile> {
+export async function fetchMapTile(z: number, x: number, y: number, hd = false): Promise<MapTile> {
   if (!isGeoConfigured()) throw new GeoError('Geo service not configured', 503);
 
-  const clave = `${z}/${x}/${y}`;
+  const clave = `${hd ? 'hd/' : ''}${z}/${x}/${y}`;
   const enCache = _tileCache.get(clave);
   if (enCache) return enCache;
 
@@ -612,14 +693,14 @@ export async function fetchMapTile(z: number, x: number, y: number): Promise<Map
     return traerConLimite(url, {}, LIMITES.MAPA);
   };
 
-  let session = await _getMapSession();
+  let session = await _getMapSession(hd);
   let res: Response;
   try {
     res = await doFetch(session);
     // Sesión expirada/invalidada por Google → recrear una vez.
     if (res.status === 401 || res.status === 403) {
-      _mapSession = null;
-      session = await _getMapSession();
+      _mapSessions.delete(hd);
+      session = await _getMapSession(hd);
       res = await doFetch(session);
     }
   } catch (err) {
