@@ -21,6 +21,17 @@ export const NOMBRE_DEL_ROL: Record<RolPortal, string> = {
   COCINA: 'Cocina',
 }
 
+/**
+ * El rol en las palabras de este negocio. «Cocina» no significa nada en una
+ * licorera: ahí quien prepara el pedido lo alista.
+ */
+export function rolEnEsteLocal(rol: RolPersonal, cocina: boolean): { nombre: string; hace: string } {
+  if (cocina) return { nombre: NOMBRE_DEL_ROL[rol], hace: QUE_HACE[rol] }
+  if (rol === 'COCINA') return { nombre: 'Alistador', hace: 'Solo el tablero de pedidos por alistar y marcarlos listos.' }
+  if (rol === 'CAJA') return { nombre: 'Caja', hace: 'La caja y los pedidos del día.' }
+  return { nombre: NOMBRE_DEL_ROL[rol], hace: QUE_HACE[rol] }
+}
+
 /** Lo que hace cada rol, dicho al dueño cuando elige. */
 export const QUE_HACE: Record<RolPersonal, string> = {
   ENCARGADO: 'Todo el portal menos los giros, tu clave y el equipo.',

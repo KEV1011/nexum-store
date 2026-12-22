@@ -390,8 +390,17 @@ Antojo? antojoDelLocal(BusinessEntity b) {
   return kAntojos.firstWhere((a) => a.clave == mayor.key);
 }
 
+/// ¿Este local vende comida PREPARADA, que es lo que se antoja?
+///
+/// Una carnicería tiene pollo crudo y una licorera, papas de paquete: sin esto
+/// salían en «Pollo» y «Salchipapas» a quien quería almorzar ya.
+bool vendePreparado(BusinessEntity b) =>
+    b.category == BusinessCategory.restaurant ||
+    b.category == BusinessCategory.other;
+
 /// Los platos de un local que son de ese antojo.
 List<ProductEntity> platosDelAntojo(BusinessEntity b, String clave) {
+  if (!vendePreparado(b)) return const [];
   final delLocal = antojoDelLocal(b);
   return [
     for (final p in b.products)
@@ -403,7 +412,7 @@ List<ProductEntity> platosDelAntojo(BusinessEntity b, String clave) {
 /// el orden del catálogo, para que no bailen entre aperturas).
 List<Antojo> antojosPresentes(List<BusinessEntity> comercios) {
   final locales = <String, int>{};
-  for (final b in comercios) {
+  for (final b in comercios.where(vendePreparado)) {
     final especialidad = antojoDelLocal(b);
     final delLocal = <String>{
       for (final p in b.products)

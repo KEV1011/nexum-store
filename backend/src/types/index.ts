@@ -368,11 +368,11 @@ export interface WsTripCancelledMessage {
  * reutilizó para la mercancía.
  */
 export type BusinessCategory =
-  | 'restaurant' | 'supermarket' | 'pharmacy' | 'store' | 'other';
+  | 'restaurant' | 'supermarket' | 'pharmacy' | 'store' | 'liquor' | 'butcher' | 'other';
 
 /** Las categorías válidas, para validar lo que llega de fuera. */
 export const BUSINESS_CATEGORIES: readonly BusinessCategory[] = [
-  'restaurant', 'supermarket', 'pharmacy', 'store', 'other',
+  'restaurant', 'supermarket', 'pharmacy', 'store', 'liquor', 'butcher', 'other',
 ] as const;
 
 export interface Business {
@@ -619,6 +619,10 @@ export interface ProductDTO {
   campaignOnly?: boolean;
   /** Nombre de la campaña, para la etiqueta del portal. */
   campaignTitle?: string;
+  /** Es licor: +18 en la app y cédula en la puerta. Ya resuelto (`esAlcohol`). */
+  alcohol?: boolean;
+  /** Lo que marcó el dueño. Ausente = no lo ha dicho y `alcohol` se dedujo. */
+  isAlcohol?: boolean;
 }
 
 // Payload para reemplazar TODAS las opciones de un producto de una vez (el
@@ -679,6 +683,8 @@ export interface CreateProductDTO {
   campaignId?: string | null;
   /** Solo existe mientras la campaña rige. Por defecto, sí. */
   campaignOnly?: boolean;
+  /** Es licor, dicho por el dueño. */
+  isAlcohol?: boolean;
 }
 
 export interface UpdateProductDTO {
@@ -718,6 +724,8 @@ export interface UpdateProductDTO {
   campaignId?: string | null;
   /** Solo existe mientras la campaña rige. Por defecto, sí. */
   campaignOnly?: boolean;
+  /** Es licor, dicho por el dueño. */
+  isAlcohol?: boolean;
 }
 
 export interface BusinessPublicDTO {
@@ -796,6 +804,8 @@ export interface BusinessPublicDTO {
 // Ajustes que el dueño edita desde el portal (perfil + vitrina).
 export interface BusinessSettingsDTO {
   name?: string;
+  /** El rubro del local: decide su catálogo, su portal y en qué filtro sale. */
+  category?: string;
   address?: string;
   phone?: string;
   whatsapp?: string;
@@ -871,6 +881,8 @@ export interface ClientPlaceOrderDTO {
 
   /** Marcó «Soy estudiante UP»: domicilio con tarifa de estudiante (con carnet). */
   estudianteUP?: boolean;
+  /** Declaró ser mayor de 18 años (solo se pregunta si el pedido lleva licor). */
+  mayorDeEdad?: boolean;
 
   /**
    * Con qué va a pagar. Los valores los define `lib/metodos-pago`, el MISMO
@@ -911,6 +923,8 @@ export interface ClientOrderSummaryDTO extends DriverCardFields {
    */
   intercityFee?: number;
   total: number;
+  /** Lleva licor: el repartidor pide la cédula al entregar. */
+  llevaLicor?: boolean;
   etaMinutes: number;
   /**
    * Cuándo se prometió la entrega, en ISO. Solo en envíos a otra ciudad.
@@ -1319,6 +1333,8 @@ export interface ErrandRequestDTO {
    */
   paymentNote?: string;
   cobraElRepartidor?: boolean;
+  /** Lleva licor: hay que ver la cédula de quien recibe. */
+  pideCedula?: boolean;
 }
 
 // ─── Intercity Bookings ───────────────────────────────────────────────────────

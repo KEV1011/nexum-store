@@ -13,6 +13,7 @@ import 'package:nexum_client/features/cart/presentation/providers/cart_provider.
 import 'package:nexum_client/features/cart/presentation/providers/domicilio_cotizado_provider.dart';
 import 'package:nexum_client/features/cart/presentation/providers/enviar_pedido.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/casilla_estudiante.dart';
+import 'package:nexum_client/features/cart/presentation/widgets/casilla_mayor_edad.dart';
 import 'package:nexum_client/features/orders/presentation/providers/compras_por_mandado_provider.dart';
 import 'package:nexum_client/features/payments/presentation/providers/payment_method_provider.dart';
 import 'package:nexum_client/features/payments/presentation/widgets/opcion_metodo_pago.dart';
@@ -35,6 +36,7 @@ class _PedidoVariosScreenState extends ConsumerState<PedidoVariosScreen> {
   final _direccion = TextEditingController();
   double? _lat;
   double? _lng;
+  bool _mayorDeEdad = false;
   bool _estudiante = false;
   bool _enviando = false;
 
@@ -66,6 +68,10 @@ class _PedidoVariosScreenState extends ConsumerState<PedidoVariosScreen> {
       );
 
   Future<void> _pedirTodo(List<CartState> locales) async {
+    if (locales.any((c) => c.llevaLicor) && !_mayorDeEdad) {
+      AppSnackbar.showError(context, kFaltaMayorDeEdad);
+      return;
+    }
     setState(() => _enviando = true);
     final fallos = <String>[];
     var hechos = 0;
@@ -78,6 +84,7 @@ class _PedidoVariosScreenState extends ConsumerState<PedidoVariosScreen> {
               entrega: (texto: _direccion.text.trim(), lat: _lat, lng: _lng),
               metodo: metodoAlRecibir(ref.read(metodoPagoEfectivoProvider)),
               estudiante: _estudiante,
+              mayorDeEdad: _mayorDeEdad,
             );
         hechos++;
         ref.read(cartProvider.notifier).quitarLocal(c.business!.id);
@@ -168,6 +175,13 @@ class _PedidoVariosScreenState extends ConsumerState<PedidoVariosScreen> {
             marcada: _estudiante,
             onCambio: (v) => setState(() => _estudiante = v),
           ),
+          if (locales.any((c) => c.llevaLicor)) ...[
+            const SizedBox(height: AppConstants.spacingS),
+            CasillaMayorEdad(
+              marcada: _mayorDeEdad,
+              onCambio: (v) => setState(() => _mayorDeEdad = v),
+            ),
+          ],
           const SizedBox(height: AppConstants.spacingL),
           const _Titulo('¿Cómo pagas?'),
           Text(

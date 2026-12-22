@@ -1,5 +1,6 @@
 'use client'
 
+import { plantillasDe } from '../../plantillas-opciones'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, Trash2, Loader2, Check, X, Layers, AlertTriangle } from 'lucide-react'
 
@@ -59,52 +60,6 @@ const GRUPO_NUEVO: Grupo = {
 }
 
 /**
- * Los tres grupos que tiene casi cualquier restaurante, ya configurados.
- *
- * El editor sabe hacer los tres, pero «obligatorio, mínimo 1, máximo 1, a $0»
- * no es como piensa el dueño en «el plato viene con papa o arroz»: piensa en
- * el ACOMPAÑAMIENTO. Con la plantilla solo escribe sus opciones. Las opciones
- * van vacías a propósito —salvo el ejemplo de la papa, que es el de casi todas
- * las cartas—: rellenarlas sería escribirle la carta al dueño, y un «Guardar»
- * distraído le ofrecería al cliente algo que el local no tiene.
- */
-const PLANTILLAS: ReadonlyArray<{ etiqueta: string; ayuda: string; grupo: Grupo }> = [
-  {
-    etiqueta: 'Acompañamiento a escoger',
-    ayuda: 'Viene con el plato: papa, arroz, patacón… El cliente escoge uno.',
-    grupo: {
-      name: 'Acompañamiento',
-      required: true,
-      minSelect: 1,
-      maxSelect: 1,
-      options: [{ name: 'Papa a la francesa', priceDelta: 0 }, { name: '', priceDelta: 0 }],
-    },
-  },
-  {
-    etiqueta: 'Adicionales que se cobran',
-    ayuda: 'Queso, huevo, tocineta… Se suman al precio.',
-    grupo: {
-      name: 'Adicionales',
-      required: false,
-      minSelect: 0,
-      maxSelect: 10,
-      options: [{ name: '', priceDelta: 0 }],
-    },
-  },
-  {
-    etiqueta: 'Tamaño',
-    ayuda: 'Personal, mediana, familiar… Se escoge uno.',
-    grupo: {
-      name: 'Tamaño',
-      required: true,
-      minSelect: 1,
-      maxSelect: 1,
-      options: [{ name: '', priceDelta: 0 }],
-    },
-  },
-]
-
-/**
  * La biblioteca de adiciones del negocio.
  *
  * POR QUÉ EXISTE. Un grupo de opciones colgaba de UN plato, así que las once
@@ -122,17 +77,22 @@ const PLANTILLAS: ReadonlyArray<{ etiqueta: string; ayuda: string; grupo: Grupo 
 export function AdicionesManager({
   token,
   secciones,
+  categoria,
   onAplicado,
   onCambio,
 }: {
   token: string
   secciones: string[]
+  /** El rubro del local: decide qué plantillas se proponen. */
+  categoria?: string | undefined
   onAplicado: () => void
   /** La biblioteca tal como queda tras cada carga o cambio. El formulario de
    *  «Agregar producto» la usa para ofrecer las adiciones con un toque, sin
    *  pedirla otra vez al servidor y sin quedarse con una copia vieja. */
   onCambio?: (grupos: Grupo[]) => void
 }) {
+  const plantillas = plantillasDe(categoria)
+  const comida = categoria === undefined || categoria === 'restaurant'
   const [grupos, setGrupos] = useState<Grupo[] | null>(null)
   useEffect(() => {
     if (grupos) onCambio?.(grupos)
@@ -242,11 +202,11 @@ export function AdicionesManager({
     <section className={`${TARJETA} mb-4 p-4`}>
       <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
         <Layers className="h-4 w-4 text-emerald-600" />
-        Acompañamientos, adiciones y tamaños
+        {comida ? 'Acompañamientos, adiciones y tamaños' : 'Opciones de tus productos'}
       </h2>
       <p className="mt-0.5 text-xs text-slate-500">
-        Créalos una vez y añádelos a los platos que quieras. El precio vive aquí:
-        si cambias el del aguacate, cambia en todos.
+        Créalas una vez y añádelas a los {comida ? 'platos' : 'productos'} que
+        quieras. El precio vive aquí: si lo cambias, cambia en todos.
       </p>
 
       {error && (
@@ -269,9 +229,9 @@ export function AdicionesManager({
 
       {grupos !== null && grupos.length === 0 && !editando && (
         <p className="mt-3 text-xs text-slate-500">
-          Todavía no tienes ninguno. Lo más común en un restaurante: el
-          acompañamiento que viene con el plato (papa, arroz…) y los adicionales
-          que se cobran.
+          {comida
+            ? 'Todavía no tienes ninguno. Lo más común en un restaurante: el acompañamiento que viene con el plato (papa, arroz…) y los adicionales que se cobran.'
+            : `Todavía no tienes ninguna. Lo más común en un local como el tuyo: ${plantillas.map((t) => t.etiqueta.toLowerCase()).join(' y ')}.`}
         </p>
       )}
 
@@ -348,7 +308,7 @@ export function AdicionesManager({
         <div className="mt-3">
           <p className="text-[11px] font-semibold text-slate-600">Crear:</p>
           <div className="mt-1 grid gap-2 sm:grid-cols-3">
-            {PLANTILLAS.map((p) => (
+            {plantillas.map((p) => (
               <button
                 key={p.etiqueta}
                 type="button"

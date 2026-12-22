@@ -5,11 +5,9 @@ import { BarcodeScanner } from './BarcodeScanner'
 import { CartaFoto } from './CartaFoto'
 import RevisarCatalogo from './RevisarCatalogo'
 import { CsvImport } from './CsvImport'
-import { PortalTabs } from '../PortalTabs'
+import { PortalShell } from '../PortalShell'
 import { AvisoCampanas, ElegirCampana, type Campana } from './CampanaDelProducto'
-import Link from 'next/link'
 import {
-  ArrowLeft,
   Plus,
   Loader2,
   Camera,
@@ -24,13 +22,15 @@ import {
   X,
   AlertTriangle,
   Layers,
+  FileSpreadsheet,
+  Sparkles,
 } from 'lucide-react'
 
 import { formatCOP } from '../../../moneda'
 import { etiquetaDeGrupo } from '../../../opciones-texto'
 import { AdicionesManager, type Grupo } from './AdicionesManager'
 import { AcompanamientosPanel } from './AcompanamientosPanel'
-import { CONTENEDOR, TARJETA } from '../../../ui'
+import { BOTON, CONTENEDOR, TARJETA } from '../../../ui'
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 
@@ -41,14 +41,10 @@ function resolveImg(url?: string): string | undefined {
   return `${BACKEND_URL}${url}`
 }
 
-// Sugerencias por defecto; el dueño puede escribir SUS propias secciones.
 import { MarcaDelLocal } from './MarcaDelLocal'
-import { perfilDe } from '../../perfil-catalogo'
+import { plantillasDe } from '../../plantillas-opciones'
+import { perfilDe, type PerfilCatalogo } from '../../perfil-catalogo'
 import { BACKEND_URL } from '../../../backend'
-const CATEGORIES = ['General', 'Entradas', 'Platos fuertes', 'Bebidas', 'Postres', 'Combos', 'Promociones']
-
-/** Unidades de venta para negocios que manejan inventario. */
-const UNIDADES = ['unidad', 'kg', 'g', 'libra', 'litro', 'ml', 'paquete'] as const
 
 /**
  * Los negocios con inventario (tienda de mercancía, supermercado, farmacia)
@@ -111,6 +107,9 @@ interface Product {
   imageUrl?: string
   isAvailable: boolean
   suggestAsAddon?: boolean
+  /** Es licor (ya resuelto por el servidor) y lo que marcó el dueño. */
+  alcohol?: boolean
+  isAlcohol?: boolean
   /** Campaña en la que está inscrito («Burger Show»). */
   campaignId?: string
   /** Solo existe mientras la campaña rige. */
@@ -467,11 +466,36 @@ function OptionsEditor({
   )
 }
 
+function SelectorUnidad({ perfil, value, onChange }: {
+  perfil: PerfilCatalogo; value: string; onChange: (u: string) => void
+}) {
+  // La que ya tenga el producto se ofrece aunque no sea de este rubro.
+  const unidades = perfil.unidades.includes(value) ? perfil.unidades : [value, ...perfil.unidades]
+  return (
+    <select className={INPUT} aria-label="Se vende por" value={value} onChange={(e) => onChange(e.target.value)}>
+      {unidades.map((u) => <option key={u} value={u}>Se vende por {u}</option>)}
+    </select>
+  )
+}
+
+function CasillaLicor({ marcada, onCambio }: { marcada: boolean; onCambio: (v: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl px-3 py-2.5 text-sm text-slate-700 ring-1 ring-slate-200">
+      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-600" checked={marcada} onChange={(e) => onCambio(e.target.checked)} />
+      <span>
+        <span className="font-semibold">Es licor (+18)</span>
+        <span className="block text-xs text-slate-500">El repartidor pide la cédula al entregar, y no se vende en ley seca.</span>
+      </span>
+    </label>
+  )
+}
+
 // ─── Product Card ─────────────────────────────────────────────────────────────
 
 function ProductCard({
   token,
   product,
+  perfil,
   campanas,
   onChanged,
   onDeleted,
@@ -480,6 +504,7 @@ function ProductCard({
 }: {
   token: string
   product: Product
+  perfil: PerfilCatalogo
   /** Las campañas en las que el local puede inscribir productos. */
   campanas: Campana[]
   onChanged: (p: Product) => void
@@ -513,7 +538,15 @@ function ProductCard({
   const [eCampana, setECampana] = useState(product.campaignId ?? '')
   const [eSoloEvento, setESoloEvento] = useState(product.campaignOnly ?? true)
 
-  type CuerpoPatch = Omit<Partial<Product>, 'compareAtPrice' | 'promoUntil' | 'campaignId'> & {
+  // Reponer existencias era imposible sin volver a escanear el producto.
+  const [eStock, setEStock] = useState(product.stock === undefined ? '' : String(product.stock))
+  const [eUnit, setEUnit] = useState(product.unit ?? perfil.unidades[0] ?? 'unidad')
+  const [eBarcode, setEBarcode] = useState(product.barcode ?? '')
+  const [eBrand, setEBrand] = useState(product.brand ?? '')
+  const [eLicor, setELicor] = useState(product.alcohol === true)
+
+  type CuerpoPatch = Omit<Partial<Product>, 'compareAtPrice' | 'promoUntil' | 'campaignId' | 'stock'> & {
+    stock?: number | null
     compareAtPrice?: string | number | null
     promoUntil?: string | null
     campaignId?: string | null
@@ -556,6 +589,15 @@ function ProductCard({
       // terminado haría que el servidor rechazara toda la edición.
       ...(eCampana !== (product.campaignId ?? '') && { campaignId: eCampana || null }),
       ...(eCampana && { campaignOnly: eSoloEvento }),
+      ...(perfil.existencias && {
+        // Vacío = dejar de llevar la cuenta de este producto.
+        stock: eStock.trim() === '' ? null : Number(eStock),
+        unit: eUnit,
+        barcode: eBarcode.trim(),
+      }),
+      ...(perfil.marca !== 'ninguno' && { brand: eBrand.trim() }),
+      // Solo si cambió: mandarlo siempre fijaría a mano lo que se deduce solo.
+      ...(eLicor !== (product.alcohol === true) && { isAlcohol: eLicor }),
     })
     if (ok) setEditing(false)
   }
@@ -676,6 +718,17 @@ function ProductCard({
                 <input className={INPUT} list="cat-list" value={eCategory} onChange={(e) => setECategory(e.target.value)} maxLength={40} placeholder="Sección" />
               </div>
               <CampoDescripcion value={eDescription} onChange={setEDescription} placeholder="Descripción o ingredientes" />
+              {perfil.existencias && (
+                <div className="grid grid-cols-2 gap-2">
+                  <input className={INPUT} value={eStock} onChange={(e) => setEStock(e.target.value.replace(/\D/g, ''))} inputMode="numeric" maxLength={7} aria-label="Existencias" placeholder="Existencias (vacío = sin contar)" />
+                  <SelectorUnidad perfil={perfil} value={eUnit} onChange={setEUnit} />
+                  <input className={INPUT} value={eBarcode} onChange={(e) => setEBarcode(e.target.value)} inputMode="numeric" maxLength={20} aria-label="Código de barras" placeholder="Código de barras" />
+                  {perfil.marca !== 'ninguno' && (
+                    <input className={INPUT} value={eBrand} onChange={(e) => setEBrand(e.target.value)} maxLength={40} aria-label="Marca" placeholder="Marca" />
+                  )}
+                </div>
+              )}
+              {perfil.preguntaLicor && <CasillaLicor marcada={eLicor} onCambio={setELicor} />}
               <ElegirCampana
                 campanas={campanas}
                 campanaId={eCampana}
@@ -719,6 +772,11 @@ function ProductCard({
                 </p>
                 {product.description ? (
                   <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{product.description}</p>
+                ) : null}
+                {product.alcohol ? (
+                  <span className="mt-1 mr-1 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                    Licor · +18
+                  </span>
                 ) : null}
                 {product.campaignTitle ? (
                   <span className="mt-1 inline-block rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
@@ -1035,19 +1093,25 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
   // Form de alta
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
-  const [category, setCategory] = useState(CATEGORIES[0])
+  const [category, setCategory] = useState('')
   const [description, setDescription] = useState('')
   // Inventario (solo visible en supermercado/farmacia/otro)
   const [barcode, setBarcode] = useState('')
   const [brand, setBrand] = useState('')
   const [model, setModel] = useState('')
   const [warranty, setWarranty] = useState('')
-  const [unit, setUnit] = useState<string>(UNIDADES[0])
+  const [unit, setUnit] = useState<string>('unidad')
   const [stock, setStock] = useState('')
   // Categoría del negocio: decide qué campos se muestran.
   const [bizCategory, setBizCategory] = useState<string | undefined>(undefined)
   // Todo lo que este local necesita ver, decidido en un solo sitio.
   const perfil = perfilDe(bizCategory)
+  // Lo que se marcó a mano. Sin tocarla, el servidor lo deduce del nombre.
+  const [licorNuevo, setLicorNuevo] = useState<boolean | null>(null)
+  // Qué herramienta está abierta. Con productos ya cargados todas nacen
+  // cerradas: la lista es lo que se viene a buscar, y el formulario de alta
+  // ocupaba la pantalla entera antes de llegar a ella.
+  const [panel, setPanel] = useState<'agregar' | 'importar' | 'revisar' | null>(null)
   const [escaneando, setEscaneando] = useState(false)
   const [busqueda, setBusqueda] = useState('')
   const [seccionFiltro, setSeccionFiltro] = useState('todas')
@@ -1081,7 +1145,7 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
         setPrice(String(existente.price))
         setCategory(existente.category)
         setBrand(existente.brand ?? '')
-        setUnit(existente.unit ?? UNIDADES[0])
+        setUnit(existente.unit ?? 'unidad')
         setStock(existente.stock !== undefined ? String(existente.stock) : '')
         setAvisoEscaner(
           `Ya tienes "${existente.name}". Ajusta el precio o las existencias y guarda para actualizarlo.`,
@@ -1188,7 +1252,11 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
       try {
         const res = await fetch(`${BACKEND_URL}/business/${token}/info`, { cache: 'no-store' })
         const json = (await res.json()) as { success: boolean; data?: { category?: string } }
-        if (json.success) setBizCategory(json.data?.category)
+        if (json.success) {
+          setBizCategory(json.data?.category)
+          // La carnicería vende por libra: que salga puesta.
+          setUnit(perfilDe(json.data?.category).unidades[0] ?? 'unidad')
+        }
       } catch {
         // Sin la categoría se muestra el formulario básico: nunca bloquea.
       }
@@ -1216,8 +1284,9 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
         body: JSON.stringify({
           name: name.trim(),
           price: priceNum,
-          category,
+          category: category.trim() || undefined,
           description: description.trim() || undefined,
+          ...(licorNuevo !== null && { isAlcohol: licorNuevo }),
           // La ficha se manda según el perfil, no según el inventario: son
           // dos cosas distintas y antes iban juntas.
           ...(perfil.marca !== 'ninguno' && { brand: brand.trim() || undefined }),
@@ -1250,9 +1319,9 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
         return json.error ?? 'No se pudo crear el producto.'
       }
       setProducts((prev) => [...prev, json.data as Product])
-      setName(''); setPrice(''); setDescription(''); setCategory(CATEGORIES[0])
+      setName(''); setPrice(''); setDescription(''); setCategory('')
       setBarcode(''); setBrand(''); setStock(''); setModel(''); setWarranty('')
-      setAdicionesNuevo([]); setEsAcompanamiento(false)
+      setAdicionesNuevo([]); setEsAcompanamiento(false); setLicorNuevo(null)
       setCampanaNuevo(''); setSoloEventoNuevo(true); setAntesNuevo('')
       return null
     } catch {
@@ -1321,7 +1390,8 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
 
   // Secciones = categorías por defecto + las que el dueño ya usó (sin repetir).
   const allCategories = Array.from(
-    new Set([...CATEGORIES, ...products.map((p) => p.category)]),
+    // Primero las suyas: son las que de verdad usa.
+    new Set([...products.map((p) => p.category), ...perfil.secciones]),
   )
 
   // Con cientos de referencias la lista completa deja de servir: se filtra por
@@ -1350,28 +1420,11 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
   // plato al principio sube su sección. El dueño ordena una lista, no dos.
   const sectionNames = Object.keys(grouped)
 
+  // Con el catálogo vacío, el formulario es lo primero que hace falta.
+  const panelAbierto = panel ?? (!loading && !error && products.length === 0 ? 'agregar' : null)
+
   return (
-    <div className="min-h-screen bg-slate-50">
-      {/* Header */}
-      <header className="bg-white border-b border-slate-200 sm:sticky sm:top-0 z-10">
-        <div className={`${CONTENEDOR} flex items-center gap-3 py-3 sm:py-4`}>
-          <Link href={`/negocio/${token}`} className="p-2 -ml-2 rounded-lg text-slate-500 hover:bg-slate-100">
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-emerald-700 flex items-center justify-center">
-              <Package className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <p className="font-bold text-slate-900 text-sm leading-tight">Mi catálogo</p>
-              <p className="text-xs text-slate-400">Productos que verá el cliente</p>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <PortalTabs token={token} activa="catalogo" />
-
+    <PortalShell token={token} activa="catalogo" titulo="Catálogo" subtitulo="Lo que ve tu cliente">
       <div className={`${CONTENEDOR} space-y-6 py-5 sm:py-6`}>
         <VistasCatalogo
           vista={vista}
@@ -1394,6 +1447,7 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
           <AdicionesManager
             token={token}
             secciones={sectionNames}
+            categoria={bizCategory}
             onAplicado={() => void load()}
             onCambio={alCambiarBiblioteca}
           />
@@ -1420,15 +1474,44 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
         {vista === 'productos' && (
         <>
         <AvisoCampanas campanas={campanas} />
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            aria-expanded={panelAbierto === 'agregar'}
+            onClick={() => setPanel(panelAbierto === 'agregar' ? null : 'agregar')}
+            className={BOTON.principal}
+          >
+            <Plus className="h-4 w-4" /> Agregar {perfil.articulo.uno}
+          </button>
+          {(perfil.cartaPorFoto || perfil.csvMasivo) && (
+            <button
+              type="button"
+              aria-expanded={panelAbierto === 'importar'}
+              onClick={() => setPanel(panelAbierto === 'importar' ? null : 'importar')}
+              className={BOTON.secundario}
+            >
+              {perfil.cartaPorFoto ? <Camera className="h-4 w-4" /> : <FileSpreadsheet className="h-4 w-4" />}
+              {perfil.cartaPorFoto ? 'Subir mi carta' : 'Subir desde Excel'}
+            </button>
+          )}
+          {products.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={panelAbierto === 'revisar'}
+              onClick={() => setPanel(panelAbierto === 'revisar' ? null : 'revisar')}
+              className={BOTON.secundario}
+            >
+              <Sparkles className="h-4 w-4" /> Revisar catálogo
+            </button>
+          )}
+        </div>
         {/* Alta */}
+        {panelAbierto === 'agregar' && (
         <form onSubmit={createProduct} className={`${TARJETA} p-5 space-y-3`}>
-          <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
-            <Plus className="w-4 h-4 text-emerald-600" />
-            Agregar producto
-          </h2>
+          <h2 className="font-semibold text-slate-900 text-sm">Agregar {perfil.articulo.uno}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input className={INPUT} placeholder="Nombre (ej: Hamburguesa clásica)" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-            <input className={INPUT} placeholder="Precio (ej: 18000)" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="numeric" maxLength={12} />
+            <input className={INPUT} placeholder={`Nombre (ej: ${perfil.ejemploNombre})`} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+            <input className={INPUT} placeholder={`Precio (ej: ${perfil.ejemploPrecio})`} value={price} onChange={(e) => setPrice(e.target.value)} inputMode="numeric" maxLength={12} />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
@@ -1443,7 +1526,7 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
           <CampoDescripcion
             value={description}
             onChange={setDescription}
-            placeholder="Descripción o ingredientes (opcional)"
+            placeholder={perfil.articulo.uno === 'plato' ? 'Descripción o ingredientes (opcional)' : 'Descripción (opcional)'}
           />
 
           {/* Las adiciones del plato, marcadas desde que nace. Solo donde el
@@ -1451,12 +1534,13 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
               aguacate»). */}
           {perfil.opciones ? (
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-slate-600">Adiciones de este plato</p>
+              <p className="text-xs font-semibold text-slate-600">
+                {perfil.articulo.uno === 'plato' ? 'Adiciones de este plato' : 'Opciones de este producto'}
+              </p>
               {biblioteca.length === 0 ? (
                 <p className="text-xs text-slate-500">
-                  Crea tus grupos de adiciones (ej: Adicionales, Salsas, Bebida
-                  del combo) en la pestaña «Adiciones» y aquí los marcas con un
-                  toque.
+                  Crea tus grupos (ej: {plantillasDe(bizCategory).map((t) => t.grupo.name).join(', ')}) en
+                  la pestaña «Adiciones» y aquí los marcas con un toque.
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-2">
@@ -1498,12 +1582,21 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
               onChange={(e) => setEsAcompanamiento(e.target.checked)}
             />
             <span>
-              <span className="font-semibold">Es una bebida o acompañamiento</span>
+              <span className="font-semibold">
+                {perfil.articulo.uno === 'plato' ? 'Es una bebida o acompañamiento' : 'Ofrecerlo al pagar'}
+              </span>
               <span className="block text-xs text-amber-800/80">
                 Se le ofrece al cliente antes de pagar («Acompaña tu pedido»).
               </span>
             </span>
           </label>
+
+          {perfil.preguntaLicor && (
+            <CasillaLicor
+              marcada={licorNuevo ?? bizCategory === 'liquor'}
+              onCambio={setLicorNuevo}
+            />
+          )}
 
           <ElegirCampana
             campanas={campanas}
@@ -1576,11 +1669,7 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <select className={INPUT} value={unit} onChange={(e) => setUnit(e.target.value)}>
-                  {UNIDADES.map((u) => (
-                    <option key={u} value={u}>Se vende por {u}</option>
-                  ))}
-                </select>
+                <SelectorUnidad perfil={perfil} value={unit} onChange={setUnit} />
                 <input
                   className={INPUT}
                   placeholder="Existencias (vacío = no controlar)"
@@ -1627,13 +1716,14 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
           </button>
           <p className="text-xs text-slate-400 text-center">La foto se agrega después, tocando la imagen del producto.</p>
         </form>
+        )}
 
         {/* Las dos formas de no teclear el catálogo, y NO son del mismo
             público — estaban juntas y por eso la carta por foto quedó oculta
             justo para los restaurantes, que son quienes tienen una carta
             impresa. Un supermercado recibe un CSV de su proveedor. */}
-        {(perfil.cartaPorFoto || perfil.csvMasivo) && (
-          <div className="mt-4 space-y-4">
+        {panelAbierto === 'importar' && (
+          <div className="space-y-4">
             {perfil.cartaPorFoto && (
               <CartaFoto token={token} onImported={() => void load()} />
             )}
@@ -1647,8 +1737,8 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
             nombre, mayúsculas, secciones repetidas y precios que no cuadran.
             Va para todo tipo de negocio: una sección escrita de dos formas o
             un precio con un cero de más le pasan igual a una tienda. */}
-        {!loading && products.length > 0 && (
-          <div className="mt-4 mb-4">
+        {panelAbierto === 'revisar' && (
+          <div>
             <RevisarCatalogo token={token} onAplicado={() => void load()} />
           </div>
         )}
@@ -1737,12 +1827,13 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
                   {section}
                   <span className="text-xs font-normal text-slate-400">({grouped[section].length})</span>
                 </h2>
-                <div className="space-y-3">
+                <div className="grid gap-3 xl:grid-cols-2 xl:items-start">
                   {grouped[section].map((p, i) => (
                     <ProductCard
                       key={p.id}
                       token={token}
                       product={p}
+                      perfil={perfil}
                       campanas={campanas}
                       onChanged={onChanged}
                       onDeleted={onDeleted}
@@ -1825,6 +1916,6 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
           aviso={guardado}
         />
       ) : null}
-    </div>
+    </PortalShell>
   )
 }

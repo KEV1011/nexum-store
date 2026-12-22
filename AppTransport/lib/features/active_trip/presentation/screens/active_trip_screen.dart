@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'package:nexum_driver/shared/widgets/aviso_cedula.dart';
 import 'package:nexum_driver/core/utils/rumbo_vehiculo.dart';
 import 'package:nexum_driver/app/theme/adaptive_colors.dart';
 import 'package:nexum_driver/app/theme/app_colors.dart';
@@ -1773,6 +1774,17 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
         ? _deliveryWorkMode(tripBeforeFinish.request)
         : WorkMode.pasajero;
 
+    // Licor: la cédula va PRIMERO. Después de la foto y el PIN el pedido ya
+    // está en la mano de quien lo recibe.
+    if (tripBeforeFinish?.request.pideCedula ?? false) {
+      final mayor = await confirmarCedula(context);
+      if (!mounted) return;
+      if (!mayor) {
+        _finishing = false;
+        return;
+      }
+    }
+
     // Para entregas (envío/pedido/mandado) pedimos la prueba de foto ANTES de
     // cerrar el viaje. Si cerráramos primero, `finishTrip()` deja el estado en
     // null y la pantalla navega a /home antes de que el conductor pueda
@@ -1821,6 +1833,8 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
             estadoMandado: 'delivered',
             fasePin: CustodyPinPhase.delivery,
             pin: pin,
+            // Se llegó hasta aquí: si llevaba licor, ya dijo que la revisó.
+            cedulaRevisada: tripBeforeFinish.request.pideCedula,
             alLiquidar: (l) => liquidacion = l,
           );
           if (!sigue) {
@@ -1951,6 +1965,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     required CustodyPinPhase? fasePin,
     String? pin,
     double? actualCost,
+    bool cedulaRevisada = false,
     void Function(LiquidacionViaje liquidacion)? alLiquidar,
   }) async {
     var pinActual = pin;
@@ -1961,6 +1976,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
             orderId: request.orderId!,
             estado: estadoPedido,
             pin: pinActual,
+            cedulaRevisada: cedulaRevisada,
           );
           final liq = paso.liquidacion;
           if (liq != null) alLiquidar?.call(liq);
@@ -1974,6 +1990,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
             estado: estadoMandado,
             actualCost: actualCost,
             pin: pinActual,
+            cedulaRevisada: cedulaRevisada,
           );
           final liq = paso.liquidacion;
           if (liq != null) alLiquidar?.call(liq);

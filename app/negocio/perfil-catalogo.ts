@@ -34,7 +34,21 @@
  */
 
 export type CategoriaComercio =
-  | 'restaurant' | 'supermarket' | 'pharmacy' | 'store' | 'other'
+  | 'restaurant' | 'supermarket' | 'pharmacy' | 'store' | 'liquor' | 'butcher' | 'other'
+
+/**
+ * Cómo se le pregunta el rubro al dueño: el registro y Ajustes enseñan ESTA
+ * lista. De lo concreto a lo genérico, con «Otro» al final porque es el cajón.
+ */
+export const TIPOS_DE_LOCAL: ReadonlyArray<{ value: CategoriaComercio; label: string }> = [
+  { value: 'restaurant', label: 'Restaurante / Comida' },
+  { value: 'store', label: 'Tienda / Almacén (ropa, tecnología, hogar)' },
+  { value: 'supermarket', label: 'Supermercado / Minimercado' },
+  { value: 'pharmacy', label: 'Farmacia / Droguería' },
+  { value: 'butcher', label: 'Carnicería / Charcutería' },
+  { value: 'liquor', label: 'Licorera / Cigarrería' },
+  { value: 'other', label: 'Otro' },
+]
 
 /** Qué se le pide a un producto de este tipo de local. */
 export type DatosDeMarca =
@@ -67,7 +81,19 @@ export interface PerfilCatalogo {
   seccion: { una: string; varias: string }
   /** El ejemplo del campo «sección», para que no haya que inventarlo. */
   ejemploSeccion: string
+  /** Secciones que se proponen al escribir. Las del dueño mandan. */
+  secciones: readonly string[]
+  /** Cómo se le dice a lo que vende: «plato», «producto», «corte». */
+  articulo: { uno: string; varios: string }
+  ejemploNombre: string
+  ejemploPrecio: string
+  /** En qué unidad se vende. La primera es la que sale puesta. */
+  unidades: readonly string[]
+  /** Pregunta por producto si es licor (decide la cédula y la ley seca). */
+  preguntaLicor: boolean
 }
+
+const PRODUCTO = { uno: 'producto', varios: 'productos' }
 
 const RESTAURANTE: PerfilCatalogo = {
   cartaPorFoto: true,
@@ -78,6 +104,13 @@ const RESTAURANTE: PerfilCatalogo = {
   marca: 'ninguno',
   seccion: { una: 'Sección de la carta', varias: 'Secciones' },
   ejemploSeccion: 'Hamburguesas, Bebidas, Postres',
+  secciones: ['General', 'Entradas', 'Platos fuertes', 'Bebidas', 'Postres', 'Combos', 'Promociones'],
+  articulo: { uno: 'plato', varios: 'platos' },
+  ejemploNombre: 'Hamburguesa clásica',
+  ejemploPrecio: '18000',
+  unidades: ['unidad'],
+  // Muchos restaurantes venden cerveza o cócteles en la misma carta.
+  preguntaLicor: true,
 }
 
 const SUPERMERCADO: PerfilCatalogo = {
@@ -89,6 +122,12 @@ const SUPERMERCADO: PerfilCatalogo = {
   marca: 'marca',
   seccion: { una: 'Pasillo', varias: 'Pasillos' },
   ejemploSeccion: 'Lácteos, Aseo, Bebidas',
+  secciones: ['General', 'Frutas y verduras', 'Lácteos y huevos', 'Granos y despensa', 'Panadería', 'Bebidas', 'Aseo', 'Mascotas', 'Licores'],
+  articulo: PRODUCTO,
+  ejemploNombre: 'Arroz Diana 1 kg',
+  ejemploPrecio: '5200',
+  unidades: ['unidad', 'libra', 'kg', 'paquete', 'litro', 'g', 'ml'],
+  preguntaLicor: true,
 }
 
 const TIENDA: PerfilCatalogo = {
@@ -102,6 +141,47 @@ const TIENDA: PerfilCatalogo = {
   marca: 'marca-modelo-garantia',
   seccion: { una: 'Departamento', varias: 'Departamentos' },
   ejemploSeccion: 'Electrodomésticos, Ropa, Hogar',
+  secciones: ['General', 'Ropa', 'Calzado', 'Tecnología', 'Electrodomésticos', 'Hogar', 'Promociones'],
+  articulo: PRODUCTO,
+  ejemploNombre: 'Licuadora 600 W',
+  ejemploPrecio: '120000',
+  unidades: ['unidad', 'paquete', 'kg', 'g', 'libra', 'litro', 'ml'],
+  preguntaLicor: false,
+}
+
+/**
+ * La licorera es un supermercado con otra pregunta: cuenta botellas, escanea
+ * códigos y vende por presentación (unidad, six pack, canasta), que son
+ * opciones con precio. Todo se da por licor salvo lo que acompaña; la casilla
+ * está para corregirlo.
+ */
+const LICORERA: PerfilCatalogo = {
+  ...SUPERMERCADO,
+  opciones: true,
+  seccion: { una: 'Sección', varias: 'Secciones' },
+  ejemploSeccion: 'Cervezas, Aguardiente, Ron',
+  secciones: ['Cervezas', 'Aguardiente', 'Ron', 'Whisky', 'Tequila', 'Vodka y ginebra', 'Vinos', 'Hielo y pasabocas', 'Cigarrería'],
+  ejemploNombre: 'Aguardiente Antioqueño 750 ml',
+  ejemploPrecio: '52000',
+  unidades: ['unidad', 'paquete', 'ml', 'litro'],
+}
+
+/**
+ * La carnicería vende por PESO: la libra sale puesta y el corte (en bistec,
+ * molida) es una opción. Sin marca —el lomo no tiene— pero con existencias y
+ * código, que en charcutería sí llegan empacados.
+ */
+const CARNICERIA: PerfilCatalogo = {
+  ...SUPERMERCADO,
+  opciones: true,
+  marca: 'ninguno',
+  seccion: { una: 'Sección', varias: 'Secciones' },
+  ejemploSeccion: 'Res, Cerdo, Charcutería',
+  secciones: ['Res', 'Cerdo', 'Pollo', 'Pescado', 'Charcutería', 'Quesos', 'Embutidos', 'Para el asado'],
+  ejemploNombre: 'Lomo fino',
+  ejemploPrecio: '24000',
+  unidades: ['libra', 'kg', 'unidad', 'paquete', 'g'],
+  preguntaLicor: false,
 }
 
 /**
@@ -119,8 +199,14 @@ const TIENDA: PerfilCatalogo = {
 export const PERFIL_CATALOGO: Record<CategoriaComercio, PerfilCatalogo> = {
   restaurant: RESTAURANTE,
   supermarket: SUPERMERCADO,
-  pharmacy: { ...SUPERMERCADO, seccion: { una: 'Sección', varias: 'Secciones' }, ejemploSeccion: 'Analgésicos, Cuidado personal' },
+  pharmacy: { ...SUPERMERCADO, seccion: { una: 'Sección', varias: 'Secciones' }, ejemploSeccion: 'Analgésicos, Cuidado personal',
+    secciones: ['Venta libre', 'Cuidado personal', 'Bebé', 'Vitaminas', 'Primeros auxilios', 'Belleza'],
+    ejemploNombre: 'Acetaminofén 500 mg x10', ejemploPrecio: '3500',
+    unidades: ['unidad', 'paquete', 'ml', 'g'], preguntaLicor: false,
+  },
   store: TIENDA,
+  liquor: LICORERA,
+  butcher: CARNICERIA,
   other: TIENDA,
 }
 

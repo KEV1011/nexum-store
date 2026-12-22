@@ -16,6 +16,8 @@
 
 import { cotizarDomicilio, domicilioPorDistancia, ubicarDireccion, NOTA_ESTUDIANTE } from './domicilio-distancia.service';
 import { MOTIVO_MARCAR_UBICACION } from '../lib/tarifa-domicilio-distancia';
+import { esAlcohol, exigirMayoriaDeEdad } from '../lib/alcohol';
+import { motivoSinAlcoholEn } from './alcohol.service';
 import { productoVisible } from '../lib/campanas';
 import { prisma } from '../lib/prisma';
 import { domicilioDeTienda } from '../lib/tarifa-domicilio';
@@ -59,6 +61,8 @@ export interface ComprarEnComercioDTO {
   paymentMethod?: string;
   /** Marcó «Soy estudiante UP» (muestra el carnet al recibir). */
   estudianteUP?: boolean;
+  /** Declaró ser mayor de 18 (si la compra lleva licor). */
+  mayorDeEdad?: boolean;
 }
 
 /**
@@ -75,6 +79,8 @@ const CATEGORIA_MANDADO: Record<BusinessCategory, string> = {
   SUPERMARKET: 'groceries',
   PHARMACY: 'pharmacy',
   STORE: 'shopping',
+  LIQUOR: 'shopping',
+  BUTCHER: 'groceries',
   OTHER: 'shopping',
 };
 
@@ -136,11 +142,12 @@ export async function comprarEnComercio(
   // comprueba aquí: sin eso se podría armar una lista con el precio de otro
   // local y el presupuesto saldría de un sitio que nadie eligió.
   const lineas: LineaDeCompra[] = [];
+  let hasAlcohol = false;
   for (const item of dto.items) {
     const p = await prisma.product.findUnique({
       where: { id: item.productId },
       select: {
-        businessId: true, name: true, category: true, price: true, isAvailable: true, campaignOnly: true,
+        businessId: true, name: true, category: true, price: true, isAvailable: true, campaignOnly: true, isAlcohol: true,
         campaign: { select: { title: true, active: true, startsAt: true, endsAt: true } },
       },
     });
@@ -153,6 +160,11 @@ export async function comprarEnComercio(
     if (!productoVisible(p)) {
       throw new CompraError(`«${p.name}» era especial de una campaña y ya no está disponible.`);
     }
+    if (esAlcohol(p, negocio.category)) {
+      const sinLicor = await motivoSinAlcoholEn(negocio.citySlug);
+      if (sinLicor) throw new CompraError(`${p.name}: ${sinLicor}.`);
+      hasAlcohol = true;
+    }
     lineas.push({
       nombre: p.name,
       seccion: p.category,
@@ -161,6 +173,8 @@ export async function comprarEnComercio(
       notas: item.notes,
     });
   }
+
+  exigirMayoriaDeEdad(hasAlcohol, dto.mayorDeEdad);
 
   const motivo = motivoParaNoComprar(lineas);
   if (motivo) throw new CompraError(motivo);
@@ -231,6 +245,8 @@ export async function comprarEnComercio(
     // normal: cuesta lo mismo, no lo de un mandado.
     serviceFee: domicilio ? domicilio.total : domicilioDeTienda(negocio.deliveryFee),
     studentRate: domicilio?.tarifaEstudiante === true,
+    hasAlcohol,
+    mayorDeEdad: dto.mayorDeEdad === true,
   });
 
   return {

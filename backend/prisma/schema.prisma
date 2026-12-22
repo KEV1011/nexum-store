@@ -621,6 +621,10 @@ model CartaReporte {
 /// («Supermercado / Tienda» decía el formulario) o como `OTHER`, y en la app
 /// salía llamándose supermercado.
 ///
+/// `LIQUOR` es la licorera y `BUTCHER` la carnicería o charcutería. Cada una
+/// cataloga distinto (`app/negocio/perfil-catalogo.ts`), y la licorera además
+/// exige mayoría de edad (`lib/alcohol.ts`).
+///
 /// `OTHER` sigue siendo el cajón de lo que no encaja —una peluquería, una
 /// lavandería—, y por eso no se reutilizó para la mercancía: si `OTHER`
 /// significara «tienda», el cajón dejaría de existir.
@@ -629,6 +633,8 @@ enum BusinessCategory {
   SUPERMARKET
   PHARMACY
   STORE
+  LIQUOR
+  BUTCHER
   OTHER
 }
 
@@ -677,6 +683,9 @@ model Product {
   /// había escrito.
   model          String?
   warrantyMonths Int?
+  /// ¿Es licor? Null = el dueño no lo ha dicho y se deduce del nombre
+  /// (`esAlcohol`). Decide si se pide la cédula y si rige la ley seca.
+  isAlcohol      Boolean?
   createdAt      DateTime  @default(now())
 
   /// Se ofrece en «Acompaña tu pedido» al pagar.
@@ -966,6 +975,12 @@ model Order {
   paymentMethod String?
   /// Domicilio con tarifa de estudiante UP: el repartidor pide el carnet.
   studentRate   Boolean  @default(false)
+  /// Lleva licor, SELLADO al pedir: el repartidor tiene que ver la cédula.
+  hasAlcohol     Boolean   @default(false)
+  /// Cuándo declaró el cliente ser mayor de edad. Null = no lo declaró (app vieja).
+  ageDeclaredAt  DateTime?
+  /// Cuándo dijo el repartidor que revisó la cédula en la puerta.
+  ageCheckedAt   DateTime?
 
   /// Remito con el que viaja, si es una encomienda ya subida a un despacho.
   manifest FreightManifest?
@@ -1585,6 +1600,12 @@ model Errand {
   paymentMethod    String?
   /// Tarifa de domicilio de estudiante UP (debe mostrar el carnet al recibir).
   studentRate      Boolean   @default(false)
+  /// Lleva licor, SELLADO al pedir: el repartidor tiene que ver la cédula.
+  hasAlcohol     Boolean   @default(false)
+  /// Cuándo declaró el cliente ser mayor de edad. Null = no lo declaró (app vieja).
+  ageDeclaredAt  DateTime?
+  /// Cuándo dijo el repartidor que revisó la cédula en la puerta.
+  ageCheckedAt   DateTime?
   actualCost       Float?
   /// Minutos que PROMETIÓ el repartidor, escritos por él.
   ///
@@ -2799,6 +2820,12 @@ model Municipality {
   /// la de la ciudad consolidada. Con una constante en el código eso obliga a
   /// desplegar y a que TODAS las ciudades cambien a la vez.
   commissionRate Float?
+  /// Ley seca: sin venta de licor hasta esta hora (se levanta sola).
+  alcoholPausedUntil DateTime?
+  alcoholPauseReason String?
+  /// Horario de entrega de licor a domicilio, «HH:MM». Null = sin horario.
+  alcoholFrom        String?
+  alcoholTo          String?
   /// Centroide del casco urbano. Ancla el matching y el mapa.
   lat            Float
   lng            Float

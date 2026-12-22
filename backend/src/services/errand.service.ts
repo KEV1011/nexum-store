@@ -6,6 +6,8 @@ import {
   ErrandRequestDTO,
 } from '../types';
 import { DriverStatus, ErrandStatus as ErrandStatusDb } from '@prisma/client';
+import { AlcoholError, mandadoPideAlcohol } from '../lib/alcohol';
+import { motivoSinAlcoholEn } from './alcohol.service';
 import { fichaPorConductor, fichasPorConductores, type DriverCardFields } from '../lib/driver-card';
 import { ERRAND_SERVICE_FEE, INTERCITY_CITY_COORDS } from '../config/constants';
 import { prisma } from '../lib/prisma';
@@ -227,10 +229,18 @@ export async function requestClientErrand(
   // domicilio de los comercios, no el del mandado. NO va en el DTO a
   // propósito: el DTO lo arma la ruta con lo que manda la app, y el precio no
   // puede decidirlo el teléfono.
-  opciones: { serviceFee?: number; studentRate?: boolean } = {},
+  opciones: { serviceFee?: number; studentRate?: boolean; hasAlcohol?: boolean; mayorDeEdad?: boolean } = {},
 ): Promise<ClientErrandWithPinsDTO> {
   const requestRef = nuevaReferencia('NXE');
   const puntos = await _resolverPuntos(dto);
+  // La compra a un comercio ya lo resolvió contra su carta; en el mandado
+  // escrito a mano se mira lo que pidió.
+  const hasAlcohol = opciones.hasAlcohol ?? mandadoPideAlcohol(dto.description);
+  if (hasAlcohol && opciones.hasAlcohol === undefined) {
+    const donde = puntos.entrega ?? puntos.recogida ?? puntos.cliente;
+    const motivo = await motivoSinAlcoholEn(donde ? await plazaDeCoordenadas(donde.lat, donde.lng) : null);
+    if (motivo) throw new AlcoholError(`${motivo}.`);
+  }
   // Una compra a un comercio trae su propio precio, ya calculado; el mandado
   // se cobra con la MISMA cuenta que la app enseñó antes de pedir.
   const servicio = opciones.serviceFee ?? (await _precioDelMandado(puntos)).total;
@@ -255,6 +265,8 @@ export async function requestClientErrand(
       notes: dto.notes ?? null,
       paymentMethod: dto.paymentMethod ?? null,
       studentRate: opciones.studentRate === true,
+      hasAlcohol,
+      ...(hasAlcohol && opciones.mayorDeEdad ? { ageDeclaredAt: new Date() } : {}),
       status: 'SEARCHING',
       // Cadena de custodia: SOLO PIN de entrega. Se recoge en establecimientos
       // que no están registrados en la plataforma y no podrían dictar un PIN.
@@ -652,6 +664,7 @@ export function toErrandRequestDTO(errand: {
   pickupLat?: number | null; pickupLng?: number | null;
   dropoffLat?: number | null; dropoffLng?: number | null;
   paymentMethod?: string | null;
+  hasAlcohol?: boolean;
 }): ErrandRequestDTO {
   const metodo = metodoPorValor(errand.paymentMethod ?? null);
   return {
@@ -670,6 +683,7 @@ export function toErrandRequestDTO(errand: {
     ...(errand.pickupLng != null ? { pickupLng: errand.pickupLng } : {}),
     ...(errand.dropoffLat != null ? { dropoffLat: errand.dropoffLat } : {}),
     ...(errand.dropoffLng != null ? { dropoffLng: errand.dropoffLng } : {}),
+    ...(errand.hasAlcohol ? { pideCedula: true } : {}),
     // Con qué le pagan al entregar: el mismo texto que la oferta de un pedido,
     // redactado desde el catálogo. Sin método no se dice nada.
     ...(metodo

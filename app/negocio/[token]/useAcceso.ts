@@ -9,6 +9,10 @@ export interface Acceso {
   rolNombre: string
   nombre: string | null
   negocio: string
+  /** El rubro del local. Ausente en un servidor anterior. */
+  categoria?: string
+  /** Ya tiene mesas creadas: las conserva a la vista. */
+  tieneMesas?: boolean
 }
 
 /** Lo pedido por enlace, para que cada pantalla no lo vuelva a pedir. */

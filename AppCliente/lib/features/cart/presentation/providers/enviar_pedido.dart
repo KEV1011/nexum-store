@@ -26,17 +26,18 @@ class EnviarPedido {
     required EntregaPedido entrega,
     required MetodoPago metodo,
     bool estudiante = false,
+    bool mayorDeEdad = false,
     String? notas,
   }) async {
     final comprar = cart.business?.claimed == false;
     try {
       return await (comprar
-          ? _comprar(cart, entrega, metodo, estudiante, notas)
-          : _pedir(cart, entrega, metodo, estudiante));
+          ? _comprar(cart, entrega, metodo, estudiante, mayorDeEdad, notas)
+          : _pedir(cart, entrega, metodo, estudiante, mayorDeEdad));
     } on PedirDirecto {
-      return _pedir(cart, entrega, metodo, estudiante);
+      return _pedir(cart, entrega, metodo, estudiante, mayorDeEdad);
     } on ComprarPorMandado {
-      return _comprar(cart, entrega, metodo, estudiante, notas);
+      return _comprar(cart, entrega, metodo, estudiante, mayorDeEdad, notas);
     }
   }
 
@@ -45,6 +46,7 @@ class EnviarPedido {
     EntregaPedido e,
     MetodoPago metodo,
     bool estudiante,
+    bool mayorDeEdad,
   ) async {
     final id = await _ref.read(ordersProvider.notifier).placeOrder(
           cart: cart,
@@ -53,6 +55,7 @@ class EnviarPedido {
           deliveryLng: e.lng,
           paymentMethod: metodo.valorApi,
           estudianteUP: estudiante,
+          mayorDeEdad: mayorDeEdad,
         );
     return (id: id, esCompra: false);
   }
@@ -62,6 +65,7 @@ class EnviarPedido {
     EntregaPedido e,
     MetodoPago metodo,
     bool estudiante,
+    bool mayorDeEdad,
     String? notas,
   ) async {
     final r = await _ref.read(compraApiProvider).comprar(
@@ -81,6 +85,7 @@ class EnviarPedido {
           notas: notas,
           metodoPago: metodo.valorApi,
           estudianteUP: estudiante,
+          mayorDeEdad: mayorDeEdad,
         );
     return (id: r.errandId, esCompra: true);
   }

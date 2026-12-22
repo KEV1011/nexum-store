@@ -103,6 +103,9 @@ class CartState {
 
   bool get isEmpty => items.isEmpty;
 
+  /// Algo de lo pedido AQUÍ es licor: hay que confirmar la mayoría de edad.
+  bool get llevaLicor => items.any((i) => i.product.alcohol);
+
   CartState copyWith({
     List<CartItem>? items,
     BusinessEntity? business,

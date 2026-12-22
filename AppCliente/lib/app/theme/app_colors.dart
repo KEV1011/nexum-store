@@ -97,6 +97,12 @@ abstract final class AppColors {
   static const Color serviceTaxiContainer = Color(0xFFFFF8E1);
   static const Color serviceMotoContainer = Color(0xFFFBE9E7);
   static const Color serviceMotocarroContainer = Color(0xFFEFEBE9);
+
+  // Rubros de comercio que no son un servicio de ZIPA.
+  static const Color licores = Color(0xFF7B1FA2);
+  static const Color licoresContainer = Color(0xFFF3E5F5);
+  static const Color carnes = Color(0xFFC62828);
+  static const Color carnesContainer = Color(0xFFFFEBEE);
   static const Color serviceEnviosContainer = Color(0xFFE0F2F1);
 
   // ── Mapa ──────────────────────────────────────────────────────────────────

@@ -40,6 +40,7 @@ import {
   type RecuperacionNegocios,
   updateBusinessLocation,
   updateBusinessShipping,
+  categoriaDesdeBD,
 } from '../services/business.service';
 import { codigoEsLlaveMaestra, requestOtp, validateOtp, OtpRateLimitError } from '../services/otp.service';
 import { ClaveError, fijarClave } from '../services/clave-personal.service';
@@ -292,6 +293,10 @@ router.get('/:token/acceso', (_req: Request, res: Response): void => {
       rolNombre: NOMBRE_DEL_ROL[a.rol],
       nombre: a.staff?.name ?? a.business.ownerName ?? null,
       negocio: a.business.name,
+      // El rubro decide cómo se llama y qué enseña cada pantalla del portal.
+      categoria: categoriaDesdeBD(a.business.category),
+      // Un local que ya puso mesas las conserva a la vista, sea del rubro que sea.
+      tieneMesas: Array.isArray(a.business.tables) && a.business.tables.length > 0,
     },
   });
 });

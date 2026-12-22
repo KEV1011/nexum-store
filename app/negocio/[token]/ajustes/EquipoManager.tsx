@@ -20,7 +20,7 @@ import { Check, Copy, Loader2, QrCode, Trash2, UserPlus, Users } from 'lucide-re
 import { BACKEND_URL } from '../../../backend'
 import { BOTON } from '../../../ui'
 import { dibujarQr, useLibreriaQr } from '../../../carta/qr'
-import { NOMBRE_DEL_ROL, QUE_HACE, ROLES_PERSONAL, type RolPersonal } from '../../acceso'
+import { ROLES_PERSONAL, rolEnEsteLocal, type RolPersonal } from '../../acceso'
 
 interface Persona {
   id: string
@@ -65,11 +65,11 @@ function Qr({ enlace }: { enlace: string }) {
   )
 }
 
-export function EquipoManager({ token }: { token: string }) {
+export function EquipoManager({ token, cocina = true, mesas = true }: { token: string; cocina?: boolean; mesas?: boolean }) {
   const [personas, setPersonas] = useState<Persona[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [nombre, setNombre] = useState('')
-  const [rol, setRol] = useState<RolPersonal>('MESERO')
+  const [rol, setRol] = useState<RolPersonal>(mesas ? 'MESERO' : 'COCINA')
   const [creando, setCreando] = useState(false)
   const [abierto, setAbierto] = useState<string | null>(null)
   const [copiado, setCopiado] = useState<string | null>(null)
@@ -166,7 +166,7 @@ export function EquipoManager({ token }: { token: string }) {
         />
         <p className="text-xs font-semibold text-slate-700">Qué hace</p>
         <div className="grid gap-2 sm:grid-cols-2">
-          {ROLES_PERSONAL.map((r) => (
+          {ROLES_PERSONAL.filter((r) => mesas || r !== 'MESERO').map((r) => (
             <label
               key={r}
               className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 text-xs ${
@@ -175,8 +175,8 @@ export function EquipoManager({ token }: { token: string }) {
             >
               <input type="radio" name="equipo-rol" checked={rol === r} onChange={() => setRol(r)} className="mt-0.5" />
               <span>
-                <span className="block font-bold text-slate-900">{NOMBRE_DEL_ROL[r]}</span>
-                <span className="text-slate-500">{QUE_HACE[r]}</span>
+                <span className="block font-bold text-slate-900">{rolEnEsteLocal(r, cocina).nombre}</span>
+                <span className="text-slate-500">{rolEnEsteLocal(r, cocina).hace}</span>
               </span>
             </label>
           ))}
@@ -211,7 +211,7 @@ export function EquipoManager({ token }: { token: string }) {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-slate-900">{p.nombre}</p>
                   <p className="text-xs text-slate-500">
-                    {p.rolNombre} · {cuandoFue(p.ultimoAcceso)}
+                    {rolEnEsteLocal(p.rol, cocina).nombre} · {cuandoFue(p.ultimoAcceso)}
                   </p>
                 </div>
                 <button

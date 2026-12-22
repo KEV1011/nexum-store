@@ -18,6 +18,10 @@ extension BusinessCategoryVisuals on BusinessCategory {
         return Icons.local_pharmacy_rounded;
       case BusinessCategory.store:
         return Icons.storefront_rounded;
+      case BusinessCategory.liquor:
+        return Icons.wine_bar_rounded;
+      case BusinessCategory.butcher:
+        return Icons.kebab_dining_rounded;
       case BusinessCategory.other:
         return Icons.store_mall_directory_rounded;
     }
@@ -33,6 +37,10 @@ extension BusinessCategoryVisuals on BusinessCategory {
         return AppColors.secondary;
       case BusinessCategory.store:
         return AppColors.serviceParticular;
+      case BusinessCategory.liquor:
+        return AppColors.licores;
+      case BusinessCategory.butcher:
+        return AppColors.carnes;
       case BusinessCategory.other:
         return AppColors.serviceMotocarro;
     }
@@ -48,6 +56,10 @@ extension BusinessCategoryVisuals on BusinessCategory {
         return AppColors.secondaryContainer;
       case BusinessCategory.store:
         return AppColors.serviceParticularContainer;
+      case BusinessCategory.liquor:
+        return AppColors.licoresContainer;
+      case BusinessCategory.butcher:
+        return AppColors.carnesContainer;
       case BusinessCategory.other:
         return AppColors.serviceMotocarroContainer;
     }

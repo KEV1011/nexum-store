@@ -171,6 +171,7 @@ TripRequestEntity? ofertaDePedido(Map<String, dynamic> o) {
       // («Te paga por Nequi», «Ya pagado en la app»): el repartidor aceptaba
       // sin saber si tenía que cobrar en la puerta.
       paymentNote: o['paymentNote'] as String?,
+      pideCedula: o['pideCedula'] == true,
       errand: ErrandDetails(
         category: ErrandCategory.shopping,
         titulo: _tituloDePedido(o['orderRef'], businessName),
@@ -248,6 +249,7 @@ TripRequestEntity? ofertaDeMandado(Map<String, dynamic> e) {
       // repartidor en el mostrador y se la devuelven al llegar: saberlo antes
       // de aceptar decide si necesita llevar efectivo.
       paymentNote: e['paymentNote'] as String?,
+      pideCedula: e['pideCedula'] == true,
     );
   } catch (_) {
     return null;

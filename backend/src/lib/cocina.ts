@@ -64,6 +64,8 @@ export interface PedidoCocina {
   etaMinutes: number | null;
   /** El mesero que lo tomó, si lo tomó alguien del equipo: a quién llamar. */
   tomadoPor?: string | null;
+  /** Lleva licor: sale en el tiquete para que se pida la cédula. */
+  llevaLicor?: boolean;
   lineas: Array<{
     productName: string;
     quantity: number;

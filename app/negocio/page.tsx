@@ -20,6 +20,8 @@ const CATEGORIA: Record<string, string> = {
   SUPERMARKET: 'Supermercado',
   PHARMACY: 'Farmacia',
   STORE: 'Tienda',
+  LIQUOR: 'Licorera',
+  BUTCHER: 'Carnicería',
   OTHER: 'Negocio',
 }
 

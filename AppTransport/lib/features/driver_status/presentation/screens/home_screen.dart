@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:nexum_driver/core/utils/rumbo_vehiculo.dart';
+import 'package:nexum_driver/shared/widgets/aviso_cedula.dart';
 import 'package:nexum_driver/shared/widgets/nota_del_pasajero.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -3073,6 +3074,10 @@ class _TripRequestModal extends StatelessWidget {
                               ),
                             ],
                           ),
+                        ],
+                        if (trip.pideCedula) ...[
+                          const SizedBox(height: AppConstants.spacingS),
+                          const AvisoCedula(),
                         ],
                         // La indicación del pasajero, ANTES de aceptar: «estoy
                         // en el tercer piso con dos maletas» cambia el viaje.

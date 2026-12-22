@@ -226,10 +226,15 @@ Future<PasoConfirmado> cambiarEstadoPedido({
   required String orderId,
   required String estado,
   String? pin,
+  bool cedulaRevisada = false,
 }) =>
     _moverServicio(
       '/driver/orders/$orderId/status',
-      {'status': estado, if (pin != null) 'pin': pin},
+      {
+        'status': estado,
+        if (pin != null) 'pin': pin,
+        if (cedulaRevisada) 'cedulaRevisada': true,
+      },
       'el pedido',
     );
 
@@ -240,6 +245,7 @@ Future<PasoConfirmado> cambiarEstadoMandado({
   required String estado,
   double? actualCost,
   String? pin,
+  bool cedulaRevisada = false,
 }) =>
     _moverServicio(
       '/driver/errands/$errandId/status',
@@ -247,6 +253,7 @@ Future<PasoConfirmado> cambiarEstadoMandado({
         'status': estado,
         if (actualCost != null) 'actualCost': actualCost,
         if (pin != null) 'pin': pin,
+        if (cedulaRevisada) 'cedulaRevisada': true,
       },
       'el mandado',
     );

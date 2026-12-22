@@ -120,7 +120,18 @@ class ProductTile extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: AppConstants.spacingS),
-                    PrecioProducto(product: product),
+                    if (product.alcohol)
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          PrecioProducto(product: product),
+                          const InsigniaMayorDeEdad(),
+                        ],
+                      )
+                    else
+                      PrecioProducto(product: product),
                   ],
                 ),
               ),

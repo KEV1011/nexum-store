@@ -164,6 +164,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     String? paymentMethod,
     /// Marcó «Soy estudiante UP»: el servidor decide si aplica la tarifa.
     bool estudianteUP = false,
+    /// Declaró ser mayor de 18: solo se pregunta si el carrito lleva licor.
+    bool mayorDeEdad = false,
   }) async {
     final business = cart.business!;
 
@@ -185,6 +187,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
           if (lastMile) 'lastMile': true,
           if (paymentMethod != null) 'paymentMethod': paymentMethod,
           if (estudianteUP) 'estudianteUP': true,
+          if (mayorDeEdad) 'mayorDeEdad': true,
           'items': cart.items
               .map(
                 (item) => {

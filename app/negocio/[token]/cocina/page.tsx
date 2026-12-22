@@ -20,13 +20,16 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import {
-  ChefHat, Clock, Check, RotateCcw, Loader2, AlertTriangle, Wifi, WifiOff, Volume2, BellRing,
+  ChefHat, ClipboardCheck, Clock, Check, RotateCcw, Loader2, AlertTriangle, Printer, Wifi, WifiOff, Volume2, BellRing,
 } from 'lucide-react'
 
 import { BACKEND_URL, BACKEND_WS } from '../../../backend'
 import { useOrderAlert } from '../useOrderAlert'
 import { puedeVer } from '../../acceso'
 import { useAcceso } from '../useAcceso'
+import { operacionDe, type PerfilOperacion } from '../../perfil-operacion'
+import type { DatosTiquete } from '../../tiquete'
+import { OpcionesImpresora, useImpresora } from '../Impresora'
 
 interface LineaCocina {
   productName: string
@@ -46,6 +49,8 @@ interface PedidoCocina {
   etaMinutes: number | null
   /** El mesero que lo tomó, si fue alguien del equipo: a quién llamar. */
   tomadoPor?: string | null
+  /** Lleva licor: se imprime para que el repartidor pida la cédula. */
+  llevaLicor?: boolean
   lineas: LineaCocina[]
 }
 
@@ -81,7 +86,16 @@ function demorado(p: PedidoCocina, ahora: number): boolean {
 
 function destino(p: PedidoCocina): string {
   if (p.mode === 'DINE_IN') return p.tableLabel ? `Mesa ${p.tableLabel}` : 'En el local'
-  return 'Domicilio'
+  // Para llevar no espera moto: el cliente está de pie en el mostrador.
+  return p.mode === 'TAKEAWAY' ? 'Para llevar' : 'Domicilio'
+}
+
+function tiqueteDe(p: PedidoCocina, op: PerfilOperacion, negocio: string): DatosTiquete {
+  return {
+    titulo: op.tiquete, negocio, ref: p.orderRef, modo: p.mode, mesa: p.tableLabel,
+    hora: p.acceptedAt, tomadoPor: p.tomadoPor, casillas: op.preparar.casillas, llevaLicor: p.llevaLicor,
+    lineas: p.lineas.map((l) => ({ cantidad: l.quantity, nombre: l.productName, opciones: l.optionsSummary, nota: l.notes })),
+  }
 }
 
 export default function CocinaPage({ params }: { params: Promise<{ token: string }> }) {
@@ -92,6 +106,12 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
   // del portal ya lo hacían así.
   const { token } = use(params)
   const { acceso } = useAcceso(token)
+  // La misma pantalla es la cocina de un restaurante y el tablero de alistar
+  // de una licorera: cambian las palabras y las casillas, no la lógica.
+  const op = operacionDe(acceso?.categoria)
+  const pr = op.preparar
+  const negocio = acceso?.negocio ?? ''
+  const { prefs, cambiar, imprimirTiquete, saleSolo } = useImpresora()
   const [pedidos, setPedidos] = useState<PedidoCocina[] | null>(null)
   const [platos, setPlatos] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -229,10 +249,11 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
       if (nuevos.length > 0) {
         const p = nuevos[0]!
         const platos = p.lineas.reduce((s, l) => s + l.quantity, 0)
-        avisarPedido('Pedido nuevo', `${destino(p)} · ${platos} plato(s)`)
+        avisarPedido('Pedido nuevo', `${destino(p)} · ${platos} ${platos === 1 ? pr.uno : pr.varios}`)
+        if (saleSolo('entrar')) for (const n of nuevos) imprimirTiquete(tiqueteDe(n, op, negocio))
       }
     }
-  }, [pedidos, esPase, avisarPedido])
+  }, [pedidos, esPase, avisarPedido, saleSolo, imprimirTiquete, op, pr, negocio])
 
   async function marcar(p: PedidoCocina) {
     setMarcando(p.id)
@@ -267,8 +288,10 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-white/10 bg-slate-950/95 px-4 py-3 backdrop-blur">
-        <ChefHat className="h-6 w-6 text-amber-400" />
-        <h1 className="text-lg font-bold">{esPase ? 'Pase' : 'Cocina'}</h1>
+        {pr.casillas
+          ? <ClipboardCheck className="h-6 w-6 text-amber-400" />
+          : <ChefHat className="h-6 w-6 text-amber-400" />}
+        <h1 className="text-lg font-bold">{esPase ? 'Pase' : pr.nombre}</h1>
         {/* Si el socket se cayó, la pantalla deja de ser «en vivo» y pasa a
             depender de la consulta de respaldo. Decirlo: una cocina que cree
             estar al día y lleva veinte segundos de retraso es peor que una
@@ -285,7 +308,7 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
         {/* La carga real son PLATOS, no pedidos: «3 pedidos» y «11 platos»
             son cosas muy distintas para quien cocina. */}
         <span className="rounded-full bg-amber-500/15 px-3 py-1 text-sm font-bold text-amber-300">
-          {platos} {platos === 1 ? 'plato' : 'platos'} por hacer
+          {platos} {platos === 1 ? pr.uno : pr.varios} {pr.accion}
         </span>
         {/* El navegador no deja sonar hasta que alguien toca la página. Sin
             este botón, el aviso fallaría EN SILENCIO y nadie sabría por qué
@@ -299,13 +322,16 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
             <Volume2 className="h-4 w-4" /> Activar el sonido
           </button>
         )}
-        <a
+        <span className="ml-auto" />
+        <OpcionesImpresora prefs={prefs} cambiar={cambiar} cuando="entrar" etiqueta="Imprimir automáticamente cada pedido que entra" oscuro />
+        {/* El pase es del mesero: sin salón no hay a quién dárselo. */}
+        {(op.mesas || acceso?.tieneMesas) && <a
           href={`/negocio/${token}/cocina${esPase ? '' : '?pase=1'}`}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-sm font-semibold text-slate-300 hover:bg-white/5"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-sm font-semibold text-slate-300 hover:bg-white/5"
         >
           <BellRing className="h-4 w-4" />
           {esPase ? 'Ver como cocina' : 'Abrir el pase'}
-        </a>
+        </a>}
         {/* La cocina no tiene otro portal al que volver. */}
         {puedeVer(acceso?.rol ?? null, 'pedidos') && (
           <a
@@ -333,7 +359,7 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
         <div className="px-4 py-16 text-center">
           <ChefHat className="mx-auto h-12 w-12 text-slate-700" />
           <p className="mt-3 text-lg font-semibold text-slate-400">
-            No hay nada en la cocina
+            {pr.vacio}
           </p>
           <p className="mt-1 text-sm text-slate-500">
             Los pedidos aparecen aquí en cuanto los aceptas en el portal.
@@ -346,7 +372,7 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
         // a recoger, no a vigilar la plancha. Por eso van primero, que en un
         // teléfono es lo único que se ve sin desplazar.
         <div className={`grid gap-4 p-4 lg:grid-cols-2 ${esPase ? '[&>*:first-child]:order-2' : ''}`}>
-          <Columna titulo="En la plancha" pedidos={enCocina} vacio="Todo hecho.">
+          <Columna titulo={pr.porHacer} pedidos={enCocina} vacio="Todo hecho.">
             {enCocina.map((p) => (
               <Tarjeta
                 key={p.id}
@@ -354,11 +380,13 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
                 ahora={ahora}
                 ocupado={marcando === p.id}
                 onMarcar={() => void marcar(p)}
+                op={op}
+                onImprimir={() => imprimirTiquete(tiqueteDe(p, op, negocio))}
               />
             ))}
           </Columna>
           <Columna
-            titulo="Listos para salir"
+            titulo={pr.listos}
             pedidos={listos}
             vacio="Nada listo todavía."
           >
@@ -369,6 +397,8 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
                 ahora={ahora}
                 ocupado={marcando === p.id}
                 onMarcar={() => void marcar(p)}
+                op={op}
+                onImprimir={() => imprimirTiquete(tiqueteDe(p, op, negocio))}
               />
             ))}
           </Columna>
@@ -411,12 +441,25 @@ function Tarjeta({
   ahora,
   ocupado,
   onMarcar,
+  op,
+  onImprimir,
 }: {
   pedido: PedidoCocina
   ahora: number
   ocupado: boolean
   onMarcar: () => void
+  op: PerfilOperacion
+  onImprimir: () => void
 }) {
+  // Lo que ya está en la bolsa. Vive en esta pantalla y no en el servidor: es
+  // la memoria de quien alista, no un estado del pedido.
+  const [sacados, setSacados] = useState<ReadonlySet<number>>(new Set())
+  const casillas = op.preparar.casillas && !pedido.readyAt
+  const tachar = (i: number) => setSacados((s) => {
+    const n = new Set(s)
+    if (!n.delete(i)) n.add(i)
+    return n
+  })
   const min = minutosEnCocina(pedido, ahora)
   const tarde = demorado(pedido, ahora)
   const listo = !!pedido.readyAt
@@ -450,7 +493,21 @@ function Tarjeta({
 
       <ul className="mt-3 space-y-2">
         {pedido.lineas.map((l, i) => (
-          <li key={i} className="flex gap-3">
+          <li key={i} className={`flex gap-3 ${sacados.has(i) && casillas ? 'opacity-40' : ''}`}>
+            {casillas && (
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={sacados.has(i)}
+                aria-label={`${l.productName} ya está en la bolsa`}
+                onClick={() => tachar(i)}
+                className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl border-2 ${
+                  sacados.has(i) ? 'border-emerald-500 bg-emerald-500 text-slate-950' : 'border-white/25'
+                }`}
+              >
+                {sacados.has(i) && <Check className="h-6 w-6" />}
+              </button>
+            )}
             <span className="min-w-[2.2rem] rounded-lg bg-amber-500/20 px-2 py-0.5 text-center text-lg font-black text-amber-300">
               {l.quantity}
             </span>
@@ -472,11 +529,12 @@ function Tarjeta({
         ))}
       </ul>
 
+      <div className="mt-4 flex gap-2">
       <button
         type="button"
         onClick={onMarcar}
         disabled={ocupado}
-        className={`mt-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl text-base font-bold transition-colors disabled:opacity-60 ${
+        className={`flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl text-base font-bold transition-colors disabled:opacity-60 ${
           listo
             ? 'border border-white/15 text-slate-300 hover:bg-white/5'
             : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
@@ -486,14 +544,26 @@ function Tarjeta({
           <Loader2 className="h-5 w-5 animate-spin" />
         ) : listo ? (
           <>
-            <RotateCcw className="h-5 w-5" /> Volver a la plancha
+            <RotateCcw className="h-5 w-5" /> {op.preparar.volver}
           </>
         ) : (
           <>
-            <Check className="h-5 w-5" /> Listo
+            <Check className="h-5 w-5" />
+            {casillas && sacados.size > 0 && sacados.size < pedido.lineas.length
+              ? `Listo (${sacados.size} de ${pedido.lineas.length})`
+              : 'Listo'}
           </>
         )}
       </button>
+      <button
+        type="button"
+        onClick={onImprimir}
+        aria-label={`Imprimir ${pedido.orderRef}`}
+        className="grid min-h-[52px] w-[52px] shrink-0 place-items-center rounded-xl border border-white/15 text-slate-300 hover:bg-white/5"
+      >
+        <Printer className="h-5 w-5" />
+      </button>
+      </div>
     </article>
   )
 }

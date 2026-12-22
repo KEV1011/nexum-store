@@ -68,6 +68,7 @@ export async function driverUpdateOrderStatus(
   orderId: string,
   status: DriverOrderStatus,
   pin?: string,
+  cedulaRevisada = false,
 ): Promise<{ order: ClientOrderSummaryDTO; settlement?: LiquidacionServicio }> {
   // Se mira ANTES de pedir el PIN: si el cliente ya canceló, decirle al
   // repartidor «el PIN no coincide» lo dejaría pidiéndole otro código a
@@ -96,6 +97,12 @@ export async function driverUpdateOrderStatus(
   // repartidor enseñe lo que de verdad le pagamos, no su estimación. También
   // en el reintento de un «entregado» ya hecho: la cifra es la misma.
   if (order.status !== 'delivered') return { order };
+  // La constancia de que alguien miró la cédula. Solo en lo que lleva licor.
+  if (cedulaRevisada) {
+    await prisma.order.updateMany({
+      where: { id: orderId, hasAlcohol: true, ageCheckedAt: null }, data: { ageCheckedAt: new Date() },
+    });
+  }
   const fila = await prisma.order.findUnique({
     where: { id: orderId },
     select: { deliveryFee: true, operatorId: true, driverId: true, deliveryLat: true, deliveryLng: true },
@@ -114,6 +121,7 @@ export async function driverUpdateErrandStatus(
   status: EstadoDeMandado,
   actualCost?: number,
   pin?: string,
+  cedulaRevisada = false,
 ): Promise<{ errand: ClientErrandDTO; settlement?: LiquidacionServicio }> {
   const previo = await prisma.errand.findUnique({
     where: { id: errandId },
@@ -145,6 +153,11 @@ export async function driverUpdateErrandStatus(
   // El socket lo ponía en línea sin mirar si llevaba otro servicio; por aquí
   // se usa la regla común, que respeta el encadenado.
   if (status === 'delivered') await liberarConductorSiNoTieneMas(driverId);
+  if (status === 'delivered' && cedulaRevisada) {
+    await prisma.errand.updateMany({
+      where: { id: errandId, hasAlcohol: true, ageCheckedAt: null }, data: { ageCheckedAt: new Date() },
+    });
+  }
   return _conLiquidacionDeMandado(errandId, dto);
 }
 

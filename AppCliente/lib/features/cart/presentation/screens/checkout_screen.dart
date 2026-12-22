@@ -21,6 +21,8 @@ import 'package:nexum_client/features/cart/presentation/widgets/'
     'cart_summary.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
     'casilla_estudiante.dart';
+import 'package:nexum_client/features/cart/presentation/widgets/'
+    'casilla_mayor_edad.dart';
 import 'package:nexum_client/features/errands/presentation/providers/'
     'errand_provider.dart';
 import 'package:nexum_client/features/intercity/domain/entities/'
@@ -73,6 +75,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   /// «Soy estudiante UP»: el servidor decide si aplica (solo en el centro) y
   /// el repartidor pide el carnet al entregar.
+  bool _mayorDeEdad = false;
   bool _estudiante = false;
 
   /// Lo que el servidor dice que cuesta mover ESTE pedido a ESA dirección.
@@ -271,7 +274,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     // Lo que ya se sabe que no se puede: se corta aquí en vez de dejar que
     // el pedido salga y vuelva con el mismo motivo, con el botón girando por
     // el camino.
-    final motivo = _motivoParaNoPedir();
+    // El botón queda encendido: tocarlo sin marcar la casilla DICE qué falta,
+    // y uno apagado no explica nada.
+    final motivo = _motivoParaNoPedir() ??
+        (cart.llevaLicor && !_mayorDeEdad ? kFaltaMayorDeEdad : null);
     if (motivo != null) {
       AppSnackbar.showError(context, motivo);
       return;
@@ -300,6 +306,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             // salía del teléfono.
             paymentMethod: ref.read(metodoPagoEfectivoProvider).valorApi,
             estudianteUP: _estudiante,
+            mayorDeEdad: _mayorDeEdad,
           );
     } on ComprarPorMandado {
       // El local no atiende pedidos directos (el carrito traía datos viejos):
@@ -393,6 +400,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             metodoPago:
                 _metodoDeCompra(ref.read(metodoPagoEfectivoProvider)).valorApi,
             estudianteUP: _estudiante,
+            mayorDeEdad: _mayorDeEdad,
           );
       if (!mounted) return;
       ref.read(cartProvider.notifier).clear();
@@ -542,6 +550,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 // ignore: discarded_futures
                 _cotizar();
               },
+            ),
+          ],
+          if (cart.llevaLicor) ...[
+            const SizedBox(height: AppConstants.spacingS),
+            CasillaMayorEdad(
+              marcada: _mayorDeEdad,
+              onCambio: (v) => setState(() => _mayorDeEdad = v),
             ),
           ],
           if (_motivoParaNoPedir() != null && !_cotizando) ...[

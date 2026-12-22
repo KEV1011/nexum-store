@@ -1,8 +1,7 @@
 'use client'
 
 import { use, useState, useEffect, useCallback } from 'react'
-import Link from 'next/link'
-import { PortalTabs } from '../PortalTabs'
+import { PortalShell } from '../PortalShell'
 import GirosNegocio from '../GirosNegocio'
 import { LocationPicker } from './LocationPicker'
 import { DestinosEnvio, type Destino } from './DestinosEnvio'
@@ -11,16 +10,15 @@ import { ClaveNegocio } from './ClaveNegocio'
 import { EquipoManager } from './EquipoManager'
 import { useAcceso } from '../useAcceso'
 import { puede } from '../../acceso'
+import { operacionDe } from '../../perfil-operacion'
+import { TIPOS_DE_LOCAL } from '../../perfil-catalogo'
 import { InstalarApp } from '../InstalarApp'
 import { CONTENEDOR } from '../../../ui'
 import { HorarioEditor, type Franja } from './HorarioEditor'
 import {
-  ArrowLeft,
   Loader2,
-  Store,
   Check,
   AlertCircle,
-  BarChart3,
   Power,
   PauseCircle,
   Star,
@@ -32,6 +30,8 @@ import { BACKEND_URL } from '../../../backend'
 
 
 interface Settings {
+  /** El rubro del local. Ausente en un servidor anterior. */
+  category?: string
   name: string
   address: string
   phone: string
@@ -76,16 +76,6 @@ interface Reviews {
   }>
 }
 
-interface Stats {
-  from: string
-  to: string
-  ordersCount: number
-  deliveredCount: number
-  cancelledCount: number
-  inProgressCount: number
-  revenue: number
-  topProducts: Array<{ name: string; quantity: number; revenue: number }>
-}
 
 /** El ISO que devuelve el backend, en el «AAAA-MM-DD» que quiere un <input date>. */
 function soloFecha(iso?: string | null): string {
@@ -104,9 +94,10 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
   // del dueño: no se le enseñan (el servidor se los negaría igual).
   const { acceso } = useAcceso(token)
   const rol = acceso?.rol ?? null
+  const op = operacionDe(acceso?.categoria)
+  const [vista, setVista] = useState<'local' | 'entregas' | 'equipo' | 'cuenta'>('local')
 
   const [settings, setSettings] = useState<Settings | null>(null)
-  const [stats, setStats] = useState<Stats | null>(null)
   const [reviews, setReviews] = useState<Reviews | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -123,9 +114,8 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
 
   const load = useCallback(async () => {
     try {
-      const [sRes, stRes, iRes, rRes] = await Promise.all([
+      const [sRes, iRes, rRes] = await Promise.all([
         fetch(`${BACKEND_URL}/business/${token}/settings`, { cache: 'no-store' }),
-        fetch(`${BACKEND_URL}/business/${token}/stats`, { cache: 'no-store' }),
         fetch(`${BACKEND_URL}/business/${token}/info`, { cache: 'no-store' }),
         fetch(`${BACKEND_URL}/business/${token}/reviews`, { cache: 'no-store' }),
       ])
@@ -148,9 +138,7 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
         return
       }
       const sJson = (await sRes.json()) as { success: boolean; data?: Settings }
-      const stJson = (await stRes.json()) as { success: boolean; data?: Stats }
       if (sJson.success && sJson.data) setSettings(sJson.data)
-      if (stJson.success && stJson.data) setStats(stJson.data)
       setError(null)
     } catch {
       setError('No se pudo conectar con el servidor.')
@@ -163,7 +151,7 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
     void load()
   }, [load])
 
-  const patch = async (body: SettingsPatch) => {
+  const patch = async (body: SettingsPatch): Promise<boolean> => {
     setSaving(true)
     setSaved(false)
     try {
@@ -178,11 +166,13 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
         setError(null)
         setSaved(true)
         setTimeout(() => setSaved(false), 2500)
+        return true
       } else {
         // El backend rechaza media promoción o un descuento mayor que el
         // mínimo, y su mensaje dice cuál de las dos. Callarlo dejaba al dueño
         // creyendo que había guardado.
         setError(json.error ?? 'No se pudo guardar.')
+        return false
       }
     } finally {
       setSaving(false)
@@ -191,27 +181,16 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
 
   const set = (patch: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...patch } : s))
 
+  // Cambiar el rubro cambia el menú y el catálogo: se recarga la página para
+  // que todas las pantallas lo tomen de una vez.
+  const cambiarRubro = async (category: string) => {
+    const nombre = TIPOS_DE_LOCAL.find((t) => t.value === category)?.label ?? category
+    if (!confirm(`¿Tu local es «${nombre}»? Cambia cómo se ve tu portal y en qué sección sales en la app. Tus productos no se tocan.`)) return
+    if (await patch({ category })) window.location.reload()
+  }
+
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 sm:sticky sm:top-0 z-10">
-        <div className={`${CONTENEDOR} flex items-center gap-3 py-3 sm:py-4`}>
-          <Link href={`/negocio/${token}`} className="p-2 -ml-2 rounded-lg text-slate-500 hover:bg-slate-100">
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center">
-              <Store className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <p className="font-bold text-slate-900 text-sm leading-tight">Ajustes del negocio</p>
-              <p className="text-xs text-slate-400">Perfil, entrega y ventas</p>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <PortalTabs token={token} activa="ajustes" />
-
+    <PortalShell token={token} activa="ajustes" titulo="Ajustes" subtitulo="Perfil, entrega y equipo">
       <div className={`${CONTENEDOR} space-y-6 py-5 sm:py-6`}>
         {loading ? (
           <div className="flex justify-center py-10"><Loader2 className="w-7 h-7 text-emerald-600 animate-spin" /></div>
@@ -222,6 +201,23 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
           </div>
         ) : settings ? (
           <>
+            <div role="tablist" aria-label="Partes de los ajustes" className="flex gap-1 overflow-x-auto rounded-2xl bg-white p-1 ring-1 ring-slate-200">
+              {([['local', 'Mi local'], ['entregas', 'Entregas'], ['equipo', op.mesas ? 'Mesas y equipo' : 'Equipo'], ['cuenta', 'Cuenta']] as const).map(([key, nombre]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={vista === key}
+                  onClick={() => setVista(key)}
+                  className={`min-h-[44px] flex-1 whitespace-nowrap rounded-xl px-3 text-sm font-semibold transition-colors ${
+                    vista === key ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {nombre}
+                </button>
+              ))}
+            </div>
+            {vista === 'local' && (<>
             {/* Estado real: lo que el cliente ve de tu local ahora mismo.
                 No es el interruptor: puedes tenerlo encendido y estar cerrado
                 por horario o por una pausa, y hasta ahora no había forma de
@@ -285,7 +281,7 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
               ) : (
                 <>
                   <p className="text-xs text-slate-500">
-                    ¿Cocina copada o se acabó un ingrediente? Deja de recibir pedidos un rato
+                    {op.mesas ? '¿Cocina copada o se acabó un ingrediente?' : '¿No das abasto o se acabó algo?'} Deja de recibir pedidos un rato
                     y vuelve a abrir solo, sin que se te olvide.
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -311,115 +307,24 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
               )}
             </section>
 
-            {/* Estadísticas de hoy */}
-            {stats && (
-              <section className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 space-y-4">
-                <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
-                  <BarChart3 className="w-4 h-4 text-emerald-600" /> Ventas de hoy
-                </h2>
-                <div className="grid grid-cols-3 gap-3">
-                  <StatBox label="Ingresos" value={formatCOP(stats.revenue)} />
-                  <StatBox label="Pedidos" value={String(stats.ordersCount)} />
-                  <StatBox label="Entregados" value={String(stats.deliveredCount)} />
-                </div>
-                {stats.topProducts.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500 mb-2">Más vendidos hoy</p>
-                    <div className="space-y-1.5">
-                      {stats.topProducts.map((p, i) => (
-                        <div key={i} className="flex items-center justify-between text-sm">
-                          <span className="text-slate-700 truncate">
-                            <span className="font-semibold text-emerald-700">{p.quantity}×</span> {p.name}
-                          </span>
-                          <span className="text-slate-500 shrink-0 ml-2">{formatCOP(p.revenue)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* Calificaciones. Se le enseñan al dueño porque una nota sin los
-                comentarios es un castigo sin explicación: sabe que bajó y no
-                sabe si fue la comida, la demora o una noche mala. */}
-            {reviews && (
-              <section className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 space-y-3">
-                <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
-                  <Star className="w-4 h-4 text-amber-500" /> Lo que dicen tus clientes
-                </h2>
-                {reviews.ratingCount === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    Todavía nadie te ha calificado. Mientras tanto tu local aparece como
-                    <strong> «Nuevo»</strong> en la app — no con una nota inventada.
-                  </p>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-4">
-                      <div className="text-center shrink-0">
-                        <p className="text-3xl font-bold text-slate-900 leading-none">
-                          {reviews.rating?.toFixed(1)}
-                        </p>
-                        <p className="text-[11px] text-slate-500 mt-1">
-                          {reviews.ratingCount} {reviews.ratingCount === 1 ? 'calificación' : 'calificaciones'}
-                        </p>
-                      </div>
-                      <div className="flex-1 space-y-1">
-                        {[5, 4, 3, 2, 1].map((n) => {
-                          const c = reviews.distribucion[String(n)] ?? 0
-                          const pct = reviews.ratingCount ? (c / reviews.ratingCount) * 100 : 0
-                          return (
-                            <div key={n} className="flex items-center gap-2">
-                              <span className="text-[11px] text-slate-500 w-3">{n}</span>
-                              <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                                <div className="h-full bg-amber-400" style={{ width: `${pct}%` }} />
-                              </div>
-                              <span className="text-[11px] text-slate-400 w-6 text-right">{c}</span>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                    {reviews.comentarios.length > 0 && (
-                      <div className="space-y-2 pt-1">
-                        {reviews.comentarios.slice(0, 5).map((c, i) => (
-                          <div key={i} className="rounded-xl bg-slate-50 p-3">
-                            <p className="text-[11px] text-amber-600 font-bold">
-                              {'★'.repeat(c.estrellas)}
-                              <span className="text-slate-300">{'★'.repeat(5 - c.estrellas)}</span>
-                              <span className="text-slate-400 font-normal ml-2">
-                                {new Date(c.fecha).toLocaleDateString('es-CO')}
-                              </span>
-                              {/* «Llegó frío» del salón es tu cocina; de un
-                                  domicilio puede ser el repartidor. Sin esto,
-                                  la misma queja no se sabe a quién atribuirla. */}
-                              {c.origen && (
-                                <span
-                                  className={`ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                                    // Salón o domicilio es una CLASE, no un
-                                    // estado: la palabra ya los distingue y
-                                    // en color competirían con lo que sí pide
-                                    // acción. Ver ETIQUETA en ui.ts.
-                                    'bg-slate-100 text-slate-600'
-                                  }`}
-                                >
-                                  {c.origen === 'salon' ? 'Salón' : 'Domicilio'}
-                                </span>
-                              )}
-                            </p>
-                            <p className="text-xs text-slate-700 mt-1">{c.comentario}</p>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
-              </section>
-            )}
-
             {/* Perfil / entrega */}
             <section className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 space-y-3">
-              <h2 className="font-semibold text-slate-900 text-sm">Perfil y entrega</h2>
+              <h2 className="font-semibold text-slate-900 text-sm">Perfil del local</h2>
+              {settings.category && (
+                <div>
+                  <label htmlFor="tipo-local" className="block text-xs font-medium text-slate-600 mb-1">Tipo de local</label>
+                  <select
+                    id="tipo-local"
+                    className={INPUT}
+                    value={settings.category}
+                    disabled={saving}
+                    onChange={(e) => void cambiarRubro(e.target.value)}
+                  >
+                    {TIPOS_DE_LOCAL.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  </select>
+                  <p className="mt-1 text-xs text-slate-500">Decide cómo se ve tu portal y en qué sección sales en la app.</p>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Nombre del local</label>
                 <input className={INPUT} value={settings.name} onChange={(e) => set({ name: e.target.value })} maxLength={80} />
@@ -538,17 +443,6 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
                   Sin fechas, la promoción está siempre activa. Con fecha de fin, se apaga sola.
                 </p>
               </div>
-              <LocationPicker
-                token={token}
-                lat={geo?.lat}
-                lng={geo?.lng}
-                onSaved={(la, ln) => setGeo({ lat: la, lng: ln })}
-              />
-              <DestinosEnvio token={token} citySlug={citySlug} inicial={shipsTo} />
-              <MesasManager token={token} />
-              {puede(rol, 'verClave') && <ClaveNegocio token={token} />}
-              {puede(rol, 'verEquipo') && <EquipoManager token={token} />}
-              <InstalarApp token={token} />
               <HorarioEditor franjas={settings.hours} onChange={(hours) => set({ hours })} />
               <button
                 onClick={() => void patch({
@@ -576,22 +470,117 @@ export default function AjustesPage({ params }: { params: Promise<{ token: strin
               </button>
             </section>
 
+            </>)}
+
+            {vista === 'entregas' && (
+              <section className="space-y-4">
+              <LocationPicker
+                token={token}
+                lat={geo?.lat}
+                lng={geo?.lng}
+                onSaved={(la, ln) => setGeo({ lat: la, lng: ln })}
+              />
+                <DestinosEnvio token={token} citySlug={citySlug} inicial={shipsTo} />
+              </section>
+            )}
+
+            {vista === 'equipo' && (
+              <section className="space-y-4">
+                {/* Un local que no atiende en el salón no necesita códigos de
+                    mesa; si ya los tenía, los conserva. */}
+                {(op.mesas || acceso?.tieneMesas) && <MesasManager token={token} />}
+                {puede(rol, 'verEquipo') && <EquipoManager token={token} cocina={op.preparar.nombre === 'Cocina'} mesas={op.mesas || acceso?.tieneMesas === true} />}
+                {puede(rol, 'verClave') && <ClaveNegocio token={token} />}
+                <InstalarApp token={token} />
+              </section>
+            )}
+
+            {vista === 'cuenta' && (<>
+            {/* Calificaciones. Se le enseñan al dueño porque una nota sin los
+                comentarios es un castigo sin explicación: sabe que bajó y no
+                sabe si fue la comida, la demora o una noche mala. */}
+            {reviews && (
+              <section className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 space-y-3">
+                <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
+                  <Star className="w-4 h-4 text-amber-500" /> Lo que dicen tus clientes
+                </h2>
+                {reviews.ratingCount === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Todavía nadie te ha calificado. Mientras tanto tu local aparece como
+                    <strong> «Nuevo»</strong> en la app — no con una nota inventada.
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-4">
+                      <div className="text-center shrink-0">
+                        <p className="text-3xl font-bold text-slate-900 leading-none">
+                          {reviews.rating?.toFixed(1)}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          {reviews.ratingCount} {reviews.ratingCount === 1 ? 'calificación' : 'calificaciones'}
+                        </p>
+                      </div>
+                      <div className="flex-1 space-y-1">
+                        {[5, 4, 3, 2, 1].map((n) => {
+                          const c = reviews.distribucion[String(n)] ?? 0
+                          const pct = reviews.ratingCount ? (c / reviews.ratingCount) * 100 : 0
+                          return (
+                            <div key={n} className="flex items-center gap-2">
+                              <span className="text-[11px] text-slate-500 w-3">{n}</span>
+                              <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                <div className="h-full bg-amber-400" style={{ width: `${pct}%` }} />
+                              </div>
+                              <span className="text-[11px] text-slate-400 w-6 text-right">{c}</span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                    {reviews.comentarios.length > 0 && (
+                      <div className="space-y-2 pt-1">
+                        {reviews.comentarios.slice(0, 5).map((c, i) => (
+                          <div key={i} className="rounded-xl bg-slate-50 p-3">
+                            <p className="text-[11px] text-amber-600 font-bold">
+                              {'★'.repeat(c.estrellas)}
+                              <span className="text-slate-300">{'★'.repeat(5 - c.estrellas)}</span>
+                              <span className="text-slate-400 font-normal ml-2">
+                                {new Date(c.fecha).toLocaleDateString('es-CO')}
+                              </span>
+                              {/* «Llegó frío» del salón es tu cocina; de un
+                                  domicilio puede ser el repartidor. Sin esto,
+                                  la misma queja no se sabe a quién atribuirla. */}
+                              {c.origen && (
+                                <span
+                                  className={`ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    // Salón o domicilio es una CLASE, no un
+                                    // estado: la palabra ya los distingue y
+                                    // en color competirían con lo que sí pide
+                                    // acción. Ver ETIQUETA en ui.ts.
+                                    'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {c.origen === 'salon' ? 'Salón' : 'Domicilio'}
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-xs text-slate-700 mt-1">{c.comentario}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+
             {/* Lo que ZIPA le debe por los pedidos que cobramos nosotros.
                 Va en Ajustes porque es donde el dueño mira lo suyo, y
                 debajo del resto porque se consulta, no se configura. */}
             {puede(rol, 'verGiros') && <GirosNegocio token={token} backendUrl={BACKEND_URL} />}
+            </>)}
           </>
         ) : null}
       </div>
-    </div>
-  )
-}
-
-function StatBox({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="bg-slate-50 rounded-xl p-3 text-center">
-      <p className="text-base font-bold text-slate-900 leading-tight">{value}</p>
-      <p className="text-[11px] text-slate-500 mt-0.5">{label}</p>
-    </div>
+    </PortalShell>
   )
 }
