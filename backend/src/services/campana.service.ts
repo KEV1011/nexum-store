@@ -1,6 +1,7 @@
 // Campañas de temporada: el admin las crea, los locales inscriben productos y
 // la app las anuncia mientras rigen. Las reglas viven en `lib/campanas.ts`.
 
+import { filtroALaVenta } from '../lib/a-la-venta';
 import { prisma } from '../lib/prisma';
 import {
   CampanaError,
@@ -163,7 +164,7 @@ export async function campanasVigentesParaCliente(
     by: ['campaignId'],
     where: {
       campaignId: { in: filas.map((f) => f.id) },
-      isAvailable: true,
+      ...filtroALaVenta(),
       business: { isOpen: true },
     },
     _count: { _all: true },

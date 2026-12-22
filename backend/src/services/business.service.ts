@@ -37,6 +37,7 @@ import { precioVigente, saneaFinDePromo } from '../lib/promo-producto';
 import { esAlcohol } from '../lib/alcohol';
 import { motivoSinAlcoholEn } from './alcohol.service';
 import { anotarInicial, fijarExistencias } from './inventario.service';
+import { conservarAgotadas, filtroALaVenta } from '../lib/a-la-venta';
 import { estadoCampana, filtroProductosVisibles, ordenarItemsDeCampana } from '../lib/campanas';
 import { etiquetaDeGrupo, saneaGrupo } from '../lib/texto-opciones';
 import { mismoNombreDeGrupo, suenaAAcompanamiento } from '../lib/carta-rol';
@@ -605,7 +606,7 @@ export async function getProductsForBusiness(businessId: string): Promise<Produc
   const products = await prisma.product.findMany({
     // Lo especial de una campaña que no rige NO existe para el cliente
     // (`lib/campanas.ts`): la misma regla que aplica la caja.
-    where: { businessId, isAvailable: true, ...filtroProductosVisibles() },
+    where: { businessId, ...filtroALaVenta(), ...filtroProductosVisibles() },
     orderBy: { createdAt: 'asc' },
     include: _photoInclude,
   });
@@ -729,9 +730,9 @@ export async function setProductOptions(
 ): Promise<ProductDTO> {
   await _assertProductOwnership(businessId, productId);
 
-  const saneados: Array<{ id?: string; grupo: ReturnType<typeof _grupoSanoOFalla> }> = [];
+  const saneados: Array<{ id?: string; grupo: ReturnType<typeof _grupoSanoOFalla>; enviadas: OpcionesEnviadas }> = [];
   for (const g of dto.groups ?? []) {
-    saneados.push({ ...(g.id ? { id: g.id } : {}), grupo: _grupoSanoOFalla(g) });
+    saneados.push({ ...(g.id ? { id: g.id } : {}), grupo: _grupoSanoOFalla(g), enviadas: g.options });
   }
 
   // Un id que no sea de este negocio no se toca: con el id de otro local se
@@ -748,8 +749,9 @@ export async function setProductOptions(
 
   await prisma.$transaction(async (tx) => {
     const adjuntar: string[] = [];
-    for (const { id, grupo } of saneados) {
+    for (const { id, grupo, enviadas } of saneados) {
       if (id) {
+        const options = await _opcionesConservando(tx, id, grupo.options, enviadas);
         // Editar un grupo COMPARTIDO lo cambia en todos los platos que lo
         // usan. Es justo lo que se quiere —el precio del aguacate vive en un
         // sitio— y por eso el portal avisa antes de guardar.
@@ -762,7 +764,7 @@ export async function setProductOptions(
             maxSelect: grupo.maxSelect,
             options: {
               deleteMany: {},
-              create: grupo.options.map((o, oi) => ({ ...o, sortOrder: oi })),
+              create: options.map((o, oi) => ({ ...o, sortOrder: oi })),
             },
           },
         });
@@ -794,6 +796,21 @@ export async function setProductOptions(
 
   const p = await prisma.product.findUnique({ where: { id: productId }, include: _photoInclude });
   return _productToDTO(p!);
+}
+
+type OpcionesEnviadas = ReadonlyArray<{ id?: string; name?: string }>;
+
+/** Las opciones a guardar, sin devolver a la carta lo que está agotado. */
+async function _opcionesConservando(
+  db: Prisma.TransactionClient,
+  groupId: string,
+  nuevas: ReturnType<typeof _grupoSanoOFalla>['options'],
+  enviadas: OpcionesEnviadas,
+) {
+  const actuales = await db.productOption.findMany({
+    where: { groupId }, select: { id: true, name: true, isAvailable: true },
+  });
+  return conservarAgotadas(nuevas, enviadas, actuales);
 }
 
 /** Sanea y lanza con el motivo en español, que es lo que lee el dueño. */
@@ -858,9 +875,10 @@ export async function upsertOptionGroup(
       data: datos,
     });
     if (tocadas.count === 0) throw new Error('Ese grupo no existe en este negocio.');
+    const options = await _opcionesConservando(prisma, groupId, grupo.options, dto.options);
     await prisma.productOption.deleteMany({ where: { groupId } });
     await prisma.productOption.createMany({
-      data: grupo.options.map((o, i) => ({ ...o, groupId, sortOrder: i })),
+      data: options.map((o, i) => ({ ...o, groupId, sortOrder: i })),
     });
   } else {
     await prisma.optionGroup.create({
@@ -1722,7 +1740,7 @@ export async function getAllBusinessesPublic(): Promise<BusinessPublicDTO[]> {
     include: {
       products: {
         // Lo especial de una campaña que no rige no existe para el cliente.
-        where: { isAvailable: true, ...filtroProductosVisibles() },
+        where: { ...filtroALaVenta(), ...filtroProductosVisibles() },
         // La carta se lee en un orden concreto: entradas antes que postres.
         // Por fecha de creación salían mezcladas.
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -1779,7 +1797,7 @@ export async function getBusinessPublicById(
     include: {
       products: {
         // Lo especial de una campaña que no rige no existe para el cliente.
-        where: { isAvailable: true, ...filtroProductosVisibles() },
+        where: { ...filtroALaVenta(), ...filtroProductosVisibles() },
         // La carta se lee en un orden concreto: entradas antes que postres.
         // Por fecha de creación salían mezcladas.
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -2168,7 +2186,7 @@ export async function getCampaignShowcase(
   const c = await prisma.campaign.findUnique({ where: { id: campaignId } });
   if (!c || estadoCampana(c, ahora) !== 'vigente') return null;
   const productos = await prisma.product.findMany({
-    where: { campaignId, isAvailable: true, business: { isOpen: true } },
+    where: { campaignId, ...filtroALaVenta(), business: { isOpen: true } },
     include: { ..._photoInclude, business: true },
   });
   const motivos = new Map<string | null, string | null>();

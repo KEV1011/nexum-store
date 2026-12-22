@@ -20,7 +20,7 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import {
-  ChefHat, ClipboardCheck, Clock, Check, RotateCcw, Loader2, AlertTriangle, Printer, Wifi, WifiOff, Volume2, BellRing,
+  Ban, ChefHat, ClipboardCheck, Clock, Check, RotateCcw, Loader2, AlertTriangle, Printer, Wifi, WifiOff, Volume2, BellRing,
 } from 'lucide-react'
 
 import { BACKEND_URL, BACKEND_WS } from '../../../backend'
@@ -30,6 +30,7 @@ import { useAcceso } from '../useAcceso'
 import { operacionDe, type PerfilOperacion } from '../../perfil-operacion'
 import type { DatosTiquete } from '../../tiquete'
 import { OpcionesImpresora, useImpresora } from '../Impresora'
+import { Agotados } from './Agotados'
 
 interface LineaCocina {
   productName: string
@@ -116,6 +117,7 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
   const [platos, setPlatos] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [marcando, setMarcando] = useState<string | null>(null)
+  const [verAgotados, setVerAgotados] = useState(false)
   const [conectado, setConectado] = useState(false)
   // El reloj avanza aunque no llegue nada del servidor: si solo se moviera
   // con cada carga, los minutos irían a saltos de ocho segundos.
@@ -287,6 +289,7 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
+      {verAgotados && <Agotados token={token} onCerrar={() => setVerAgotados(false)} />}
       <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-white/10 bg-slate-950/95 px-4 py-3 backdrop-blur">
         {pr.casillas
           ? <ClipboardCheck className="h-6 w-6 text-amber-400" />
@@ -323,6 +326,16 @@ export default function CocinaPage({ params }: { params: Promise<{ token: string
           </button>
         )}
         <span className="ml-auto" />
+        {/* La cocina es la primera que sabe que algo se terminó. */}
+        {!esPase && (
+          <button
+            type="button"
+            onClick={() => setVerAgotados(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-sm font-semibold text-slate-300 hover:bg-white/5"
+          >
+            <Ban className="h-4 w-4" /> Se acabó algo
+          </button>
+        )}
         <OpcionesImpresora prefs={prefs} cambiar={cambiar} cuando="entrar" etiqueta="Imprimir automáticamente cada pedido que entra" oscuro />
         {/* El pase es del mesero: sin salón no hay a quién dárselo. */}
         {(op.mesas || acceso?.tieneMesas) && <a

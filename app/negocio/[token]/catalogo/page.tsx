@@ -666,10 +666,13 @@ function ProductCard({
   }
 
   const img = fotoCaida ? null : resolveImg(product.imageUrl)
+  // En cero no se le ofrece a nadie aunque esté «Disponible»: vuelve solo al
+  // reponerlo (`lib/a-la-venta.ts` en el servidor).
+  const enCero = product.stock !== undefined && product.stock <= 0
 
   return (
     <div className={`bg-white border rounded-xl shadow-sm overflow-hidden ${
-      product.isAvailable ? 'border-slate-200' : 'border-slate-200 opacity-60'
+      product.isAvailable && !enCero ? 'border-slate-200' : 'border-slate-200 opacity-60'
     }`}>
       <div className="flex">
         {/* Foto de portada del producto */}
@@ -804,14 +807,14 @@ function ProductCard({
                     {product.stock !== undefined ? (
                       <span
                         className={`text-[11px] font-semibold px-1.5 py-0.5 rounded ${
-                          product.stock === 0
+                          enCero
                             ? 'bg-red-50 text-red-600'
                             : product.stock <= 5
                               ? 'bg-amber-50 text-amber-700'
                               : 'bg-slate-100 text-slate-600'
                         }`}
                       >
-                        {product.stock === 0 ? 'Sin existencias' : `${product.stock} en stock`}
+                        {enCero ? 'Sin existencias: no sale en la app' : `${product.stock} en stock`}
                       </span>
                     ) : null}
                     {product.barcode ? (
@@ -832,10 +835,10 @@ function ProductCard({
                   onClick={toggleAvailable}
                   disabled={busy}
                   className={`min-h-[36px] text-xs font-semibold px-3 rounded-full ${
-                    product.isAvailable ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                    product.isAvailable && !enCero ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
                   }`}
                 >
-                  {product.isAvailable ? 'Disponible' : 'Agotado'}
+                  {!product.isAvailable ? 'Agotado' : enCero ? 'Vuelve al reponer' : 'Disponible'}
                 </button>
                 <button
                   onClick={toggleAddon}
@@ -1415,7 +1418,7 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
   // agotado —que es lo que el dueño necesita reponer.
   const q = busqueda.trim().toLowerCase()
   const visibles = products.filter((p) => {
-    if (soloAgotados && !(p.stock === 0 || !p.isAvailable)) return false
+    if (soloAgotados && p.isAvailable && !(p.stock !== undefined && p.stock <= 0)) return false
     if (seccionFiltro !== 'todas' && p.category !== seccionFiltro) return false
     if (!q) return true
     return (
@@ -1424,7 +1427,7 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
       (p.barcode?.includes(q) ?? false)
     )
   })
-  const agotados = products.filter((p) => p.stock === 0 || !p.isAvailable).length
+  const agotados = products.filter((p) => !p.isAvailable || (p.stock !== undefined && p.stock <= 0)).length
 
   // Agrupa los productos por sección para mostrarlos como un menú real, en el
   // MISMO orden en que los verá el cliente.

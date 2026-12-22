@@ -27,7 +27,7 @@ export const NOMBRE_DEL_ROL: Record<RolPortal, string> = {
  */
 export function rolEnEsteLocal(rol: RolPersonal, cocina: boolean): { nombre: string; hace: string } {
   if (cocina) return { nombre: NOMBRE_DEL_ROL[rol], hace: QUE_HACE[rol] }
-  if (rol === 'COCINA') return { nombre: 'Alistador', hace: 'Solo el tablero de pedidos por alistar y marcarlos listos.' }
+  if (rol === 'COCINA') return { nombre: 'Alistador', hace: 'El tablero de pedidos por alistar, marcarlos listos y marcar lo que se agotó.' }
   if (rol === 'CAJA') return { nombre: 'Caja', hace: 'Vender en el local, la caja y los pedidos del día.' }
   return { nombre: NOMBRE_DEL_ROL[rol], hace: QUE_HACE[rol] }
 }
@@ -37,7 +37,7 @@ export const QUE_HACE: Record<RolPersonal, string> = {
   ENCARGADO: 'Todo el portal menos los giros, tu clave y el equipo.',
   CAJA: 'La caja, cobrar las mesas, vender en el local y los pedidos del día.',
   MESERO: 'Las mesas: tomar pedidos, marcar servido y ver la cuenta.',
-  COCINA: 'Solo el tablero de la cocina y marcar los platos listos.',
+  COCINA: 'El tablero de la cocina, marcar los platos listos y marcar lo que se agotó.',
 }
 
 export type Pantalla =
@@ -103,6 +103,7 @@ export const ACCIONES = {
   cancelarRonda: { peticion: 'POST /cuentas/ronda/:orderId/cancelar', roles: ['DUENO', 'ENCARGADO', 'CAJA', 'MESERO'] },
   tomarPedido: { peticion: 'GET /mesas', roles: ['DUENO', 'ENCARGADO', 'CAJA', 'MESERO'] },
   aceptarPedido: { peticion: 'POST /client-orders/:orderId/accept', roles: ['DUENO', 'ENCARGADO', 'CAJA'] },
+  marcarAgotado: { peticion: 'POST /agotados', roles: ['DUENO', 'ENCARGADO', 'COCINA'] },
   anularVenta: { peticion: 'POST /mostrador/venta/:orderId/anular', roles: ['DUENO', 'ENCARGADO'] },
   verEquipo: { peticion: 'GET /equipo', roles: ['DUENO'] },
   verGiros: { peticion: 'GET /giros', roles: ['DUENO'] },

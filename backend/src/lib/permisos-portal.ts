@@ -51,7 +51,8 @@ const ENCARGADO: readonly RolPersonal[] = ['ENCARGADO'];
 /**
  * Lo que el equipo puede abrir, por rol.
  *
- * - COCINA: el tablero de cocina y marcar (o desmarcar) un plato listo.
+ * - COCINA: el tablero de cocina, marcar (o desmarcar) un plato listo y marcar
+ *   lo que se agotó: es la primera que se entera, y no ve precios ni catálogo.
  * - MESERO: mesas y cuentas, tomar pedido en la mesa (eso va por la carta
  *   pública, ver `mesa.service`), marcar servido y cancelar una ronda.
  * - CAJA: la caja, cerrar y reabrir cuentas, y los pedidos del día —incluido
@@ -69,6 +70,8 @@ export const PERMISOS_PERSONAL: readonly Regla[] = [
   { metodo: 'GET', ruta: '/cocina', roles: ['ENCARGADO', 'COCINA'] },
   { metodo: 'DELETE', ruta: '/cocina/:orderId/listo', roles: ['ENCARGADO', 'COCINA'] },
   { metodo: 'POST', ruta: '/client-orders/:orderId/ready', roles: ['ENCARGADO', 'CAJA', 'COCINA'] },
+  { metodo: 'GET', ruta: '/agotados', roles: ['ENCARGADO', 'COCINA'] },
+  { metodo: 'POST', ruta: '/agotados', roles: ['ENCARGADO', 'COCINA'] },
 
   // Sala.
   { metodo: 'GET', ruta: '/mesas', roles: SALA },
