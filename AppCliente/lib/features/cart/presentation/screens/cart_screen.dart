@@ -26,7 +26,8 @@ class CartScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cart = ref.watch(cartProvider);
     final notifier = ref.read(cartProvider.notifier);
-    final domicilio = _domicilio(ref, cart);
+    final locales = cart.locales;
+    final total = _total(ref, locales);
 
     return Scaffold(
       appBar: AppBar(
@@ -34,30 +35,44 @@ class CartScreen extends ConsumerWidget {
         actions: [
           if (!cart.isEmpty)
             TextButton(
-              onPressed: notifier.clear,
+              onPressed: notifier.vaciarTodo,
               child: const Text('Vaciar'),
             ),
         ],
       ),
-      body: cart.isEmpty ? const _EmptyCart() : _CartContent(cart: cart),
+      body: cart.isEmpty ? const _EmptyCart() : _CartContent(locales: locales),
       bottomNavigationBar: cart.isEmpty
           ? null
           : _CheckoutBar(
-              total: domicilio.valor == null
-                  ? null
-                  : cart.subtotal + domicilio.valor!,
+              total: total,
+              locales: locales.length,
               // Un comercio que todavía no es cliente nuestro no tiene a
               // nadie al otro lado para aceptar el pedido: su camino es la
               // compra por mandado, que NO es un checkout (no hay promoción
-              // que aplicar, ni envío a otra ciudad, ni precio firme).
+              // que aplicar, ni envío a otra ciudad, ni precio firme). Con
+              // varios locales, una sola pantalla los pide todos.
               onCheckout: () => context.push(
-                cart.business?.claimed == false
-                    ? AppRoutes.compraComercio
-                    : AppRoutes.checkout,
+                locales.length > 1
+                    ? AppRoutes.pedidoVarios
+                    : cart.business?.claimed == false
+                        ? AppRoutes.compraComercio
+                        : AppRoutes.checkout,
               ),
             ),
     );
   }
+}
+
+/// Todo lo que se va a pagar, o null si el domicilio de algún local todavía no
+/// se sabe: no se enseña un total que cambie.
+double? _total(WidgetRef ref, List<CartState> locales) {
+  double total = 0;
+  for (final c in locales) {
+    final d = _domicilio(ref, c).valor;
+    if (d == null) return null;
+    total += c.subtotal + d;
+  }
+  return total;
 }
 
 /// El domicilio real con la dirección guardada, o por qué todavía no hay.
@@ -76,17 +91,54 @@ DomicilioAMostrar _domicilio(WidgetRef ref, CartState cart) {
   return domicilioAMostrar(negocio, cotizacion);
 }
 
-class _CartContent extends ConsumerWidget {
-  const _CartContent({required this.cart});
+class _CartContent extends StatelessWidget {
+  const _CartContent({required this.locales});
+
+  final List<CartState> locales;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(AppConstants.spacingM),
+      children: [
+        for (final c in locales) ...[
+          _LocalDelCarrito(cart: c, variosLocales: locales.length > 1),
+          const SizedBox(height: AppConstants.spacingL),
+        ],
+        OutlinedButton.icon(
+          onPressed: () => context.go(AppRoutes.home),
+          icon: const Icon(Icons.add_business_rounded, size: 20),
+          label: const Text('Agregar de otro local'),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Cada local es un pedido aparte y paga su propio domicilio.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12.5,
+            color: context.textSecondaryColor,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Lo pedido en un local: sus líneas y lo que cuesta con su domicilio.
+class _LocalDelCarrito extends ConsumerWidget {
+  const _LocalDelCarrito({required this.cart, required this.variosLocales});
 
   final CartState cart;
+  final bool variosLocales;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(cartProvider.notifier);
+    final domicilio = _domicilio(ref, cart);
 
-    return ListView(
-      padding: const EdgeInsets.all(AppConstants.spacingM),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _BusinessBanner(name: cart.business?.name ?? ''),
         const SizedBox(height: AppConstants.spacingM),
@@ -99,28 +151,29 @@ class _CartContent extends ConsumerWidget {
                 item.product,
                 cart.business!,
                 selectedOptions: item.selectedOptions,
+                notes: item.notes,
               ),
-              onRemove: () => notifier.removeOne(item.lineId),
+              onRemove: () => notifier.removeOne(
+                item.lineId,
+                businessId: cart.business?.id,
+              ),
             ),
           ),
         ),
         // Lo que el local ofrece antes de cerrar. Va DESPUÉS de las líneas y
         // ANTES del resumen: después del total se lee como un error de orden
-        // —«¿esto ya está sumado?»— y arriba estorba a quien solo revisa.
-        if (cart.business != null) AcompanaTuPedido(business: cart.business!),
+        // —«¿esto ya está sumado?»— y arriba estorba a quien solo revisa. Con
+        // varios locales no se ofrece: alargaría cada sección.
+        if (cart.business != null && !variosLocales)
+          AcompanaTuPedido(business: cart.business!),
         const SizedBox(height: AppConstants.spacingM),
-        Builder(
-          builder: (context) {
-            final domicilio = _domicilio(ref, cart);
-            return CartSummary(
-              subtotal: cart.subtotal,
-              deliveryFee: domicilio.valor,
-              deliveryNota: domicilio.nota,
-              total: domicilio.valor == null
-                  ? null
-                  : cart.subtotal + domicilio.valor!,
-            );
-          },
+        CartSummary(
+          subtotal: cart.subtotal,
+          deliveryFee: domicilio.valor,
+          deliveryNota: domicilio.nota,
+          total: domicilio.valor == null
+              ? null
+              : cart.subtotal + domicilio.valor!,
         ),
       ],
     );
@@ -267,7 +320,13 @@ class _CartLine extends StatelessWidget {
 }
 
 class _CheckoutBar extends StatelessWidget {
-  const _CheckoutBar({required this.total, required this.onCheckout});
+  const _CheckoutBar({
+    required this.total,
+    required this.onCheckout,
+    this.locales = 1,
+  });
+
+  final int locales;
 
   /// Null mientras el domicilio se calcula: no se enseña un total que cambie.
   final double? total;
@@ -285,7 +344,10 @@ class _CheckoutBar extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(total == null ? 'Continuar' : 'Continuar  •  '),
+                Text(
+                  '${locales > 1 ? 'Pedir en $locales locales' : 'Continuar'}'
+                  '${total == null ? '' : '  •  '}',
+                ),
                 if (total != null) Text(CurrencyFormatter.format(total!)),
               ],
             ),

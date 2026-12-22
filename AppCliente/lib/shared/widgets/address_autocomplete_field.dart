@@ -24,6 +24,7 @@ class AddressAutocompleteField extends ConsumerStatefulWidget {
     this.suffixIcon,
     this.allowMapPicker = true,
     this.sesgo,
+    this.punto,
     super.key,
   });
 
@@ -52,6 +53,11 @@ class AddressAutocompleteField extends ConsumerStatefulWidget {
   /// y una calle de Bucaramanga no aparece.
   final ({double lat, double lng})? sesgo;
 
+  /// El punto que la pantalla ya tiene para esta dirección (p. ej. el de la
+  /// dirección guardada). El mapa abre ahí: quien quiere correr su pin veinte
+  /// metros no tiene que volver a buscar su casa desde el centro.
+  final ({double? lat, double? lng})? punto;
+
   @override
   ConsumerState<AddressAutocompleteField> createState() =>
       _AddressAutocompleteFieldState();
@@ -67,6 +73,15 @@ class _AddressAutocompleteFieldState
 
   /// De dónde salió el punto que la pantalla tiene ahora, si tiene uno.
   OrigenPunto _origen = OrigenPunto.ninguno;
+
+  /// El último punto elegido en este campo, para reabrir el mapa ahí.
+  LatLng? _elegido;
+
+  LatLng? get _puntoActual {
+    final p = widget.punto;
+    if (p?.lat != null && p?.lng != null) return LatLng(p!.lat!, p.lng!);
+    return _origen == OrigenPunto.ninguno ? null : _elegido;
+  }
 
   @override
   void dispose() {
@@ -124,7 +139,10 @@ class _AddressAutocompleteFieldState
     _lastSelectedText = text;
     widget.controller.text = text;
     if (details != null) {
-      setState(() => _origen = OrigenPunto.sugerencia);
+      setState(() {
+        _origen = OrigenPunto.sugerencia;
+        _elegido = LatLng(details.lat, details.lng);
+      });
       widget.onPlaceSelected?.call(
         PlaceDetails(address: text, lat: details.lat, lng: details.lng),
       );
@@ -138,7 +156,9 @@ class _AddressAutocompleteFieldState
       title: widget.label,
       // Con sesgo, el mapa abre en ESA ciudad. Abrirlo en Pamplona para
       // marcar un punto en Bucaramanga obliga a arrastrar medio país.
-      initial: s == null ? null : LatLng(s.lat, s.lng),
+      initial: _puntoActual,
+      texto: _puntoActual == null ? null : widget.controller.text,
+      encuadre: s == null ? null : LatLng(s.lat, s.lng),
     );
     if (picked == null || !mounted) return;
     _lastSelectedText = picked.address;
@@ -149,6 +169,7 @@ class _AddressAutocompleteFieldState
     setState(() {
       _suggestions = const [];
       _origen = OrigenPunto.mapa;
+      _elegido = LatLng(picked.lat, picked.lng);
     });
   }
 
@@ -185,7 +206,7 @@ class _AddressAutocompleteFieldState
             // Que se vea que el punto sigue marcado aunque se edite el texto:
             // sin esto, quien completa «apto 201» no sabe si perdió el pin.
             helperText: _origen == OrigenPunto.mapa
-                ? 'Punto marcado en el mapa. Puedes completar la dirección.'
+                ? 'Punto marcado. Puedes completar la dirección.'
                 : null,
             prefixIcon: const Icon(Icons.location_on_outlined),
             suffixIcon: _resolving

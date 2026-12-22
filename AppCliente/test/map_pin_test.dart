@@ -7,6 +7,8 @@
 // selector de ubicación se guardaba un punto que el pin no señalaba. Esto no
 // avisa: el pin se ve bien, solo está en otro sitio.
 
+import 'dart:io';
+
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -79,5 +81,24 @@ void main() {
     );
     final centro = columnas.reduce((a, b) => a + b) / columnas.length;
     expect(centro, closeTo(MapPin.markerWidth / 2, 1.5));
+  });
+
+  // En la captura del repartidor los pines salían acostados: al girar el mapa
+  // giraban con él y no se sabía qué calle señalaban.
+  test('todo Marker con un MapPin se queda derecho (rotate: true)', () {
+    final fallos = <String>[];
+    for (final f in Directory('lib').listSync(recursive: true)) {
+      if (f is! File || !f.path.endsWith('.dart')) continue;
+      final s = f.readAsStringSync();
+      for (final m in RegExp(r'\bMarker\(').allMatches(s)) {
+        // Hasta el siguiente marcador: su `child` va dentro de ese trozo.
+        final sig = s.indexOf(RegExp(r'\bMarker\('), m.end);
+        final trozo = s.substring(m.start, sig < 0 ? s.length : sig);
+        final pin = trozo.indexOf('child: MapPin(') >= 0 ||
+            trozo.indexOf('child: const MapPin(') >= 0;
+        if (pin && !trozo.contains('rotate: true')) fallos.add(f.path);
+      }
+    }
+    expect(fallos, isEmpty);
   });
 }

@@ -25,6 +25,7 @@ import 'package:nexum_driver/features/active_trip/presentation/providers/active_
 import 'package:nexum_driver/features/active_trip/presentation/providers/siguiente_viaje_provider.dart';
 import 'package:nexum_driver/features/active_trip/presentation/widgets/siguiente_viaje_card.dart';
 import 'package:nexum_driver/features/active_trip/presentation/widgets/pedidos_en_curso_sheet.dart';
+import 'package:nexum_driver/shared/models/entrega_vigente.dart';
 import 'package:nexum_driver/shared/services/servicios_abiertos.dart';
 import 'package:nexum_driver/shared/models/oferta_mapper.dart';
 import 'package:nexum_driver/shared/services/navegacion_externa.dart';
@@ -60,6 +61,7 @@ class ActiveTripScreen extends ConsumerStatefulWidget {
 class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     with SingleTickerProviderStateMixin {
   final _mapController = MapController();
+  StreamSubscription<EntregaVigente>? _entregaSub;
   bool _isLoading = false;
   bool _autoFollow = true;
   // Al finalizar navegamos a /trip-summary; sin este guard, el build detecta
@@ -201,6 +203,21 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
             }
           });
         }
+
+        // El cliente corrigió a dónde se lo llevan: el mapa y la tarjeta ya
+        // apuntan al sitio nuevo; aquí se le dice, que va conduciendo.
+        _entregaSub = DriverWsService().cambiosDeEntrega.listen((e) {
+          if (!mounted) return;
+          final cambio =
+              ref.read(activeTripProvider.notifier).aplicarEntrega(e);
+          if (cambio) {
+            HapticFeedback.heavyImpact();
+            AppSnackbar.showInfo(
+              context,
+              'Cambió la entrega: ${e.direccion}',
+            );
+          }
+        });
 
         // El backend rechazó el PIN de custodia: el servicio NO avanzó de
         // estado allá, así que hay que avisar con claridad para que el
@@ -398,6 +415,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     _pulse.dispose();
     _posSub?.cancel();
 
+    _entregaSub?.cancel();
     _mapController.dispose();
     super.dispose();
   }
@@ -873,6 +891,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
       // inventa una gota: la dirección va escrita en la tarjeta.
       if (!trip.isInProgress && !trip.request.recogidaSinPunto)
         Marker(
+          rotate: true,
           point: originLatLng,
           width: MapPin.markerWidth,
           height: MapPin.markerHeight,
@@ -896,6 +915,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
       for (final (i, parada) in trip.request.stops.indexed)
         if (parada.tienePunto)
           Marker(
+            rotate: true,
             point: LatLng(parada.lat!, parada.lng!),
             width: MapPin.markerWidth,
             height: MapPin.markerHeight,
@@ -905,8 +925,10 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
               numero: '${i + 1}',
             ),
           ),
-      // Destino — pin gota.
+      // Destino — pin gota. `rotate`: el pin sigue derecho aunque se gire el
+      // mapa; sin eso quedaba acostado y no se sabía qué calle señalaba.
       Marker(
+        rotate: true,
         point: trip.request.destination.latLng,
         width: MapPin.markerWidth,
         height: MapPin.markerHeight,

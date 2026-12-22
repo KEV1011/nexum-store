@@ -474,6 +474,19 @@ class CustomerOrderEntity {
   bool get isCancelled => status == CustomerOrderStatus.cancelled;
   bool get isActive => !isDelivered && !isCancelled;
 
+  /// Se puede corregir a dónde lo llevan hasta que el repartidor sale con él
+  /// (`estadosEditables` en `lib/cambio-entrega.ts`; el servidor decide). Un
+  /// envío a otra ciudad va en bus: ahí no se cambia desde la app.
+  bool get entregaEditable =>
+      intercityFee == 0 &&
+      const {
+        CustomerOrderStatus.pending,
+        CustomerOrderStatus.confirmed,
+        CustomerOrderStatus.preparing,
+        CustomerOrderStatus.driverToPickup,
+        CustomerOrderStatus.atPickup,
+      }.contains(status);
+
   /// El restaurante ya marcó el pedido listo para recoger.
   bool get isReady => readyAt != null;
 
@@ -529,6 +542,9 @@ class CustomerOrderEntity {
     bool? cobraElRepartidor,
     DateTime? promisedAt,
     bool? sinRepartidor,
+    String? deliveryAddress,
+    double? deliveryFee,
+    double? totalCobrado,
     /// Borra la ficha del conductor. Para cuando el servicio vuelve a buscar
     /// porque el conductor lo soltó: con el `??` de siempre, la ficha del que
     /// se fue seguiría en pantalla debajo de «Buscando conductor».
@@ -539,14 +555,15 @@ class CustomerOrderEntity {
       orderRef: orderRef,
       businessName: businessName,
       businessAddress: businessAddress,
-      deliveryAddress: deliveryAddress,
+      // La entrega se puede corregir después de pedir, y con ella el valor.
+      deliveryAddress: deliveryAddress ?? this.deliveryAddress,
       status: status ?? this.status,
       lines: lines,
       subtotal: subtotal,
-      deliveryFee: deliveryFee,
+      deliveryFee: deliveryFee ?? this.deliveryFee,
       promoDiscount: promoDiscount,
       intercityFee: intercityFee,
-      totalCobrado: totalCobrado,
+      totalCobrado: totalCobrado ?? this.totalCobrado,
       createdAt: createdAt,
       driverName: sinConductor ? null : (driverName ?? this.driverName),
       // Igual que el PIN: la ficha se conserva si la actualización no la trae.

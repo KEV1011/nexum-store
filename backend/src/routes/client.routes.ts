@@ -1,6 +1,7 @@
+import { CambioEntregaError, cambiarEntrega, cotizarCambioEntrega } from '../services/cambio-entrega.service';
 import { isSmsConfigured } from '../services/sms.service';
 import { telefonoClienteActivo } from '../lib/acceso-telefono';
-import express, { Router } from 'express';
+import express, { Router, type RequestHandler } from 'express';
 import { clientAuthMiddleware } from '../middleware/client-auth.middleware';
 import { pedidosEnMesaDelCliente } from '../services/mesa.service';
 import { clientRequestRateLimit } from '../middleware/client-rate-limit.middleware';
@@ -1057,6 +1058,7 @@ router.post(
       res.status(err instanceof CompraError ? 400 : 500).json({
         success: false,
         error: err instanceof Error ? err.message : 'No pudimos crear la compra.',
+        ...(err instanceof CompraError && err.code ? { code: err.code } : {}),
       });
     }
   },
@@ -1139,6 +1141,26 @@ router.get('/errands/:id', clientAuthMiddleware, async (req, res) => {
   if (!errand) { res.status(404).json({ success: false, error: 'Errand not found' }); return; }
   res.json({ success: true, data: errand });
 });
+
+// POST /client/{orders|errands}/:id/entrega[/cotizar] — corregir a dónde se
+// lleva, viendo antes lo que cuesta. Ver `services/cambio-entrega.service`.
+for (const [ruta, tipo] of [['orders', 'order'], ['errands', 'errand']] as const) {
+  const responder = (hacer: typeof cambiarEntrega | typeof cotizarCambioEntrega): RequestHandler =>
+    (req, res) => {
+      hacer(tipo, String(req.params['id']), req.clientId!, (req.body ?? {}) as Record<string, never>)
+        .then((data) => res.json({ success: true, data }))
+        .catch((err: unknown) => {
+          const e = err instanceof CambioEntregaError ? err : null;
+          if (!e) console.error('[CambioEntrega]', err);
+          res.status(e?.status ?? 500).json({
+            success: false,
+            error: e?.message ?? 'No pudimos cambiar la dirección. Inténtalo de nuevo.',
+          });
+        });
+    };
+  router.post(`/${ruta}/:id/entrega/cotizar`, clientAuthMiddleware, responder(cotizarCambioEntrega));
+  router.post(`/${ruta}/:id/entrega`, clientAuthMiddleware, responder(cambiarEntrega));
+}
 
 // POST /client/errands/:id/reintentar — volver a buscar repartidor después de
 // que la búsqueda se rindió. Sin esto, la única salida era cancelar.

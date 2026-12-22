@@ -104,14 +104,16 @@ void main() {
       expect(cart.state.isEmpty, isTrue);
     });
 
-    test('agregar de otro negocio reinicia el carrito', () {
+    // Antes «reiniciaba el carrito»: lo elegido en el primer local se perdía sin
+    // avisar. Ahora se puede pedir en varios (carrito_varios_locales_test).
+    test('agregar de otro negocio lo pone delante y conserva el primero', () {
       cart
         ..addProduct(_product('p-1', 18000), _restaurant)
         ..addProduct(_product('p-2', 38000), _otherBusiness);
 
       expect(cart.state.business?.id, 'biz-002');
       expect(cart.state.items, hasLength(1));
-      expect(cart.quantityOf('p-1'), 0);
+      expect(cart.quantityOf('p-1'), 1);
       expect(cart.quantityOf('p-2'), 1);
     });
   });

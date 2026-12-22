@@ -21,6 +21,15 @@ class ComprarPorMandado implements Exception {
 /// (`CODIGO_COMPRAR_POR_MANDADO` en `lib/comercio-no-reclamado.ts`).
 const kCodigoComprarPorMandado = 'comprar_por_mandado';
 
+/// El reverso: la app creía que el local no atendía directo (dato viejo) y el
+/// servidor dice que sí. El mismo carrito sale como pedido normal.
+class PedirDirecto implements Exception {
+  const PedirDirecto();
+}
+
+/// `CODIGO_PEDIR_DIRECTO` en `lib/comercio-no-reclamado.ts`.
+const kCodigoPedirDirecto = 'pedir_directo';
+
 /// Las líneas del carrito tal como las lee el repartidor en el mostrador.
 ///
 /// Lo elegido en las opciones («Grande · sin cebolla») va en la nota de la
@@ -115,6 +124,9 @@ class CompraApi {
       // menos un producto», «supera el máximo de $X»). Tragárselo y poner un
       // «no se pudo» deja al cliente sin saber qué cambiar.
       final data = e.response?.data;
+      if (data is Map<String, dynamic> && data['code'] == kCodigoPedirDirecto) {
+        throw const PedirDirecto();
+      }
       final motivo = data is Map<String, dynamic> ? data['error'] : null;
       throw CompraError(
         motivo is String && motivo.isNotEmpty

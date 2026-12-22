@@ -1019,6 +1019,7 @@ class _TripMapState extends ConsumerState<_TripMap>
                       for (final (i, parada) in request.stops.indexed)
                         if (parada.tienePunto)
                           Marker(
+                            rotate: true,
                             point: LatLng(parada.lat!, parada.lng!),
                             width: MapPin.markerWidth,
                             height: MapPin.markerHeight,
@@ -1030,6 +1031,7 @@ class _TripMapState extends ConsumerState<_TripMap>
                           ),
                       if (destination != null)
                         Marker(
+                          rotate: true,
                           point: destination,
                           width: MapPin.markerWidth,
                           height: MapPin.markerHeight,

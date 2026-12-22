@@ -63,13 +63,33 @@ class CartItem {
 
 /// Estado del carrito: ítems + negocio asociado.
 ///
-/// Un carrito solo puede contener productos de un mismo negocio (igual que
-/// Rappi y Uber Eats). Al cambiar de negocio se reinicia.
+/// Cada carrito es de UN negocio, pero puede haber varios a la vez: pedir la
+/// pizza en un local y el postre en otro. Antes, agregar algo de otro local
+/// borraba lo que ya había sin avisar. `items`/`business` son los del local
+/// que se está armando; [otros] guarda los demás. Cada local es un pedido
+/// aparte, con su propio domicilio.
 class CartState {
-  const CartState({this.items = const [], this.business});
+  const CartState({
+    this.items = const [],
+    this.business,
+    this.otros = const [],
+  });
 
   final List<CartItem> items;
   final BusinessEntity? business;
+  final List<CartState> otros;
+
+  /// Todos los locales con algo pedido, cada uno como su propio carrito.
+  List<CartState> get locales => [
+        if (items.isNotEmpty) CartState(items: items, business: business),
+        ...otros,
+      ];
+
+  /// Lo pedido en ese local (vacío si nada), esté o no en primer plano.
+  CartState de(String businessId) => locales.firstWhere(
+        (c) => c.business?.id == businessId,
+        orElse: () => const CartState(),
+      );
 
   int get totalItems =>
       items.fold(0, (sum, item) => sum + item.quantity);
@@ -86,10 +106,12 @@ class CartState {
   CartState copyWith({
     List<CartItem>? items,
     BusinessEntity? business,
+    List<CartState>? otros,
   }) {
     return CartState(
       items: items ?? this.items,
       business: business ?? this.business,
+      otros: otros ?? this.otros,
     );
   }
 }
@@ -97,8 +119,8 @@ class CartState {
 class CartNotifier extends StateNotifier<CartState> {
   CartNotifier() : super(const CartState());
 
-  /// Agrega un producto al carrito, opcionalmente con opciones elegidas. Si
-  /// pertenece a otro negocio, reinicia. Las líneas se distinguen por `lineId`
+  /// Agrega un producto al carrito, opcionalmente con opciones elegidas. Si es
+  /// de otro negocio, ese pasa a primer plano y lo que había se conserva. Las líneas se distinguen por `lineId`
   /// (mismo producto con opciones distintas = líneas separadas).
   void addProduct(
     ProductEntity product,
@@ -114,11 +136,7 @@ class CartNotifier extends StateNotifier<CartState> {
       notes: notes,
     );
 
-    // Si el carrito es de otro negocio, empezar de cero.
-    if (state.business != null && state.business!.id != business.id) {
-      state = CartState(items: [newItem], business: business);
-      return;
-    }
+    if (state.business?.id != business.id) _traer(business);
 
     final index = state.items.indexWhere((i) => i.lineId == newItem.lineId);
 
@@ -136,36 +154,75 @@ class CartNotifier extends StateNotifier<CartState> {
     }
   }
 
+  /// Pone en primer plano el carrito de [business] y guarda el que estaba.
+  void _traer(BusinessEntity business) {
+    state = CartState(
+      items: state.de(business.id).items,
+      business: business,
+      otros: [
+        for (final c in state.locales)
+          if (c.business?.id != business.id) c,
+      ],
+    );
+  }
+
   /// Quita una unidad de la línea indicada (por `lineId`; para productos simples
-  /// coincide con el id del producto).
-  void removeOne(String lineId) {
-    final index = state.items.indexWhere((i) => i.lineId == lineId);
-    if (index == -1) return;
+  /// coincide con el id del producto). Sin [businessId], del local en primer
+  /// plano.
+  void removeOne(String lineId, {String? businessId}) {
+    final id = businessId ?? state.business?.id;
+    _ponerLocales([
+      for (final c in state.locales)
+        if (c.business?.id != id)
+          c
+        else
+          c.copyWith(
+            items: [
+              for (final i in c.items)
+                if (i.lineId != lineId)
+                  i
+                else if (i.quantity > 1)
+                  i.copyWith(quantity: i.quantity - 1),
+            ],
+          ),
+    ]);
+  }
 
-    final item = state.items[index];
-    final updated = [...state.items];
+  /// Quita un local entero (ya se pidió, o el cliente se arrepintió).
+  void quitarLocal(String businessId) => _ponerLocales([
+        for (final c in state.locales)
+          if (c.business?.id != businessId) c,
+      ]);
 
-    if (item.quantity <= 1) {
-      updated.removeAt(index);
-    } else {
-      updated[index] = item.copyWith(quantity: item.quantity - 1);
-    }
-
-    state = updated.isEmpty
+  /// El primero con algo pedido queda en primer plano; los vacíos se van.
+  void _ponerLocales(List<CartState> locales) {
+    final vivos = locales.where((c) => c.items.isNotEmpty).toList();
+    state = vivos.isEmpty
         ? const CartState()
-        : state.copyWith(items: updated);
+        : vivos.first.copyWith(otros: vivos.sublist(1));
   }
 
   /// Cantidad total del producto en el carrito (sumando todas sus variantes).
   int quantityOf(String productId) {
-    return state.items
+    return state.locales
+        .expand((c) => c.items)
         .where((i) => i.product.id == productId)
         .fold(0, (sum, i) => sum + i.quantity);
   }
 
+  /// Vacía el local en primer plano. Los demás quedan: pedir en uno no puede
+  /// borrar lo que se tenía elegido en otro.
   void clear() {
-    state = const CartState();
+    final id = state.business?.id;
+    if (id == null) {
+      state = const CartState();
+    } else {
+      quitarLocal(id);
+    }
   }
+
+  /// Vacía todo.
+  void vaciarTodo() => state = const CartState();
 }
 
 final cartProvider =

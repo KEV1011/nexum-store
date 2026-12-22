@@ -103,14 +103,15 @@ class _TeselaEnDisco extends ImageProvider<_TeselaEnDisco> {
   /// La URL lleva el pase de acceso en `?t=`, que se renueva cada dos horas: si
   /// entrara en el nombre, la caché entera se invalidaría en cada renovación y
   /// no serviría de nada. Se usa solo el host y los tres últimos tramos de la
-  /// ruta, que son z/x/y.
+  /// ruta, que son z/x/y, más la versión del dibujo (`?v=`).
   String get _clave {
     final u = Uri.parse(url);
     final partes = u.pathSegments.where((s) => s.isNotEmpty).toList();
     final cola = partes.length >= 3
         ? partes.sublist(partes.length - 3).join('_')
         : url.hashCode.toUnsigned(32).toString();
-    return '${u.host.hashCode.toUnsigned(32)}_$cola';
+    final version = u.queryParameters['v'] ?? '';
+    return '${u.host.hashCode.toUnsigned(32)}_v${version}_$cola';
   }
 
   @override

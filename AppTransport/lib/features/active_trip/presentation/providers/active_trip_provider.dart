@@ -8,7 +8,9 @@ import 'package:nexum_driver/features/active_trip/domain/usecases/arrive_at_pass
 import 'package:nexum_driver/features/active_trip/domain/usecases/finish_trip_usecase.dart';
 import 'package:nexum_driver/features/active_trip/domain/usecases/start_trip_usecase.dart';
 import 'package:nexum_driver/features/trip_requests/domain/entities/trip_request_entity.dart';
+import 'package:nexum_driver/shared/models/entrega_vigente.dart';
 import 'package:nexum_driver/shared/models/trip_model.dart';
+import 'package:nexum_driver/shared/services/driver_ws_service.dart';
 
 // ── Infrastructure providers ─────────────────────────────────────────────────
 
@@ -75,8 +77,22 @@ class ActiveTripNotifier extends StateNotifier<ActiveTripEntity?> {
   ///
   /// Transiciona de null → [ActiveTripState.toPickup].
   Future<void> beginTrip(TripRequestEntity request) async {
-    final entity = await _repository.startNavigationToPickup(request);
+    // La oferta pudo salir antes de que el cliente corrigiera la entrega: el
+    // servidor manda la vigente al aceptar, y es la que vale.
+    final vigente = DriverWsService().entregaDe(request.orderId ?? request.id);
+    final entity = await _repository
+        .startNavigationToPickup(vigente?.aplicarA(request) ?? request);
     state = entity;
+  }
+
+  /// El cliente corrigió la entrega del encargo en pantalla. Devuelve si de
+  /// verdad cambió algo (para avisarle al repartidor solo entonces).
+  bool aplicarEntrega(EntregaVigente e) {
+    final actual = state;
+    final nueva = actual == null ? null : e.aplicarA(actual.request);
+    if (nueva == null) return false;
+    state = actual!.copyWith(request: nueva);
+    return true;
   }
 
   // ── retomar ───────────────────────────────────────────────────────────────

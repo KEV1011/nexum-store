@@ -42,6 +42,11 @@ final mapTileTicketProvider = FutureProvider<String?>((ref) async {
   }
 });
 
+/// Versión del dibujo del mapa. SUBIRLA cuando cambie el estilo en el servidor
+/// (`ESTILO_MAPA_OSCURO`): las teselas se guardan un mes en el teléfono y sin
+/// esto se seguiría viendo el dibujo viejo.
+const int kVersionMapa = 2;
+
 /// Color del suelo del mapa, el mismo `#1f2429` del estilo oscuro del backend.
 ///
 /// `MapOptions` pinta gris CLARO por defecto, y ese gris asoma en cada hueco
@@ -135,10 +140,14 @@ class GoogleMapTiles extends ConsumerWidget {
     // 404/401 o Map Tiles API sin habilitar) flutter_map usa OpenStreetMap por
     // tile — el mapa NUNCA queda en blanco.
     return TileLayer(
-      urlTemplate: '${ApiConfig.baseUrl}/geo/tile/{z}/{x}/{y}?t=$ticket',
+      urlTemplate: '${ApiConfig.baseUrl}/geo/tile/{z}/{x}/{y}'
+          '?t=$ticket&hd=1&v=$kVersionMapa',
       tileProvider: cache,
       fallbackUrl: _osm,
-      retinaMode: RetinaMode.isHighDensity(context),
+      // Con `hd=1` cada tesela ya viene a doble resolución (512 px): UNA
+      // imagen nítida en vez de las cuatro del zoom siguiente que pedía
+      // `retinaMode`, que además traían los nombres a la mitad de tamaño.
+      maxNativeZoom: 20,
       userAgentPackageName: 'com.zipa.conductor',
     );
   }

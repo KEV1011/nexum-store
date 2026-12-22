@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nexum_client/shared/services/cambio_entrega.dart';
 import 'package:nexum_client/shared/widgets/boton_chat.dart';
 import 'package:nexum_client/core/widgets/app_snackbar.dart';
 import 'package:nexum_client/shared/widgets/vehicle_glyph.dart';
@@ -34,7 +35,9 @@ class ErrandStatusScreen extends ConsumerWidget {
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (_, __) => _handleBack(context, ref, errand),
+      onPopInvokedWithResult: (salio, _) {
+        if (!salio) _handleBack(context, ref, errand);
+      },
       child: Scaffold(
         backgroundColor: context.backgroundColor,
         appBar: AppBar(
@@ -115,6 +118,30 @@ class ErrandStatusScreen extends ConsumerWidget {
 
             // ── Detalle del encargo ──────────────────────────────────────────
             _ErrandDetailCard(errand: errand, accent: accent),
+            if (errand.status.entregaEditable)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => cambiarEntrega(
+                    context,
+                    ref,
+                    tipo: TipoEntrega.errands,
+                    id: errand.id,
+                    direccion: errand.dropoffAddress,
+                    lat: errand.dropoffLat,
+                    lng: errand.dropoffLng,
+                  ).then((n) {
+                    if (n != null) {
+                      ref
+                          .read(errandProvider.notifier)
+                          .seguirMandado(errand.id)
+                          .ignore();
+                    }
+                  }),
+                  icon: const Icon(Icons.edit_location_alt_outlined, size: 20),
+                  label: const Text('Cambiar dirección de entrega'),
+                ),
+              ),
             const SizedBox(height: 12),
 
             // ── Costos ───────────────────────────────────────────────────────
@@ -181,18 +208,17 @@ class ErrandStatusScreen extends ConsumerWidget {
     );
   }
 
+  /// Volver es volver. Antes abría «¿Cancelar el envío?», así que con un pedido
+  /// en curso no se podía mirar nada más de la app ni pedir en otro local. El
+  /// pedido sigue: está en la pestaña Pedidos. Cancelar tiene su propio botón.
   void _handleBack(
       BuildContext context, WidgetRef ref, ErrandEntity errand) {
-    if (errand.status.canCancel) {
-      _confirmCancel(context, ref);
-    } else {
-      // Si ya se entregó, archívalo antes de salir para no dejar la tarjeta
-      // colgada en memoria.
-      if (errand.status == ErrandStatus.delivered) {
-        ref.read(errandProvider.notifier).dismissDelivered();
-      }
-      context.go('/home');
+    // Si ya se entregó, archívalo antes de salir para no dejar la tarjeta
+    // colgada en memoria.
+    if (errand.status == ErrandStatus.delivered) {
+      ref.read(errandProvider.notifier).dismissDelivered();
     }
+    context.go('/home');
   }
 
   Future<void> _confirmCancel(BuildContext context, WidgetRef ref) async {

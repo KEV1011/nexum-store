@@ -35,6 +35,8 @@ import 'package:nexum_client/features/businesses/domain/entities/'
 import 'package:nexum_client/features/businesses/presentation/screens/'
     'business_detail_screen.dart';
 import 'package:nexum_client/features/cart/presentation/screens/'
+    'pedido_varios_screen.dart';
+import 'package:nexum_client/features/cart/presentation/screens/'
     'cart_screen.dart';
 import 'package:nexum_client/features/cart/presentation/screens/'
     'checkout_screen.dart';
@@ -101,6 +103,8 @@ abstract final class AppRoutes {
   /// Comprar en un comercio que todavía no es cliente: no es un checkout, es
   /// un mandado de compra. Ver `CompraComercioScreen`.
   static const String compraComercio = '/comprar-en-comercio';
+  /// Pedir en varios locales a la vez: un pedido por local.
+  static const String pedidoVarios = '/pedir-en-varios';
   static const String addresses = '/addresses';
 
   // Rutas paramétricas
@@ -333,6 +337,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => AppTransitions.slideLeft(
           pageKey: state.pageKey,
           child: const CompraComercioScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.pedidoVarios,
+        pageBuilder: (context, state) => AppTransitions.slideLeft(
+          pageKey: state.pageKey,
+          child: const PedidoVariosScreen(),
         ),
       ),
       GoRoute(

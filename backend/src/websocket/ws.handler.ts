@@ -1,3 +1,4 @@
+import { entregaVigente, registerCambioEntregaSendToDriver } from '../services/cambio-entrega.service';
 import { cierreLoDejaDormido } from '../lib/conductor-dormido';
 import { marcarDormido, olvidarDormido } from '../services/conductores-dormidos.service';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -323,6 +324,14 @@ async function handleReject(ws: WebSocket, tripId: string): Promise<void> {
   sendTo(ws, { type: 'trip_rejected', tripId });
 }
 
+/** A quien acaba de aceptar: a dónde se lleva ahora (su oferta pudo quedar vieja). */
+async function enviarEntregaVigente(ws: WebSocket, tipo: 'order' | 'errand', id: string): Promise<void> {
+  try {
+    const e = await entregaVigente(tipo, id);
+    if (e) sendTo(ws, { type: 'entrega_cambiada', ...e });
+  } catch { /* la oferta ya trae una dirección: esto solo la refresca */ }
+}
+
 async function handleAcceptErrand(ws: WebSocket, errandId: string): Promise<void> {
   const driverId = driverIdByWs.get(ws);
   if (!driverId) {
@@ -368,6 +377,7 @@ async function handleAcceptErrand(ws: WebSocket, errandId: string): Promise<void
 
   driverActiveErrandIdMap.set(driverId, errandId);
   sendTo(ws, { type: 'errand_update', errandId, errand: updated });
+  void enviarEntregaVigente(ws, 'errand', errandId);
   // El cliente suscrito recibe la actualización vía _notify; este envío directo
   // es un respaldo por si la suscripción aún no estaba activa.
   if (clientErrand) {
@@ -1164,6 +1174,7 @@ function onMessage(ws: WebSocket, raw: string): void {
         const updated = await acceptClientOrder(orderId, driverName, driverPhone, driverId);
         if (updated) {
           sendTo(ws, { type: 'order_accept_ok', orderId, order: updated });
+          void enviarEntregaVigente(ws, 'order', orderId);
         } else {
           avisarOfertaPerdida(ws, 'order', orderId);
         }
@@ -1737,6 +1748,7 @@ export function setupWebSocket(wss: WebSocketServer): void {
   });
   registerOnNoDrivers((tripId) => void handleNoDriversFound(tripId));
   registerClientSendToDriver((driverId, msg) => sendToDriverById(driverId, msg));
+  registerCambioEntregaSendToDriver((driverId, msg) => sendToDriverById(driverId, msg));
   registerErrandSendToDriver((driverId, msg) => sendToDriverById(driverId, msg));
   registerNotifyFleetsNewFreight((operatorIds, freight) => {
     for (const id of operatorIds) {

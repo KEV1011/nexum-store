@@ -83,7 +83,7 @@ describe('estilo oscuro del mapa', () => {
   it('las vías son MÁS CLARAS que el suelo, y en tres niveles', () => {
     const suelo = brillo(colorDe((e) => e['elementType'] === 'geometry' && !e['featureType'])!);
     const via = (tipo: string) =>
-      brillo(colorDe((e) => e['featureType'] === tipo && e['elementType'] === 'geometry')!);
+      brillo(colorDe((e) => e['featureType'] === tipo && e['elementType'] === 'geometry.fill')!);
 
     const autopista = via('road.highway');
     const arteria = via('road.arterial');
@@ -92,6 +92,32 @@ describe('estilo oscuro del mapa', () => {
     expect(local).toBeGreaterThan(suelo);
     expect(arteria).toBeGreaterThan(local);
     expect(autopista).toBeGreaterThan(arteria);
+    // «Más clara» no bastaba: con 17 puntos de diferencia pasaba esta prueba y
+    // en el teléfono no se veía ni una calle.
+    expect(local - suelo).toBeGreaterThan(35);
+    // La regla general cubre las vías que Google no clasifica en ninguno.
+    expect(via('road')).toBe(local);
+  });
+
+  it('de cerca, la cuadra se distingue del suelo y de la calle', () => {
+    const suelo = brillo(colorDe((e) => e['elementType'] === 'geometry' && !e['featureType'])!);
+    const cuadra = brillo(
+      colorDe((e) => e['featureType'] === 'landscape.man_made' && e['elementType'] === 'geometry.fill')!,
+    );
+    const calle = brillo(
+      colorDe((e) => e['featureType'] === 'road.local' && e['elementType'] === 'geometry.fill')!,
+    );
+    expect(cuadra).toBeGreaterThan(suelo);
+    expect(calle).toBeGreaterThan(cuadra);
+  });
+
+  it('los lugares conocidos se ven: nadie apaga los puntos de interés', () => {
+    const apagado = ESTILO_MAPA_OSCURO.some(
+      (e) =>
+        String(e['featureType'] ?? '').startsWith('poi') &&
+        (e['stylers'] as Styler[]).some((s) => s['visibility'] === 'off'),
+    );
+    expect(apagado).toBe(false);
   });
 
   it('el agua es más oscura que el suelo', () => {

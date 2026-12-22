@@ -68,6 +68,7 @@ const CATEGORY_FROM_PRISMA: Record<string, ErrandCategory> = {
 type DbErrand = {
   id: string; requestRef: string; category: string; description: string;
   pickupAddress: string; dropoffAddress: string; serviceFee: number;
+  dropoffLat: number | null; dropoffLng: number | null;
   purchaseBudget: number | null; actualCost: number | null; notes: string | null;
   status: string; driverName: string | null; driverPhone: string | null;
   driverId?: string | null;
@@ -89,6 +90,8 @@ function _toDTO(e: DbErrand, ficha: DriverCardFields = {}): ClientErrandDTO {
     description: e.description,
     pickupAddress: e.pickupAddress,
     dropoffAddress: e.dropoffAddress,
+    ...(e.dropoffLat != null && e.dropoffLng != null
+      ? { dropoffLat: e.dropoffLat, dropoffLng: e.dropoffLng } : {}),
     serviceFee: e.serviceFee,
     purchaseBudget: e.purchaseBudget ?? undefined,
     actualPurchaseCost: e.actualCost ?? undefined,
