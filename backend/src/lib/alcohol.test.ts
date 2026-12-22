@@ -91,3 +91,25 @@ describe('la casilla de mayor de edad', () => {
     expect(() => exigirMayoriaDeEdad(false, undefined)).not.toThrow();
   });
 });
+
+describe('un cóctel de camarón es comida', () => {
+  const mar = 'Camarones, maíz tierno, mango, bañados en salsa coctel';
+  it.each([
+    ['CEVICHE PERUANO ( sin camarón )', 'Ceviches y cocteles', 'Pez blanco en leche de tigre'],
+    ['Coctel frutos del mar', 'Ceviches y cocteles', ''],
+    ['Coctel tropical', 'Ceviches y cocteles', mar],
+    ['Cóctel del Caribe', 'De la Casa', mar],
+    ['Cóctel de Camarón', 'Entradas & tapas', ''],
+  ])('%s', (name, category, description) => {
+    expect(esAlcohol({ name, category, description }, 'restaurant')).toBe(false);
+  });
+  it.each([
+    ['Michelada de camarón', 'Micheladas', mar],
+    ['Mojito', 'Ceviches y cocteles', ''],
+    ['Daiquiri', 'Cocteles', ''],
+    ['Cóctel de la casa', 'Bebidas', 'Ron, limón y menta'],
+    ['Affogato', 'Especiales y con licor', ''],
+  ])('%s sí lleva licor', (name, category, description) => {
+    expect(esAlcohol({ name, category, description }, 'restaurant')).toBe(true);
+  });
+});
