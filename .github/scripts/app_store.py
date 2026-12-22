@@ -95,10 +95,112 @@ def mostrar(app):
         print("  Envío a revisión:", s["attributes"].get("state"), s["attributes"].get("submittedDate"))
 
 
+# Lo que sale en el próximo envío. Cambiarlo AQUÍ antes de cada publicación.
+ENVIO = {
+    "com.zipa.cliente": {
+        "version": "1.0.4", "build": "30",
+        "novedades": "Ahora puedes pedir en varios locales a la vez y corregir la dirección de entrega "
+                     "después de pedir. El mapa muestra mejor las calles, encontrar tu ubicación es más "
+                     "preciso y ves el valor del servicio antes de confirmar. Si pides licor, la app te "
+                     "pide confirmar que eres mayor de edad.",
+    },
+    "com.zipa.conductor": {
+        "version": "1.0.3", "build": "30",
+        "novedades": "El mapa muestra mejor las calles y los lugares conocidos. Si el cliente corrige la "
+                     "dirección de entrega, te avisamos al instante. En los pedidos con licor, la app te "
+                     "recuerda revisar la cédula antes de entregar.",
+    },
+}
+EDITABLES = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
+
+
+def _estado(v):
+    return v["attributes"].get("appVersionState") or v["attributes"]["appStoreState"]
+
+
+def preparar(app, plan):
+    """Deja la versión lista y devuelve su id, o None si ya estaba enviada."""
+    aid, nombre = app["id"], app["attributes"]["name"]
+    builds = api("GET", "/v1/builds", **{"filter[app]": aid, "filter[version]": plan["build"],
+                                         "filter[preReleaseVersion.version]": plan["version"]})["data"]
+    if len(builds) != 1 or builds[0]["attributes"]["processingState"] != "VALID" or builds[0]["attributes"].get("expired"):
+        raise ErrorApple(f"{nombre}: el build {plan['build']} de la {plan['version']} no está listo")
+    if builds[0]["attributes"].get("usesNonExemptEncryption") is None:
+        raise ErrorApple(f"{nombre}: al build le falta responder la pregunta de cifrado")
+    ref_build = {"data": {"type": "builds", "id": builds[0]["id"]}}
+
+    versiones = api("GET", f"/v1/apps/{aid}/appStoreVersions", limit=10)["data"]
+    v = next((x for x in versiones if x["attributes"]["versionString"] == plan["version"]), None)
+    if v and _estado(v) not in EDITABLES:
+        print(f"{nombre} {plan['version']}: ya está en {_estado(v)}, no se toca")
+        return None
+    if not v:
+        v = api("POST", "/v1/appStoreVersions", {"data": {
+            "type": "appStoreVersions",
+            "attributes": {"platform": "IOS", "versionString": plan["version"], "releaseType": "AFTER_APPROVAL"},
+            "relationships": {"app": {"data": {"type": "apps", "id": aid}}, "build": ref_build}}})["data"]
+        print(f"{nombre}: versión {plan['version']} creada")
+    else:
+        api("PATCH", f"/v1/appStoreVersions/{v['id']}/relationships/build", ref_build)
+
+    locs = api("GET", f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations")["data"]
+    for loc in locs:
+        api("PATCH", f"/v1/appStoreVersionLocalizations/{loc['id']}", {"data": {
+            "type": "appStoreVersionLocalizations", "id": loc["id"],
+            "attributes": {"whatsNew": plan["novedades"]}}})
+        sets = api("GET", f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets", include="appScreenshots")["data"]
+        if not loc["attributes"].get("description") or not any(x["relationships"]["appScreenshots"].get("data") for x in sets):
+            raise ErrorApple(f"{nombre}: a la ficha {loc['attributes']['locale']} le faltan descripción o capturas")
+    if not locs:
+        raise ErrorApple(f"{nombre}: la versión nueva no tiene ficha en ningún idioma")
+
+    # Los datos del revisor tienen que ser los de la versión que Apple ya aprobó.
+    anterior = next(x for x in versiones if _estado(x) in ("READY_FOR_DISTRIBUTION", "READY_FOR_SALE"))
+    campos = ("contactFirstName", "contactLastName", "contactPhone", "contactEmail",
+              "demoAccountName", "demoAccountPassword", "demoAccountRequired", "notes")
+    viejo = api("GET", f"/v1/appStoreVersions/{anterior['id']}/appStoreReviewDetail")["data"]["attributes"]
+    datos = {c: viejo.get(c) for c in campos if viejo.get(c) is not None}
+    nuevo = api("GET", f"/v1/appStoreVersions/{v['id']}/appStoreReviewDetail").get("data")
+    if not nuevo:
+        api("POST", "/v1/appStoreReviewDetails", {"data": {
+            "type": "appStoreReviewDetails", "attributes": datos,
+            "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": v["id"]}}}}})
+    elif any(nuevo["attributes"].get(c) != x for c, x in datos.items()):
+        api("PATCH", f"/v1/appStoreReviewDetails/{nuevo['id']}", {"data": {
+            "type": "appStoreReviewDetails", "id": nuevo["id"], "attributes": datos}})
+    print(f"{nombre} {plan['version']} ({plan['build']}): lista para enviar")
+    return v["id"]
+
+
+def enviar(app, version_id):
+    aid = app["id"]
+    abiertos = api("GET", "/v1/reviewSubmissions", **{"filter[app]": aid, "filter[platform]": "IOS",
+                                                      "filter[state]": "READY_FOR_REVIEW"})["data"]
+    envio = abiertos[0] if abiertos else api("POST", "/v1/reviewSubmissions", {"data": {
+        "type": "reviewSubmissions", "attributes": {"platform": "IOS"},
+        "relationships": {"app": {"data": {"type": "apps", "id": aid}}}}})["data"]
+    if not api("GET", f"/v1/reviewSubmissions/{envio['id']}/items")["data"]:
+        api("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
+            "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": envio["id"]}},
+            "appStoreVersion": {"data": {"type": "appStoreVersions", "id": version_id}}}}})
+    r = api("PATCH", f"/v1/reviewSubmissions/{envio['id']}", {"data": {
+        "type": "reviewSubmissions", "id": envio["id"], "attributes": {"submitted": True}}})
+    print(f"{app['attributes']['name']}: ENVIADA -> {r['data']['attributes']['state']}")
+
+
 def main():
-    for bundle in ("com.zipa.cliente", "com.zipa.conductor"):
-        apps = api("GET", "/v1/apps", **{"filter[bundleId]": bundle})["data"]
-        mostrar(next(a for a in apps if a["attributes"]["bundleId"] == bundle))
+    apps = {}
+    for bundle in ENVIO:
+        todas = api("GET", "/v1/apps", **{"filter[bundleId]": bundle})["data"]
+        apps[bundle] = next(a for a in todas if a["attributes"]["bundleId"] == bundle)
+    if os.environ.get("MODO") == "enviar":
+        # Primero las dos preparadas y completas; después se envían.
+        listas = {b: preparar(apps[b], plan) for b, plan in ENVIO.items()}
+        for b, version_id in listas.items():
+            if version_id:
+                enviar(apps[b], version_id)
+    for app in apps.values():
+        mostrar(app)
 
 
 if __name__ == "__main__":
