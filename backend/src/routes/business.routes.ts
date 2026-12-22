@@ -95,6 +95,7 @@ import {
 import { revisarFilas, sanearFilas } from '../lib/carta-ia';
 import { PORTAL_BASE_URL } from '../config/constants';
 import { pedidosEnCocina, deshacerPlatoListo } from '../services/cocina.service';
+import { listarDisponibilidad, marcarDisponible } from '../services/agotados.service';
 import {
   cuentasAbiertas, getCuenta, cerrarCuenta, reabrirCuenta,
   cancelarRondaDeMesa, cuentasReabiertasHoy,
@@ -1962,6 +1963,38 @@ router.delete('/:token/cocina/:orderId/listo', async (req: Request, res: Respons
       success: false,
       error: err instanceof Error ? err.message : 'No pudimos deshacerlo',
     });
+  }
+});
+
+// GET  /business/:token/agotados   → productos y adiciones, con su estado
+// POST /business/:token/agotados   { tipo: 'producto'|'opcion', id, disponible }
+//
+// «Se acabó el aguacate» lo sabe primero la cocina, que no entra al catálogo.
+// Una ruta propia y mínima —sin precios, y sin poder cambiar nada más— en vez
+// de abrirle la edición de productos.
+router.get('/:token/agotados', async (req: Request, res: Response): Promise<void> => {
+  const { token } = req.params as { token: string };
+  try {
+    const business = await getBusinessService().getBusinessByToken(token);
+    res.json({ success: true, data: await listarDisponibilidad(business.id) });
+  } catch (err) {
+    res.status(404).json({ success: false, error: err instanceof Error ? err.message : 'Negocio no encontrado' });
+  }
+});
+
+router.post('/:token/agotados', async (req: Request, res: Response): Promise<void> => {
+  const { token } = req.params as { token: string };
+  const { tipo, id, disponible } = (req.body ?? {}) as Record<string, unknown>;
+  if ((tipo !== 'producto' && tipo !== 'opcion') || typeof id !== 'string' || typeof disponible !== 'boolean') {
+    res.status(400).json({ success: false, error: 'No entendimos qué se agotó.' });
+    return;
+  }
+  try {
+    const business = await getBusinessService().getBusinessByToken(token);
+    await marcarDisponible(business.id, tipo, id, disponible);
+    res.json({ success: true, data: { id, disponible } });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'No se pudo guardar' });
   }
 });
 

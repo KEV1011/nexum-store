@@ -108,6 +108,7 @@ export function AdicionesManager({
   const [editando, setEditando] = useState<Grupo | null>(null)
   const [guardando, setGuardando] = useState(false)
   const [aplicando, setAplicando] = useState<string | null>(null)
+  const [cambiando, setCambiando] = useState<string | null>(null)
 
   const cargar = useCallback(async () => {
     try {
@@ -149,6 +150,33 @@ export function AdicionesManager({
       setError('No se pudo conectar con el servidor.')
     } finally {
       setGuardando(false)
+    }
+  }
+
+  /** Se acabó (o ya hay) UNA adición: vale para todos los platos que la usan. */
+  async function cambiarDisponible(g: Grupo, o: Opcion) {
+    const disponible = o.isAvailable === false
+    setCambiando(o.id!)
+    setError(null)
+    try {
+      const res = await fetch(`${BACKEND_URL}/business/${token}/agotados`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tipo: 'opcion', id: o.id, disponible }),
+      })
+      const json = (await res.json()) as { success: boolean; error?: string }
+      if (!json.success) {
+        await cargar()
+        setError(json.error ?? 'No se pudo guardar.')
+        return
+      }
+      setGrupos((prev) => prev && prev.map((x) => (x.id !== g.id ? x : {
+        ...x, options: x.options.map((y) => (y.id === o.id ? { ...y, isAvailable: disponible } : y)),
+      })))
+    } catch {
+      setError('No se pudo conectar con el servidor.')
+    } finally {
+      setCambiando(null)
     }
   }
 
@@ -274,11 +302,37 @@ export function AdicionesManager({
               </span>
             </div>
 
-            <p className="mt-1 truncate text-xs text-slate-500">
-              {g.options
-                .map((o) => (o.priceDelta ? `${o.name} ${formatCOP(o.priceDelta)}` : o.name))
-                .join(' · ')}
-            </p>
+            {/* Cada una se toca para marcarla agotada, sin abrir el editor. */}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {g.options.map((o) => {
+                const agotada = o.isAvailable === false
+                return (
+                  <button
+                    key={o.id ?? o.name}
+                    type="button"
+                    aria-pressed={agotada}
+                    title={agotada ? 'Tócala cuando vuelva a haber' : 'Tócala si se acabó'}
+                    disabled={!o.id || cambiando !== null}
+                    onClick={() => void cambiarDisponible(g, o)}
+                    className={`min-h-[36px] rounded-full px-3 text-xs font-semibold disabled:opacity-60 ${
+                      agotada ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {agotada
+                      ? <><span className="line-through">{o.name}</span> · agotada</>
+                      : o.priceDelta ? `${o.name} ${formatCOP(o.priceDelta)}` : o.name}
+                  </button>
+                )
+              })}
+            </div>
+            {(g.required || g.minSelect > 0) && g.options.every((o) => o.isAvailable === false) ? (
+              <p className="mt-1.5 flex items-start gap-1.5 text-[11px] font-semibold text-amber-800">
+                <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+                Todo está agotado y es obligatorio: los productos que lo usan no se pueden pedir.
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-slate-500">Toca una si se acabó; tócala otra vez cuando vuelva a haber.</p>
+            )}
 
             {secciones.length > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-1.5">

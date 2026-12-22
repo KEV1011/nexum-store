@@ -80,10 +80,13 @@ describe('cada ruta del portal está clasificada (falla cerrada)', () => {
 
 describe('qué puede cada rol', () => {
   const casos: Array<[RolPortal, string, string, boolean]> = [
-    // La cocina: su tablero y marcar listo. Nada más.
+    // La cocina: su tablero, marcar listo y marcar agotado. Nada más.
     ['COCINA', 'GET', '/cocina', true],
     ['COCINA', 'POST', '/client-orders/o1/ready', true],
     ['COCINA', 'DELETE', '/cocina/o1/listo', true],
+    ['COCINA', 'POST', '/agotados', true],
+    ['COCINA', 'PATCH', '/products/p1', false],
+    ['MESERO', 'POST', '/agotados', false],
     ['COCINA', 'GET', '/orders', false],
     ['COCINA', 'GET', '/ventas', false],
     ['COCINA', 'POST', '/client-orders/o1/accept', false],

@@ -14,6 +14,7 @@
 // Lo único que se añade es el PUENTE: traducir un carrito del catálogo a la
 // lista de compras que el repartidor lee en el mostrador.
 
+import { estaALaVenta } from '../lib/a-la-venta';
 import { cotizarDomicilio, domicilioPorDistancia, ubicarDireccion, NOTA_ESTUDIANTE } from './domicilio-distancia.service';
 import { MOTIVO_MARCAR_UBICACION } from '../lib/tarifa-domicilio-distancia';
 import { esAlcohol, exigirMayoriaDeEdad } from '../lib/alcohol';
@@ -147,15 +148,15 @@ export async function comprarEnComercio(
     const p = await prisma.product.findUnique({
       where: { id: item.productId },
       select: {
-        businessId: true, name: true, category: true, price: true, isAvailable: true, campaignOnly: true, isAlcohol: true,
+        businessId: true, name: true, category: true, price: true, isAvailable: true, stock: true, campaignOnly: true, isAlcohol: true,
         campaign: { select: { title: true, active: true, startsAt: true, endsAt: true } },
       },
     });
     if (!p || p.businessId !== negocio.id) {
       throw new CompraError('Uno de los productos ya no está en esta carta.');
     }
-    if (!p.isAvailable) {
-      throw new CompraError(`«${p.name}» está marcado como agotado.`);
+    if (!estaALaVenta(p)) {
+      throw new CompraError(`«${p.name}» se agotó.`);
     }
     if (!productoVisible(p)) {
       throw new CompraError(`«${p.name}» era especial de una campaña y ya no está disponible.`);
