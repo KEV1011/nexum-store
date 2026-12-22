@@ -546,6 +546,8 @@ export interface ProductOptionDTO {
   name: string;
   priceDelta: number;
   isAvailable: boolean;
+  /** Unidades del inventario que saca (six pack = 6). Ausente = 1. */
+  stockUnits?: number;
 }
 
 export interface OptionGroupDTO {
@@ -639,7 +641,7 @@ export interface SetProductOptionsDTO {
     required?: boolean;
     minSelect?: number;
     maxSelect?: number;
-    options: Array<{ name: string; priceDelta?: number; isAvailable?: boolean }>;
+    options: Array<{ name: string; priceDelta?: number; isAvailable?: boolean; stockUnits?: number | null }>;
   }>;
 }
 

@@ -103,7 +103,7 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
   const dePedido = plaza ? { business: { citySlug: plaza } } : {};
   const [pedidos, pedidosActivos] = await Promise.all([
     prisma.order.findMany({
-      where: { createdAt: { gte: desde }, ...dePedido },
+      where: { createdAt: { gte: desde }, counterSale: false, ...dePedido },
       select: {
         mode: true, status: true, total: true, deliveryFee: true, createdAt: true, noDriverNotifiedAt: true,
         driverId: true, operatorId: true, deliveryLat: true, deliveryLng: true,

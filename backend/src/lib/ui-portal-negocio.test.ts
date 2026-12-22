@@ -68,6 +68,15 @@ describe('el portal del negocio tiene UN verde', () => {
   });
 });
 
+describe('ningún texto del portal hereda el blanco de la portada', () => {
+  it('el armazón fija el color de letra', () => {
+    // `body` es casi blanco por la portada oscura. Una cantidad sin color salió
+    // invisible sobre la tarjeta blanca: compila, pasa el build y no se ve.
+    const shell = readFileSync(join(PORTAL, '[token]', 'PortalShell.tsx'), 'utf8');
+    expect(shell).toMatch(/min-h-screen bg-slate-50 text-slate-900/);
+  });
+});
+
 describe('el color significa algo', () => {
   /**
    * Las familias que solo decoraban.

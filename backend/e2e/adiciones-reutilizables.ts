@@ -325,7 +325,7 @@ async function main() {
           { productId: arepa.id, quantity: 1 },
           { productId: gaseosa.id, quantity: 2 },
         ],
-        deliveryAddress: 'Calle 1 # 2-3',
+        deliveryAddress: 'Calle 1 # 2-3', deliveryLat: 7.376, deliveryLng: -72.648,
         paymentMethod: 'efectivo',
       }, sesion);
       check(r.status === 200 || r.status === 201,

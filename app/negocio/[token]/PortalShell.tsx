@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import {
-  BarChart3, ChefHat, ClipboardCheck, Ellipsis, Package, Receipt, Settings, ShoppingBag,
+  BarChart3, Boxes, ChefHat, ClipboardCheck, Ellipsis, Package, Receipt, ScanBarcode, Settings, ShoppingBag,
   UtensilsCrossed, Wallet, X,
 } from 'lucide-react'
 
@@ -30,7 +30,11 @@ function menu(acceso: Acceso | null): Entrada[] {
     { pantalla: 'pedidos', nombre: 'Pedidos', icono: ShoppingBag },
     { pantalla: 'cocina', nombre: op.preparar.nombre, icono: comida ? ChefHat : ClipboardCheck },
     op.mesas || acceso?.tieneMesas ? { pantalla: 'cuentas', nombre: 'Mesas', icono: Receipt } : null,
+    // Un restaurante cobra por mesas; su mostrador es «Para llevar», que sí
+    // pasa por la cocina.
+    comida ? null : { pantalla: 'mostrador', nombre: 'Vender', icono: ScanBarcode },
     { pantalla: 'catalogo', nombre: 'Catálogo', icono: comida ? UtensilsCrossed : Package },
+    { pantalla: 'inventario', nombre: 'Inventario', icono: Boxes },
     { pantalla: 'caja', nombre: 'Caja', icono: Wallet },
     { pantalla: 'ventas', nombre: 'Ventas', icono: BarChart3 },
     { pantalla: 'ajustes', nombre: 'Ajustes', icono: Settings },
@@ -50,7 +54,7 @@ function menu(acceso: Acceso | null): Entrada[] {
  * dejarla puesta en una tablet.
  */
 export function PortalShell({
-  token, activa, titulo, subtitulo, acciones, aviso = 0, children,
+  token, activa, titulo, subtitulo, acciones, aviso = 0, porReponer, children,
 }: {
   token: string
   activa: Pantalla
@@ -60,6 +64,8 @@ export function PortalShell({
   acciones?: React.ReactNode
   /** Pedidos que esperan respuesta: el número sobre «Pedidos». */
   aviso?: number
+  /** Por reponer, ya recalculado: manda sobre el que trajo el acceso. */
+  porReponer?: number | undefined
   children: React.ReactNode
 }) {
   const { acceso } = useAcceso(token)
@@ -73,10 +79,13 @@ export function PortalShell({
     ? `${acceso.rolNombre}${acceso.nombre ? ` · ${acceso.nombre}` : ''}`
     : 'Portal del negocio'
   const ruta = (p: Pantalla) => `/negocio/${token}${PANTALLAS[p].ruta}`
-  const globo = (p: Pantalla) => p === 'pedidos' && aviso > 0
+  const globo = (p: Pantalla) =>
+    p === 'pedidos' ? aviso : p === 'inventario' ? (porReponer ?? acceso?.porReponer ?? 0) : 0
 
   return (
-    <div className="min-h-screen bg-slate-50 lg:flex">
+    // El color de letra va AQUÍ: el de la página es casi blanco (la portada es
+    // oscura) y todo texto sin color propio saldría invisible sobre blanco.
+    <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-slate-950 lg:flex">
         <div className="flex items-center gap-3 border-b border-white/10 px-4 py-5">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-700">
@@ -101,9 +110,9 @@ export function PortalShell({
             >
               <e.icono className="h-[18px] w-[18px] shrink-0" />
               <span className="flex-1 truncate">{e.nombre}</span>
-              {globo(e.pantalla) && (
+              {globo(e.pantalla) > 0 && (
                 <span className="grid h-6 min-w-6 place-items-center rounded-full bg-amber-400 px-1.5 text-xs font-bold text-slate-950">
-                  {aviso}
+                  {globo(e.pantalla)}
                 </span>
               )}
             </Link>
@@ -146,9 +155,9 @@ export function PortalShell({
               >
                 <e.icono className="h-5 w-5" />
                 {e.nombre}
-                {globo(e.pantalla) && (
+                {globo(e.pantalla) > 0 && (
                   <span className="absolute left-1/2 top-1.5 ml-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-amber-400 px-1 text-[11px] font-bold text-slate-950">
-                    {aviso}
+                    {globo(e.pantalla)}
                   </span>
                 )}
               </Link>
@@ -162,7 +171,13 @@ export function PortalShell({
                   resto.some((e) => e.pantalla === activa) ? 'text-emerald-700' : 'text-slate-500'
                 }`}
               >
-                <Ellipsis className="h-5 w-5" /> Más
+                <span className="relative">
+                  <Ellipsis className="h-5 w-5" />
+                  {resto.some((e) => globo(e.pantalla) > 0) && (
+                    <span className="absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full bg-amber-400" />
+                  )}
+                </span>
+                Más
               </button>
             )}
           </div>
@@ -196,7 +211,12 @@ export function PortalShell({
                   e.pantalla === activa ? 'bg-emerald-50 text-emerald-800' : 'text-slate-700'
                 }`}
               >
-                <e.icono className="h-5 w-5" /> {e.nombre}
+                <e.icono className="h-5 w-5" /> <span className="flex-1">{e.nombre}</span>
+                {globo(e.pantalla) > 0 && (
+                  <span className="grid h-6 min-w-6 place-items-center rounded-full bg-amber-400 px-1.5 text-xs font-bold text-slate-950">
+                    {globo(e.pantalla)}
+                  </span>
+                )}
               </Link>
             ))}
           </div>

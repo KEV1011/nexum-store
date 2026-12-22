@@ -17,6 +17,8 @@ import { formatCOP } from '../moneda'
 export interface DatosTiquete {
   /** «COCINA» o «ALISTAR», según cómo trabaje el local. */
   titulo: string
+  /** Lo grande de arriba, cuando no es la mesa ni «domicilio». */
+  encabezado?: string | undefined
   negocio: string
   ref: string
   modo?: string | undefined
@@ -35,6 +37,7 @@ export interface DatosTiquete {
   }>
   total?: number | undefined
   pago?: string | undefined
+  descuento?: number | undefined
   llevaLicor?: boolean | undefined
   casillas?: boolean | undefined
 }
@@ -57,10 +60,12 @@ export function htmlDelTiquete(d: DatosTiquete, ancho: AnchoPapel = 80): string 
         timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
       }).format(new Date(d.hora))
     : ''
+  // «1,5» libras: con decimales, y sin el 2,5000000000000004 de la suma.
+  const num = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',')
   const total = d.lineas.reduce((s, l) => s + l.cantidad, 0)
   const lineas = d.lineas.map((l) => `
     <tr>
-      <td class="n">${l.cantidad}${d.casillas ? '<span class="c"></span>' : ''}</td>
+      <td class="n">${num(l.cantidad)}${d.casillas ? '<span class="c"></span>' : ''}</td>
       <td><b>${esc(l.nombre)}</b>${l.opciones ? `<div>${esc(l.opciones)}</div>` : ''}${
         l.nota ? `<div class="nota">${esc(l.nota)}</div>` : ''}</td>
       ${l.subtotal === undefined ? '' : `<td class="p">${esc(formatCOP(l.subtotal))}</td>`}
@@ -85,12 +90,13 @@ export function htmlDelTiquete(d: DatosTiquete, ancho: AnchoPapel = 80): string 
   .fin{height:8mm}
   </style></head><body>
   <div class="f"><b>${esc(d.titulo)}</b><span>${esc(hora)}</span></div>
-  <h1>${esc(destinoDelTiquete(d))}</h1>
-  <div class="f"><b>#${esc(d.ref)}</b><span>${total} ${total === 1 ? 'unidad' : 'unidades'}</span></div>
+  <h1>${esc(d.encabezado ?? destinoDelTiquete(d))}</h1>
+  <div class="f"><b>#${esc(d.ref)}</b><span>${num(total)} ${total === 1 ? 'unidad' : 'unidades'}</span></div>
   ${d.cliente ? `<div>Cliente: <b>${esc(d.cliente)}</b></div>` : ''}
   ${d.direccion ? `<div>${esc(d.direccion)}</div>` : ''}
   ${d.tomadoPor ? `<div>Tomó el pedido: ${esc(d.tomadoPor)}</div>` : ''}
   <hr><table>${lineas}</table><hr>
+  ${d.descuento ? `<div class="f"><span>Descuento</span><span>-${esc(formatCOP(d.descuento))}</span></div>` : ''}
   ${d.total === undefined ? '' : `<div class="f t"><span>TOTAL</span><span>${esc(formatCOP(d.total))}</span></div>`}
   ${d.pago ? `<div>${esc(d.pago)}</div>` : ''}
   ${d.llevaLicor ? '<div class="av">LLEVA LICOR · PEDIR CÉDULA (+18)</div>' : ''}

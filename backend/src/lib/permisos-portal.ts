@@ -101,6 +101,21 @@ export const PERMISOS_PERSONAL: readonly Regla[] = [
   { metodo: 'GET', ruta: '/ventas', roles: ENCARGADO },
   { metodo: 'GET', ruta: '/ventas.csv', roles: ENCARGADO },
 
+  // Mostrador: vender en el local. Anular es del encargado: saca plata de la
+  // caja y mercancía del inventario.
+  { metodo: 'GET', ruta: '/mostrador', roles: MOSTRADOR },
+  { metodo: 'POST', ruta: '/mostrador/venta', roles: MOSTRADOR },
+  { metodo: 'POST', ruta: '/mostrador/venta/:orderId/anular', roles: ENCARGADO },
+
+  // Encargado: inventario. La caja no lo ve: ahí están los costos.
+  { metodo: 'GET', ruta: '/inventario', roles: ENCARGADO },
+  { metodo: 'GET', ruta: '/inventario/movimientos', roles: ENCARGADO },
+  { metodo: 'GET', ruta: '/inventario.csv', roles: ENCARGADO },
+  { metodo: 'POST', ruta: '/inventario/entrada', roles: ENCARGADO },
+  { metodo: 'POST', ruta: '/inventario/conteo', roles: ENCARGADO },
+  { metodo: 'POST', ruta: '/inventario/merma', roles: ENCARGADO },
+  { metodo: 'PATCH', ruta: '/inventario/:productId', roles: ENCARGADO },
+
   // Encargado: catálogo, carta y marca.
   { metodo: 'GET', ruta: '/products', roles: ENCARGADO },
   { metodo: 'GET', ruta: '/campanas', roles: ENCARGADO },

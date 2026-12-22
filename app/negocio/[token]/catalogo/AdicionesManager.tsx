@@ -1,5 +1,6 @@
 'use client'
 
+import { SacaUnidades } from './SacaUnidades'
 import { plantillasDe } from '../../plantillas-opciones'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, Trash2, Loader2, Check, X, Layers, AlertTriangle } from 'lucide-react'
@@ -38,6 +39,8 @@ interface Opcion {
   name: string
   priceDelta: number
   isAvailable?: boolean
+  /** Unidades del inventario que saca. Ausente = 1. */
+  stockUnits?: number | null
 }
 
 export interface Grupo {
@@ -76,12 +79,15 @@ const GRUPO_NUEVO: Grupo = {
  */
 export function AdicionesManager({
   token,
+  cuentaUnidades = false,
   secciones,
   categoria,
   onAplicado,
   onCambio,
 }: {
   token: string
+  /** El local lleva inventario: cada presentación dice cuántas saca. */
+  cuentaUnidades?: boolean
   secciones: string[]
   /** El rubro del local: decide qué plantillas se proponen. */
   categoria?: string | undefined
@@ -298,6 +304,7 @@ export function AdicionesManager({
 
       {editando ? (
         <EditorGrupo
+          cuentaUnidades={cuentaUnidades}
           grupo={editando}
           guardando={guardando}
           onChange={setEditando}
@@ -336,12 +343,14 @@ export function AdicionesManager({
 }
 
 function EditorGrupo({
+  cuentaUnidades,
   grupo,
   guardando,
   onChange,
   onGuardar,
   onCancelar,
 }: {
+  cuentaUnidades: boolean
   grupo: Grupo
   guardando: boolean
   onChange: (g: Grupo) => void
@@ -408,7 +417,8 @@ function EditorGrupo({
 
       <div className="mt-2 space-y-1.5">
         {grupo.options.map((o, i) => (
-          <div key={i} className="flex items-center gap-2">
+          <div key={i}>
+          <div className="flex items-center gap-2">
             <span className={ANCHO_FLEXIBLE}>
               <input
                 className={INPUT}
@@ -438,6 +448,10 @@ function EditorGrupo({
             >
               <X className="h-4 w-4" />
             </button>
+          </div>
+          {cuentaUnidades && grupo.required && (
+            <SacaUnidades value={o.stockUnits ?? null} onChange={(stockUnits) => patchOpcion(i, { stockUnits })} />
+          )}
           </div>
         ))}
       </div>

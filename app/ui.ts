@@ -141,6 +141,11 @@ export const BOTON = {
     + 'disabled:opacity-50',
 } as const
 
+/** El campo de un formulario. El ancho lo pone su contenedor. */
+export const CAMPO =
+  'block w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm '
+  + 'outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100'
+
 /**
  * El paso de una cantidad (el `−` y el `+` de una línea del carrito).
  *

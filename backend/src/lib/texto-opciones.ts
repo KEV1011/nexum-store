@@ -21,7 +21,7 @@ export interface GrupoCrudo {
   required?: boolean;
   minSelect?: number;
   maxSelect?: number;
-  options?: Array<{ name?: string; priceDelta?: number; isAvailable?: boolean }>;
+  options?: Array<{ name?: string; priceDelta?: number; isAvailable?: boolean; stockUnits?: number | null }>;
 }
 
 /** El grupo ya saneado, listo para la base. */
@@ -30,7 +30,7 @@ export interface GrupoSaneado {
   required: boolean;
   minSelect: number;
   maxSelect: number;
-  options: Array<{ name: string; priceDelta: number; isAvailable: boolean }>;
+  options: Array<{ name: string; priceDelta: number; isAvailable: boolean; stockUnits: number | null }>;
 }
 
 /** Hasta cuántas opciones puede tener un grupo. */
@@ -57,6 +57,8 @@ export function saneaGrupo(g: GrupoCrudo): { grupo: GrupoSaneado } | { error: st
       name: (o.name ?? '').trim(),
       priceDelta: entero(o.priceDelta, 0),
       isAvailable: o.isAvailable ?? true,
+      // Cuántas unidades del inventario saca. Lo que no se entiende es «una».
+      stockUnits: Number(o.stockUnits) > 0 && Number(o.stockUnits) <= 1000 ? Number(o.stockUnits) : null,
     }))
     .filter((o) => o.name !== '');
 

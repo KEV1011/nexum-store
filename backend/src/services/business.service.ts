@@ -36,6 +36,7 @@ import {
 import { precioVigente, saneaFinDePromo } from '../lib/promo-producto';
 import { esAlcohol } from '../lib/alcohol';
 import { motivoSinAlcoholEn } from './alcohol.service';
+import { anotarInicial, fijarExistencias } from './inventario.service';
 import { estadoCampana, filtroProductosVisibles, ordenarItemsDeCampana } from '../lib/campanas';
 import { etiquetaDeGrupo, saneaGrupo } from '../lib/texto-opciones';
 import { mismoNombreDeGrupo, suenaAAcompanamiento } from '../lib/carta-rol';
@@ -405,7 +406,7 @@ function _productToDTO(p: {
       required: boolean;
       minSelect: number;
       maxSelect: number;
-      options: { id: string; name: string; priceDelta: number; isAvailable: boolean }[];
+      options: { id: string; name: string; priceDelta: number; isAvailable: boolean; stockUnits?: number | null }[];
     };
   }[];
 }): ProductDTO {
@@ -463,6 +464,9 @@ function _productToDTO(p: {
         name: o.name,
         priceDelta: o.priceDelta,
         isAvailable: o.isAvailable,
+        // El editor reescribe las opciones al guardar: sin devolverlo aquí, un
+        // six pack volvería a descontar una sola unidad.
+        ...(o.stockUnits != null && { stockUnits: o.stockUnits }),
       })),
     })),
   };
@@ -829,6 +833,7 @@ export async function listOptionGroups(businessId: string): Promise<OptionGroupD
       name: o.name,
       priceDelta: o.priceDelta,
       isAvailable: o.isAvailable,
+      ...(o.stockUnits != null && { stockUnits: o.stockUnits }),
     })),
   }));
 }
@@ -1090,17 +1095,13 @@ export async function aplicarRolesDeCarta(
  * vacío" sean la misma cosa y el índice no se llene de cadenas vacías.
  */
 function _inventarioData(dto: {
-  barcode?: string; sku?: string; stock?: number | null; unit?: string; brand?: string;
+  barcode?: string; sku?: string; unit?: string; brand?: string;
   model?: string; warrantyMonths?: number | null;
 }) {
   const limpio = (v?: string) => (v?.trim() ? v.trim() : null);
   return {
     ...(dto.barcode !== undefined && { barcode: limpio(dto.barcode) }),
     ...(dto.sku !== undefined && { sku: limpio(dto.sku) }),
-    // null explícito = el negocio deja de controlar inventario del producto.
-    ...(dto.stock !== undefined && {
-      stock: dto.stock === null ? null : Math.max(0, Math.trunc(Number(dto.stock) || 0)),
-    }),
     ...(dto.unit !== undefined && { unit: limpio(dto.unit) }),
     ...(dto.brand !== undefined && { brand: limpio(dto.brand) }),
     ...(dto.model !== undefined && { model: limpio(dto.model) }),
@@ -1216,6 +1217,7 @@ export async function applyProductImport(
         stock: n.stock ?? null,
       },
     });
+    await anotarInicial(creado.id);
     idsNuevos.push(creado.id);
     creados++;
   }
@@ -1234,10 +1236,14 @@ export async function applyProductImport(
         }),
         ...(a.brand !== undefined && { brand: a.brand }),
         ...(a.unit !== undefined && { unit: a.unit }),
-        ...(a.stock !== undefined && { stock: a.stock }),
       },
     });
-    if (res.count > 0) actualizados++;
+    if (res.count > 0) {
+      actualizados++;
+      if (a.stock !== undefined) {
+        await fijarExistencias(businessId, a.productId, a.stock, { note: 'Carga por archivo' });
+      }
+    }
   }
 
   return { creados, actualizados, idsNuevos };
@@ -1319,10 +1325,18 @@ export async function createBusinessProduct(
       ...(dto.suggestAsAddon !== undefined && { suggestAsAddon: dto.suggestAsAddon }),
       ...(typeof dto.isAlcohol === 'boolean' && { isAlcohol: dto.isAlcohol }),
       ..._inventarioData(dto),
+      stock: _existencias(dto.stock) ?? null,
     },
     include: _photoInclude,
   });
+  await anotarInicial(p.id);
   return _productToDTO(p);
+}
+
+/** null explícito = el negocio deja de contar este producto. */
+function _existencias(v: number | null | undefined): number | null | undefined {
+  if (v === undefined || v === null) return v;
+  return Math.max(0, Number(v) || 0);
 }
 
 export async function updateBusinessProduct(
@@ -1349,6 +1363,10 @@ export async function updateBusinessProduct(
     : campana && quedaEnPromo && !existing.promoUntil
       ? campana.endsAt.toISOString()
       : undefined;
+  const existencias = _existencias(dto.stock);
+  if (existencias !== undefined) {
+    await fijarExistencias(businessId, productId, existencias, { note: 'Editado en el catálogo' });
+  }
   const p = await prisma.product.update({
     where: { id: productId },
     data: {
@@ -2093,7 +2111,7 @@ export async function getSalesReportForBusiness(
       ...(rango.gte || rango.lte ? { createdAt: rango } : {}),
     },
     select: {
-      orderRef: true, createdAt: true, mode: true, status: true,
+      orderRef: true, createdAt: true, mode: true, counterSale: true, status: true,
       subtotal: true, promoDiscount: true, deliveryFee: true, intercityFee: true,
       tipAmount: true, paymentMethod: true,
       lines: { select: { productName: true, quantity: true, unitPrice: true } },
@@ -2106,6 +2124,7 @@ export async function getSalesReportForBusiness(
       ref: p.orderRef,
       fecha: p.createdAt,
       mode: p.mode,
+      counterSale: p.counterSale,
       status: p.status,
       subtotal: p.subtotal,
       promoDiscount: p.promoDiscount,

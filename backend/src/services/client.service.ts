@@ -45,7 +45,8 @@ import {
   sanearNotaConductor,
 } from '../lib/codigo-abordaje';
 import { exigirMayoriaDeEdad } from '../lib/alcohol';
-import { resolverLineasDePedido, descontarInventario } from './order-lines.service';
+import { resolverLineasDePedido } from './order-lines.service';
+import { descontarInventario, devolverPedido, enlazarConPedido } from './inventario.service';
 import { exigirPuntoRecogida, exigirPuntoDestino } from '../lib/trip-coords';
 import { guardaNoTerminal } from '../lib/estado-terminal';
 import {
@@ -528,7 +529,7 @@ export async function placeClientOrder(
   exigirMayoriaDeEdad(hasAlcohol, dto.mayorDeEdad);
 
   // Descuento de inventario a prueba de concurrencia, antes de crear el pedido.
-  await descontarInventario(aDescontar);
+  const salidas = await descontarInventario(aDescontar, { kind: 'VENTA_APP' });
 
   // La promoción de la tienda se resuelve AQUÍ, con la misma función que pinta
   // el banner: si fueran dos cuentas, la pantalla prometería «$6.000 OFF» y la
@@ -596,6 +597,8 @@ export async function placeClientOrder(
     include: { lines: true },
   });
 
+  await enlazarConPedido(salidas, order.id);
+
   // El primer hecho de la bitácora. Podría derivarse de `createdAt`, y así se
   // hace con los pedidos anteriores; registrarlo igual evita que el primer
   // paso sea el único que se lee de otro sitio, que es como empiezan las dos
@@ -635,19 +638,7 @@ export async function placeClientOrder(
  * junto al cambio de estado a CANCELLED.
  */
 export async function restoreOrderStock(orderId: string): Promise<void> {
-  const lines = await prisma.orderLine.findMany({
-    where: { orderId },
-    select: { productId: true, quantity: true },
-  });
-  for (const l of lines) {
-    if (!l.productId) continue;
-    // El guardia `stock: { not: null }` evita empezar a contar inventario en un
-    // producto que el negocio dejó sin control.
-    await prisma.product.updateMany({
-      where: { id: l.productId, stock: { not: null } },
-      data: { stock: { increment: l.quantity } },
-    });
-  }
+  await devolverPedido(orderId);
 }
 
 async function autoCancelUnacceptedOrder(orderId: string): Promise<void> {
@@ -958,6 +949,9 @@ export async function getClientOrdersForBusiness(
     // el último mes: antes se mandaba la historia entera en cada consulta.
     where: {
       businessId,
+      // Lo que cobró la caja en el mostrador no es un pedido por atender: vive
+      // en «Vender en el local».
+      counterSale: false,
       OR: [
         { status: { notIn: _CERRADOS } },
         { createdAt: { gte: new Date(Date.now() - DIAS_DE_TERMINADOS * 86_400_000) } },

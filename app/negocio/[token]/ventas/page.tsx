@@ -30,6 +30,8 @@ interface Reporte {
   propinas: number
   enMesa: number
   aDomicilio: number
+  paraLlevar?: number
+  enMostrador?: number
   ticketPromedio: number | null
   porDia: Array<{ fecha: string; pedidos: number; tuyo: number }>
   porProducto: Array<{ nombre: string; unidades: number; tuyo: number }>
@@ -190,6 +192,8 @@ export default function VentasPage({ params }: { params: Promise<{ token: string
                   : ''}
                 {' · '}
                 {formatNumero(data.enMesa)} en mesa, {formatNumero(data.aDomicilio)} a domicilio
+                {data.paraLlevar ? `, ${formatNumero(data.paraLlevar)} para llevar` : ''}
+                {data.enMostrador ? `, ${formatNumero(data.enMostrador)} en el mostrador` : ''}
               </p>
               {/* Lo que NO es suyo va aquí, dicho con esas palabras: sumarlo a
                   «tu venta» le prometería una plata que no le llega. */}

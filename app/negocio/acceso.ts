@@ -28,14 +28,14 @@ export const NOMBRE_DEL_ROL: Record<RolPortal, string> = {
 export function rolEnEsteLocal(rol: RolPersonal, cocina: boolean): { nombre: string; hace: string } {
   if (cocina) return { nombre: NOMBRE_DEL_ROL[rol], hace: QUE_HACE[rol] }
   if (rol === 'COCINA') return { nombre: 'Alistador', hace: 'Solo el tablero de pedidos por alistar y marcarlos listos.' }
-  if (rol === 'CAJA') return { nombre: 'Caja', hace: 'La caja y los pedidos del día.' }
+  if (rol === 'CAJA') return { nombre: 'Caja', hace: 'Vender en el local, la caja y los pedidos del día.' }
   return { nombre: NOMBRE_DEL_ROL[rol], hace: QUE_HACE[rol] }
 }
 
 /** Lo que hace cada rol, dicho al dueño cuando elige. */
 export const QUE_HACE: Record<RolPersonal, string> = {
   ENCARGADO: 'Todo el portal menos los giros, tu clave y el equipo.',
-  CAJA: 'La caja, cobrar las mesas y los pedidos del día.',
+  CAJA: 'La caja, cobrar las mesas, vender en el local y los pedidos del día.',
   MESERO: 'Las mesas: tomar pedidos, marcar servido y ver la cuenta.',
   COCINA: 'Solo el tablero de la cocina y marcar los platos listos.',
 }
@@ -49,6 +49,8 @@ export type Pantalla =
   | 'caja'
   | 'ventas'
   | 'catalogo'
+  | 'inventario'
+  | 'mostrador'
   | 'ajustes'
 
 /**
@@ -65,6 +67,8 @@ export const PANTALLAS: Record<Pantalla, { ruta: string; carga: readonly string[
   caja: { ruta: '/caja', carga: ['GET /caja'] },
   ventas: { ruta: '/ventas', carga: ['GET /ventas'] },
   catalogo: { ruta: '/catalogo', carga: ['GET /products'] },
+  inventario: { ruta: '/inventario', carga: ['GET /inventario'] },
+  mostrador: { ruta: '/mostrador', carga: ['GET /mostrador'] },
   ajustes: { ruta: '/ajustes', carga: ['GET /settings'] },
 }
 
@@ -73,7 +77,7 @@ const TODAS = Object.keys(PANTALLAS) as Pantalla[]
 export const PANTALLAS_DEL_ROL: Record<RolPortal, readonly Pantalla[]> = {
   DUENO: TODAS,
   ENCARGADO: TODAS,
-  CAJA: ['pedidos', 'pedido', 'cuentas', 'cuenta', 'caja'],
+  CAJA: ['pedidos', 'pedido', 'cuentas', 'cuenta', 'mostrador', 'caja'],
   MESERO: ['cuentas', 'cuenta'],
   COCINA: ['cocina'],
 }
@@ -99,6 +103,7 @@ export const ACCIONES = {
   cancelarRonda: { peticion: 'POST /cuentas/ronda/:orderId/cancelar', roles: ['DUENO', 'ENCARGADO', 'CAJA', 'MESERO'] },
   tomarPedido: { peticion: 'GET /mesas', roles: ['DUENO', 'ENCARGADO', 'CAJA', 'MESERO'] },
   aceptarPedido: { peticion: 'POST /client-orders/:orderId/accept', roles: ['DUENO', 'ENCARGADO', 'CAJA'] },
+  anularVenta: { peticion: 'POST /mostrador/venta/:orderId/anular', roles: ['DUENO', 'ENCARGADO'] },
   verEquipo: { peticion: 'GET /equipo', roles: ['DUENO'] },
   verGiros: { peticion: 'GET /giros', roles: ['DUENO'] },
   verClave: { peticion: 'GET /clave', roles: ['DUENO'] },

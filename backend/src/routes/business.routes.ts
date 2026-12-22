@@ -103,6 +103,11 @@ import { cajaAbierta, abrirCaja, cerrarCaja, cajasDelDia } from '../services/caj
 import {
   saldoDelAliado, creditosPendientes, girosDelAliado, GiroError,
 } from '../services/giro-aliado.service';
+import {
+  ajustarFicha, anotarMerma, contarExistencias, inventarioCsv, inventarioDelLocal,
+  movimientos, porReponer, recibirMercancia,
+} from '../services/inventario.service';
+import { anularVenta, mostradorDelLocal, venderEnMostrador } from '../services/mostrador.service';
 
 const router = Router();
 
@@ -280,7 +285,7 @@ function _acceso(res: Response): AccesoPortal | null {
 //
 // Lo primero que pide el portal: con esto decide qué pantallas enseña. Es
 // solo comodidad — lo que el rol NO puede hacer lo niega el guardia igual.
-router.get('/:token/acceso', (_req: Request, res: Response): void => {
+router.get('/:token/acceso', async (_req: Request, res: Response): Promise<void> => {
   const a = _acceso(res);
   if (!a) {
     res.status(404).json({ success: false, error: 'Este enlace no es de ningún negocio.' });
@@ -297,6 +302,10 @@ router.get('/:token/acceso', (_req: Request, res: Response): void => {
       categoria: categoriaDesdeBD(a.business.category),
       // Un local que ya puso mesas las conserva a la vista, sea del rubro que sea.
       tieneMesas: Array.isArray(a.business.tables) && a.business.tables.length > 0,
+      // El número sobre «Inventario». Solo a quien puede abrirlo.
+      porReponer: rutaPermitida(a.rol, 'GET', '/inventario')
+        ? await porReponer(a.business.id).catch(() => 0)
+        : 0,
     },
   });
 });
@@ -540,6 +549,56 @@ router.get('/:token/orders', async (req: Request, res: Response): Promise<void> 
     });
   }
 });
+
+// ─── Inventario y venta en el local ───────────────────────────────────────────
+
+/** Una acción del portal sobre SU local: resuelve el enlace y dice quién fue. */
+function conLocal(
+  accion: (businessId: string, req: Request, quien: string | null) => Promise<unknown>,
+  estado = 200,
+) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const a = _acceso(res);
+    if (!a) {
+      res.status(404).json({ success: false, error: 'Este enlace no es de ningún negocio.' });
+      return;
+    }
+    try {
+      const data = await accion(a.business.id, req, a.staff?.name ?? a.business.ownerName ?? null);
+      res.status(estado).json({ success: true, data: data ?? null });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo completar.';
+      res.status(400).json({ success: false, error: message });
+    }
+  };
+}
+
+const _q = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+
+router.get('/:token/inventario', conLocal((id) => inventarioDelLocal(id)));
+router.get('/:token/inventario/movimientos', conLocal((id, req) => movimientos(id, {
+  productId: _q(req.query.producto), tipo: _q(req.query.tipo), antes: _q(req.query.antes),
+})));
+router.get('/:token/inventario.csv', async (_req: Request, res: Response): Promise<void> => {
+  const a = _acceso(res);
+  if (!a) {
+    res.status(404).json({ success: false, error: 'Este enlace no es de ningún negocio.' });
+    return;
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="inventario-zipa.csv"');
+  res.status(200).send('\uFEFF' + (await inventarioCsv(a.business.id)));
+});
+router.post('/:token/inventario/entrada', conLocal((id, req, quien) => recibirMercancia(id, req.body, quien), 201));
+router.post('/:token/inventario/conteo', conLocal((id, req, quien) => contarExistencias(id, req.body, quien)));
+router.post('/:token/inventario/merma', conLocal((id, req, quien) => anotarMerma(id, req.body, quien), 201));
+router.patch('/:token/inventario/:productId', conLocal((id, req, quien) =>
+  ajustarFicha(id, String(req.params.productId), req.body, quien)));
+
+router.get('/:token/mostrador', conLocal((id) => mostradorDelLocal(id)));
+router.post('/:token/mostrador/venta', conLocal((id, req, quien) => venderEnMostrador(id, req.body, quien), 201));
+router.post('/:token/mostrador/venta/:orderId/anular', conLocal((id, req) =>
+  anularVenta(id, String(req.params.orderId))));
 
 // GET /business/:token/ventas?from&to — el reporte de un período.
 //
