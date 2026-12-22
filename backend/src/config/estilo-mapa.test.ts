@@ -87,20 +87,27 @@ describe('estilo oscuro del mapa', () => {
   it('las vías son MÁS CLARAS que el suelo, y en tres niveles', () => {
     const suelo = brillo(colorDe((e) => e['elementType'] === 'geometry' && !e['featureType'])!);
     const via = (tipo: string) =>
-      brillo(colorDe((e) => e['featureType'] === tipo && e['elementType'] === 'geometry.fill')!);
+      brillo(colorDe((e) => e['featureType'] === tipo && e['elementType'] === 'geometry')!);
 
     const autopista = via('road.highway');
     const arteria = via('road.arterial');
-    const local = via('road.local');
+    // Las locales no llevan regla propia: son la general.
+    const local = via('road');
 
     expect(local).toBeGreaterThan(suelo);
     expect(arteria).toBeGreaterThan(local);
     expect(autopista).toBeGreaterThan(arteria);
     // «Más clara» no bastaba: con 17 puntos de diferencia pasaba esta prueba y
     // en el teléfono no se veía ni una calle.
-    expect(local - suelo).toBeGreaterThan(35);
-    // La regla general cubre las vías que Google no clasifica en ninguno.
-    expect(via('road')).toBe(local);
+    // Y con 40, tampoco del todo: con 65 se lee a zoom 14-18 (visto en teselas).
+    expect(local - suelo).toBeGreaterThan(65);
+  });
+
+  it('ninguna vía lleva un borde de otro color', () => {
+    // El borde oscuro se comía la mitad del ancho de la calle a zoom 15-17.
+    const conBorde = ESTILO_MAPA_OSCURO.filter((e) =>
+      String(e['featureType'] ?? '').startsWith('road') && String(e['elementType']).startsWith('geometry.'));
+    expect(conBorde).toEqual([]);
   });
 
   it('de cerca, la cuadra se distingue del suelo y de la calle', () => {
@@ -109,7 +116,7 @@ describe('estilo oscuro del mapa', () => {
       colorDe((e) => e['featureType'] === 'landscape.man_made' && e['elementType'] === 'geometry.fill')!,
     );
     const calle = brillo(
-      colorDe((e) => e['featureType'] === 'road.local' && e['elementType'] === 'geometry.fill')!,
+      colorDe((e) => e['featureType'] === 'road' && e['elementType'] === 'geometry')!,
     );
     expect(cuadra).toBeGreaterThan(suelo);
     expect(calle).toBeGreaterThan(cuadra);

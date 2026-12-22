@@ -19,11 +19,10 @@
  *   por «el hospital» o «la plazuela», no por la nomenclatura. Se apagaban del
  *   todo y el selector de dirección era un fondo liso sin una sola referencia.
  *   Google decide cuántos caben según el zoom, así que no tapan las calles.
- * - Las vías llevan regla propia para el RELLENO (`geometry.fill`) y los
- *   edificios un tono distinto del suelo. Medido en una captura de zoom 17: el
- *   94 % de los píxeles era el color del suelo, solo se leían los nombres. De
- *   cerca Google dibuja la vía como un polígono entre manzanas, y con la vía,
- *   la manzana y el edificio del mismo color no hay calle que ver.
+ * - Los tonos se eligieron MIRANDO teselas reales de Pamplona a zoom 14-18
+ *   (`/geo/muestra/actual/16`), no leyendo este archivo: leyéndolo se dio por
+ *   bueno dos veces un mapa en el que casi no se veían las calles. Al cambiar
+ *   algo aquí, desplegar y mirar la muestra.
  * - Se conservan las etiquetas de calles y localidades. Un mapa oscuro sin
  *   nombres es bonito y no sirve para llegar a ninguna parte.
  */
@@ -59,37 +58,13 @@ export const ESTILO_MAPA_OSCURO: ReadonlyArray<Record<string, unknown>> = [
     stylers: [{ color: '#23332a' }],
   },
 
-  // Vías, de más importante a menos. La autopista es la más clara.
-  {
-    featureType: 'road',
-    elementType: 'geometry.fill',
-    stylers: [{ color: '#424d58' }],
-  },
-  {
-    featureType: 'road',
-    elementType: 'geometry.stroke',
-    stylers: [{ color: '#171b1f' }],
-  },
-  {
-    featureType: 'road.highway',
-    elementType: 'geometry.fill',
-    stylers: [{ color: '#6d7c8a' }],
-  },
-  {
-    featureType: 'road.arterial',
-    elementType: 'geometry.fill',
-    stylers: [{ color: '#566370' }],
-  },
-  {
-    featureType: 'road.local',
-    elementType: 'geometry.fill',
-    stylers: [{ color: '#424d58' }],
-  },
-  {
-    featureType: 'road',
-    elementType: 'labels.text.fill',
-    stylers: [{ color: '#c3ccd4' }],
-  },
+  // Vías, con `geometry` COMPLETO (relleno y borde del mismo color). Con un
+  // borde oscuro aparte, a zoom 15-17 el borde se comía la mitad del ancho y la
+  // calle local quedaba en un hilo casi del color del suelo.
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#66747f' }] },
+  { featureType: 'road.arterial', elementType: 'geometry', stylers: [{ color: '#7a8996' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#93a3b1' }] },
+  { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#e3e9ee' }] },
 
   // Tránsito y agua.
   {
