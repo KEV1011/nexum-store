@@ -14,10 +14,13 @@ import {
   directions,
   geoHealth,
   fetchMapTile,
+  teselaDeMuestra,
+  VERSION_MAPA,
   isGeoConfigured,
   lugaresCercanos,
   GeoError,
 } from '../services/geo.service';
+import { ESTILOS_DE_MUESTRA, ZOOMS_DE_MUESTRA } from '../config/estilos-mapa-muestra';
 import { normalizaDireccion } from '../lib/direccion-colombiana';
 import { masCercanos } from '../lib/lugares';
 
@@ -161,8 +164,31 @@ router.get('/tile-ticket', async (req: Request, res: Response) => {
 
   res.json({
     success: true,
-    data: { ticket: emitirTilePase(JWT_SECRET), expiresIn: TILE_TICKET_TTL_S },
+    data: { ticket: emitirTilePase(JWT_SECRET), expiresIn: TILE_TICKET_TTL_S, version: VERSION_MAPA },
   });
+});
+
+// GET /geo/muestra/:estilo/:z — cómo se ve el centro de Pamplona con cada estilo.
+// Pública a propósito: es un trozo FIJO del mapa, sin datos de nadie, y con las
+// combinaciones cerradas y guardadas no hay forma de gastar cuota con ella.
+router.get('/muestra/:estilo/:z', async (req: Request, res: Response) => {
+  const nombre = String(req.params['estilo']);
+  const estilo = Object.keys(ESTILOS_DE_MUESTRA).includes(nombre) ? ESTILOS_DE_MUESTRA[nombre] : undefined;
+  const z = Number(req.params['z']);
+  if (!estilo || !(ZOOMS_DE_MUESTRA as readonly number[]).includes(z)) {
+    res.status(404).json({
+      success: false, error: `Estilos: ${Object.keys(ESTILOS_DE_MUESTRA).join(', ')}. Zooms: ${ZOOMS_DE_MUESTRA.join(', ')}.`,
+    });
+    return;
+  }
+  try {
+    const t = await teselaDeMuestra(nombre, estilo, z);
+    res.setHeader('Content-Type', t.contentType);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(t.body);
+  } catch (err) {
+    handleGeoError(res, err);
+  }
 });
 
 // GET /geo/tile/:z/:x/:y — imagen REAL del mapa de Google (Map Tiles API),

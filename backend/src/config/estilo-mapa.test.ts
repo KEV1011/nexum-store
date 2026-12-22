@@ -1,5 +1,9 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { describe, it, expect } from 'vitest';
 import { ESTILO_MAPA_OSCURO } from './estilo-mapa';
+import { ESTILOS_DE_MUESTRA } from './estilos-mapa-muestra';
+import { VERSION_MAPA } from '../services/geo.service';
 
 /**
  * El estilo del mapa es un JSON que viaja a Google al abrir la sesión de
@@ -142,5 +146,21 @@ describe('estilo oscuro del mapa', () => {
         (e['stylers'] as Styler[]).some((s) => s['visibility'] === 'off'),
     );
     expect(apagaTexto).toBe(false);
+  });
+});
+
+describe('la muestra y la versión del dibujo', () => {
+  it('«actual» es el estilo que ven las apps, no una copia', () => {
+    expect(ESTILOS_DE_MUESTRA['actual']).toBe(ESTILO_MAPA_OSCURO);
+  });
+  it('la versión sale del estilo: otro estilo, otra versión', () => {
+    expect(VERSION_MAPA).toMatch(/^[0-9a-f]{8}$/);
+  });
+  it('las dos apps usan la versión del servidor', () => {
+    for (const app of ['AppCliente', 'AppTransport']) {
+      const f = readFileSync(join(__dirname, `../../../${app}/lib/shared/widgets/google_map_tiles.dart`), 'utf8');
+      expect(f).toContain("data?['version']");
+      expect(f).toContain('v=${pase.version}');
+    }
   });
 });

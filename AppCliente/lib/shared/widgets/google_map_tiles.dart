@@ -7,6 +7,13 @@ import 'package:nexum_client/core/config/api_config.dart';
 import 'package:nexum_client/core/network/api_client.dart';
 import 'package:nexum_client/shared/widgets/tile_disk_cache.dart';
 
+/// El pase y la versión del dibujo, los dos del servidor.
+///
+/// Las teselas se guardan un mes en el teléfono con la versión en el nombre. Si
+/// la versión la pusiera la app, corregir el mapa exigiría publicar otra en las
+/// tiendas; viniendo del servidor, al cambiar el estilo se piden solas.
+typedef PaseDeMapa = ({String ticket, String version});
+
 /// Pase de corta duración para los tiles del mapa.
 ///
 /// Una capa de tiles no puede poner cabeceras: el permiso viaja en la URL de
@@ -17,7 +24,7 @@ import 'package:nexum_client/shared/widgets/tile_disk_cache.dart';
 ///
 /// Se renueva solo poco antes de vencer, para que una sesión larga no vea el
 /// mapa caer a OpenStreetMap a mitad de camino.
-final mapTileTicketProvider = FutureProvider<String?>((ref) async {
+final mapTileTicketProvider = FutureProvider<PaseDeMapa?>((ref) async {
   Timer? renovacion;
   ref.onDispose(() => renovacion?.cancel());
 
@@ -34,7 +41,10 @@ final mapTileTicketProvider = FutureProvider<String?>((ref) async {
       Duration(seconds: (vidaS * 0.9).round()),
       ref.invalidateSelf,
     );
-    return ticket;
+    return (
+      ticket: ticket,
+      version: data?['version'] as String? ?? '$kVersionMapa',
+    );
   } catch (_) {
     // Sin sesión, sin red o backend dormido: OpenStreetMap. El mapa nunca se
     // queda gris por no haber podido pedir un pase.
@@ -42,9 +52,7 @@ final mapTileTicketProvider = FutureProvider<String?>((ref) async {
   }
 });
 
-/// Versión del dibujo del mapa. SUBIRLA cuando cambie el estilo en el servidor
-/// (`ESTILO_MAPA_OSCURO`): las teselas se guardan un mes en el teléfono y sin
-/// esto se seguiría viendo el dibujo viejo.
+/// Versión del dibujo si el servidor no la manda (uno anterior a este cambio).
 const int kVersionMapa = 2;
 
 /// Color del suelo del mapa, el mismo `#1f2429` del estilo oscuro del backend.
@@ -106,13 +114,13 @@ class GoogleMapTiles extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ticket = ref.watch(mapTileTicketProvider).valueOrNull;
+    final pase = ref.watch(mapTileTicketProvider).valueOrNull;
     // Teselas guardadas en el teléfono: sin esto cada vez que se abre un
     // mapa se vuelven a descargar las 15-25 de la vista, aunque sean las
     // mismas de hace un minuto. En web devuelve null (ya cachea el
     // navegador) y flutter_map usa su proveedor de siempre.
     final cache = crearTileDiskCache();
-    if (ticket == null || ticket.isEmpty) {
+    if (pase == null) {
       return _oscurecer(
         TileLayer(
           urlTemplate: _osm,
@@ -141,7 +149,7 @@ class GoogleMapTiles extends ConsumerWidget {
     // tile — el mapa NUNCA queda en blanco.
     return TileLayer(
       urlTemplate: '${ApiConfig.baseUrl}/geo/tile/{z}/{x}/{y}'
-          '?t=$ticket&hd=1&v=$kVersionMapa',
+          '?t=${pase.ticket}&hd=1&v=${pase.version}',
       tileProvider: cache,
       fallbackUrl: _osm,
       // Con `hd=1` cada tesela ya viene a doble resolución (512 px): UNA
