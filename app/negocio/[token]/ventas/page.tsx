@@ -1,9 +1,8 @@
 'use client'
 
 import { use, useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
 import { ArrowLeft, Download, Loader2, AlertCircle } from 'lucide-react'
-import { PortalTabs } from '../PortalTabs'
+import { PortalShell } from '../PortalShell'
 import { BOTON, CONTENEDOR, TARJETA } from '../../../ui'
 import { formatCOP, formatNumero } from '../../../moneda'
 import { BACKEND_URL } from '../../../backend'
@@ -61,6 +60,11 @@ function mesPasado(): { from: string; to: string } {
   }
 }
 
+/** «lun, 21 dic» en vez de «2026-12-21»: el dueño busca el sábado, no una clave. */
+const diaCorto = (fecha: string) =>
+  new Intl.DateTimeFormat('es-CO', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+    .format(new Date(`${fecha}T12:00:00Z`))
+
 export default function VentasPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params)
 
@@ -100,20 +104,7 @@ export default function VentasPage({ params }: { params: Promise<{ token: string
   const tope = Math.max(1, ...(data?.porDia ?? []).map((d) => d.tuyo))
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 sm:sticky sm:top-0 sm:z-20">
-        <div className={`${CONTENEDOR} flex items-center gap-3 py-3`}>
-          <Link href={`/negocio/${token}`} className={BOTON.icono} aria-label="Volver a pedidos">
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div className="min-w-0">
-            <h1 className="text-base font-bold text-slate-900">Reporte de ventas</h1>
-            <p className="text-xs text-slate-500">Para cuadrar tu caja y para tu contador</p>
-          </div>
-        </div>
-      </header>
-      <PortalTabs token={token} activa="ventas" />
-
+    <PortalShell token={token} activa="ventas" titulo="Ventas" subtitulo="Para cuadrar tu caja y para tu contador">
       <main className={`${CONTENEDOR} py-5 space-y-4`}>
         {/* Rango */}
         <section className={`${TARJETA} p-4`}>
@@ -229,7 +220,7 @@ export default function VentasPage({ params }: { params: Promise<{ token: string
               <ul className="mt-3 space-y-1.5">
                 {data.porDia.map((d) => (
                   <li key={d.fecha} className="flex items-center gap-2 text-xs">
-                    <span className="w-20 shrink-0 tabular-nums text-slate-500">{d.fecha}</span>
+                    <span className="w-20 shrink-0 text-slate-500">{diaCorto(d.fecha)}</span>
                     <span className="h-3 flex-1 rounded-full bg-slate-100">
                       <span
                         className="block h-3 rounded-full bg-emerald-500"
@@ -298,6 +289,6 @@ export default function VentasPage({ params }: { params: Promise<{ token: string
           </>
         )}
       </main>
-    </div>
+    </PortalShell>
   )
 }

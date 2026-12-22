@@ -1504,6 +1504,7 @@ router.post('/orders/:id/status', async (req: Request, res: Response): Promise<v
     // { order, settlement? }: con «entregado» trae lo que se le liquida.
     const data = await driverUpdateOrderStatus(
       req.driverId!, req.params['id']!, status as DriverOrderStatus, pin,
+      req.body?.['cedulaRevisada'] === true,
     );
     res.json({ success: true, data });
   } catch (err) {
@@ -1533,6 +1534,7 @@ router.post('/errands/:id/status', async (req: Request, res: Response): Promise<
   try {
     const data = await driverUpdateErrandStatus(
       req.driverId!, req.params['id']!, status as EstadoDeMandado, actualCost, pin,
+      req.body?.['cedulaRevisada'] === true,
     );
     res.json({ success: true, data });
   } catch (err) {

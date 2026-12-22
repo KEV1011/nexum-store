@@ -35,6 +35,8 @@ import 'package:nexum_client/features/cart/presentation/widgets/'
     'cart_summary.dart';
 import 'package:nexum_client/features/cart/presentation/widgets/'
     'casilla_estudiante.dart';
+import 'package:nexum_client/features/cart/presentation/widgets/'
+    'casilla_mayor_edad.dart';
 import 'package:nexum_client/features/payments/presentation/providers/'
     'payment_method_provider.dart';
 import 'package:nexum_client/features/payments/presentation/widgets/'
@@ -55,6 +57,7 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
   double? _lat;
   double? _lng;
   bool _enviando = false;
+  bool _mayorDeEdad = false;
   bool _estudiante = false;
 
   @override
@@ -84,6 +87,10 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
       AppSnackbar.showError(context, 'Escribe a dónde lo llevamos.');
       return;
     }
+    if (cart.llevaLicor && !_mayorDeEdad) {
+      AppSnackbar.showError(context, kFaltaMayorDeEdad);
+      return;
+    }
     setState(() => _enviando = true);
     final PedidoCreado r;
     try {
@@ -92,6 +99,7 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
             entrega: (texto: _direccion.text.trim(), lat: _lat, lng: _lng),
             metodo: metodoAlRecibir(ref.read(metodoPagoEfectivoProvider)),
             estudiante: _estudiante,
+            mayorDeEdad: _mayorDeEdad,
             notas: _notas.text,
           );
     } catch (e) {
@@ -307,6 +315,13 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
             marcada: _estudiante,
             onCambio: (v) => setState(() => _estudiante = v),
           ),
+          if (cart.llevaLicor) ...[
+            const SizedBox(height: AppConstants.spacingS),
+            CasillaMayorEdad(
+              marcada: _mayorDeEdad,
+              onCambio: (v) => setState(() => _mayorDeEdad = v),
+            ),
+          ],
           const SizedBox(height: AppConstants.spacingL),
           Text(
             '¿Cómo le pagas?',

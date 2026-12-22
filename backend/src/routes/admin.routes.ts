@@ -101,6 +101,8 @@ import {
 import { SupportStatus } from '@prisma/client';
 import { adminCreatePromo, adminListPromos, adminTogglePromo, PromoError } from '../services/promo.service';
 import { listPayoutsForAdmin, adminUpdatePayout } from '../services/payout.service';
+import { updateBusinessSettings } from '../services/business.service';
+import { fijarReglaAlcohol, listarReglasAlcohol } from '../services/alcohol.service';
 import { listMunicipalities, setMunicipalityCommission } from '../services/municipality.service';
 import { metricasACsv } from '../lib/piloto-csv';
 
@@ -882,6 +884,16 @@ router.post('/businesses/listado', async (req: Request, res: Response): Promise<
   }
 });
 
+// POST /admin/businesses/:id/category { category } — corrige el rubro del local.
+router.post('/businesses/:id/category', async (req: Request, res: Response): Promise<void> => {
+  try {
+    await updateBusinessSettings(req.params['id']!, { category: String(req.body?.['category'] ?? '') });
+    res.json({ success: true, data: { ok: true } });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
+});
+
 // POST /admin/businesses/:id/entregar — el dueño se queda con su ficha.
 router.post('/businesses/:id/entregar', async (req: Request, res: Response): Promise<void> => {
   try {
@@ -965,6 +977,20 @@ router.get('/me', (req: Request, res: Response): void => {
 // GET /admin/municipalities — las plazas y su comisión.
 router.get('/municipalities', async (_req: Request, res: Response): Promise<void> => {
   res.json({ success: true, data: await listMunicipalities() });
+});
+
+// GET  /admin/alcohol                → ciudades con ley seca u horario de licor.
+// POST /admin/municipalities/:slug/alcohol { pausadoHasta?, motivo?, desde?, hasta? }
+//      Reemplaza la regla entera; todo vacío la quita. Rige en la carta y en la caja.
+router.get('/alcohol', async (_req: Request, res: Response): Promise<void> => {
+  res.json({ success: true, data: await listarReglasAlcohol() });
+});
+router.post('/municipalities/:slug/alcohol', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ success: true, data: await fijarReglaAlcohol(req.params['slug']!, req.body ?? {}) });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
 });
 
 // POST /admin/municipalities/:slug/commission { rate } — comisión de la plaza.
@@ -1626,6 +1652,8 @@ const PANEL_HTML = `<!DOCTYPE html>
             <option value="supermarket">Supermercado</option>
             <option value="pharmacy">Droguería</option>
             <option value="store">Tienda</option>
+            <option value="liquor">Licores</option>
+            <option value="butcher">Carnes y charcutería</option>
             <option value="other">Comercio</option>
           </select></div>
           <div><label>Ciudad</label><select id="ficha-ciudad" required><option value="">Cargando…</option></select></div>
@@ -1633,6 +1661,25 @@ const PANEL_HTML = `<!DOCTYPE html>
           <div><button type="submit" style="width:auto">Abrir ficha</button></div>
         </form>
         <div id="ficha-resultado" style="margin-top:10px;font-size:.82rem"></div>
+      </div>
+
+      <div style="margin-top:22px;padding:16px;background:#fafafe;border:1px solid #e4e4ef;border-radius:12px">
+        <h3 style="margin:0 0 6px;font-size:.95rem">Venta de licor</h3>
+        <p style="font-size:.78rem;color:#64748b;margin:0 0 12px">
+          Con ley seca, el licor desaparece de la app en esa ciudad y las licoreras salen cerradas
+          con el motivo; se levanta sola a la hora que pongas. El horario solo limita los
+          domicilios de licor, no lo que se sirve en la mesa.
+        </p>
+        <form class="inline" onsubmit="event.preventDefault(); guardarAlcohol()">
+          <div><label>Ciudad</label><select id="licor-ciudad"></select></div>
+          <div><label>Ley seca hasta</label><input id="licor-hasta" type="datetime-local" /></div>
+          <div><label>Motivo</label><input id="licor-motivo" placeholder="Ej: elecciones" maxlength="60" /></div>
+          <div><label>Domicilios desde</label><input id="licor-h1" type="time" /></div>
+          <div><label>Hasta</label><input id="licor-h2" type="time" /></div>
+          <div><button type="submit" style="width:auto">Guardar</button></div>
+        </form>
+        <table style="margin-top:10px"><thead><tr><th>Ciudad</th><th>Horario de domicilios</th><th>Ahora</th><th>Acción</th></tr></thead>
+        <tbody id="licor-body"><tr><td colspan="4" class="empty">Cargando…</td></tr></tbody></table>
       </div>
 
       <div style="margin-top:22px;padding:16px;background:#fffaf0;border:1px solid #f5d9a8;border-radius:12px">
@@ -2754,7 +2801,7 @@ function setDriverVerified(id, action) {
     .catch((e) => showMsg(e.message, true));
 }
 
-var BIZ_CATEGORY = { RESTAURANT: 'Restaurante', SUPERMARKET: 'Supermercado', PHARMACY: 'Farmacia', STORE: 'Tienda', OTHER: 'Otro' };
+var BIZ_CATEGORY = { RESTAURANT: 'Restaurante', SUPERMARKET: 'Supermercado', PHARMACY: 'Farmacia', STORE: 'Tienda', LIQUOR: 'Licores', BUTCHER: 'Carnes y charcutería', OTHER: 'Otro' };
 var PORTAL_URL = '${PORTAL_BASE_URL}';
 
 function searchBusinesses(ev) { ev.preventDefault(); loadBusinesses(); }
@@ -2814,6 +2861,7 @@ function loadBusinesses() {
   loadUbicacionDudosa();
   loadCartaReportes();
   cargarCiudadesFicha();
+  loadAlcohol();
   var q = (document.getElementById('biz-q') || {}).value || '';
   api('/admin/businesses' + (q ? '?q=' + encodeURIComponent(q) : '')).then((rows) => {
     const tb = document.getElementById('businesses-body');
@@ -2822,7 +2870,9 @@ function loadBusinesses() {
       (b.claimed === false ? ' <span class="badge badge-PENDING">Sin reclamar</span>' : '') +
       (b.unpaidSince ? ' <span class="badge badge-REJECTED">Pago pendiente desde ' + when(b.unpaidSince) + '</span>' : '') +
       '<div style="font-size:.72rem;color:#777">' + esc(b.address) + '</div></td><td>' +
-      esc(BIZ_CATEGORY[b.category] || b.category) + '</td><td>' + esc(b.ownerName || '—') + '</td><td>' + esc(b.phone || '—') +
+      '<select aria-label="Tipo de local" style="width:auto;padding:4px 8px" onchange="setBusinessCategory(\\'' + b.id + '\\', this)" data-antes="' + esc(b.category) + '">' +
+        Object.keys(BIZ_CATEGORY).map((k) => '<option value="' + k + '"' + (k === b.category ? ' selected' : '') + '>' + esc(BIZ_CATEGORY[k]) + '</option>').join('') +
+      '</select></td><td>' + esc(b.ownerName || '—') + '</td><td>' + esc(b.phone || '—') +
       '</td><td>' + b.products + ' / ' + b.orders +
       '</td><td>' + (b.acceptingOrders ? '<span class="badge badge-ok">Abierta</span>' : '<span class="badge badge-PENDING">Pausada</span>') +
       '</td><td>' + (b.isOpen ? '<span class="badge badge-ok">Activo</span>' : '<span class="badge badge-REJECTED">Inactivo</span>') +
@@ -2842,6 +2892,48 @@ function loadBusinesses() {
         : '') +
       '</td></tr>').join('');
   }).catch((e) => showMsg(e.message, true));
+}
+
+// Cambiar el rubro cambia el portal del local y el filtro donde sale en la app.
+function setBusinessCategory(id, sel) {
+  const nombre = BIZ_CATEGORY[sel.value] || sel.value;
+  if (!confirm('¿Cambiar este local a «' + nombre + '»? Cambia cómo se ve su portal y en qué sección sale en la app.')) { sel.value = sel.dataset.antes; return; }
+  api('/admin/businesses/' + id + '/category', { method: 'POST', body: JSON.stringify({ category: sel.value.toLowerCase() }) })
+    .then(() => { showMsg('Listo: ahora es «' + nombre + '».', false); loadBusinesses(); })
+    .catch((e) => { sel.value = sel.dataset.antes; showMsg(e.message, true); });
+}
+
+// Venta de licor por ciudad: ley seca (se levanta sola) y horario de domicilios.
+function loadAlcohol() {
+  if (!document.getElementById('licor-body')) return;
+  Promise.all([api('/admin/municipalities'), api('/admin/alcohol')]).then(([ciudades, reglas]) => {
+    const sel = document.getElementById('licor-ciudad');
+    const previo = sel.value;
+    sel.innerHTML = ciudades.map((m) => '<option value="' + esc(m.slug) + '">' + esc(m.name) + '</option>').join('');
+    sel.value = previo || 'pamplona';
+    const tb = document.getElementById('licor-body');
+    tb.innerHTML = reglas.length
+      ? reglas.map((r) => '<tr><td><strong>' + esc(r.name) + '</strong></td><td>' +
+          (r.desde ? esc(r.desde) + ' a ' + esc(r.hasta) : 'Sin horario') + '</td><td>' +
+          (r.ahora ? '<span class="badge badge-REJECTED">' + esc(r.ahora) + '</span>' : '<span class="badge badge-ok">Se vende normal</span>') + '</td><td>' +
+          '<button class="btn-sm btn-reject" data-slug="' + esc(r.slug) + '" onclick="guardarAlcohol(this.dataset.slug)">Quitar</button></td></tr>').join('')
+      : '<tr><td colspan="4" class="empty">Ninguna ciudad tiene restricción: el licor se vende según el horario de cada local.</td></tr>';
+  }).catch((e) => showMsg(e.message, true));
+}
+
+function guardarAlcohol(quitarDe) {
+  const v = (id) => (document.getElementById(id) || {}).value || '';
+  const slug = quitarDe || v('licor-ciudad');
+  if (!slug) { showMsg('Elige una ciudad.', true); return; }
+  const regla = quitarDe ? {} : { pausadoHasta: v('licor-hasta'), motivo: v('licor-motivo'), desde: v('licor-h1'), hasta: v('licor-h2') };
+  if (!quitarDe && !regla.pausadoHasta && !regla.desde) { showMsg('Escribe hasta cuándo va la ley seca, o el horario.', true); return; }
+  api('/admin/municipalities/' + slug + '/alcohol', { method: 'POST', body: JSON.stringify(regla) })
+    .then(() => {
+      ['licor-hasta', 'licor-motivo', 'licor-h1', 'licor-h2'].forEach((id) => { const c = document.getElementById(id); if (c) c.value = ''; });
+      showMsg(quitarDe ? 'Sin restricción: el licor vuelve a la venta.' : 'Guardado. Ya rige en la app.', false);
+      loadAlcohol();
+    })
+    .catch((e) => showMsg(e.message, true));
 }
 
 // Abre la ficha de un comercio con el que todavía no se ha hablado. Lo que

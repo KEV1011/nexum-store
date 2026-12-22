@@ -49,6 +49,8 @@ export interface OrderRequestDTO {
   paymentNote?: string;
   /** Si el dinero lo recibe él en la puerta. Confundirlo cuesta plata. */
   cobraElRepartidor?: boolean;
+  /** Lleva licor: hay que ver la cédula de quien recibe. */
+  pideCedula?: boolean;
 }
 
 export async function getOrderOfferInfo(orderId: string): Promise<{
@@ -105,6 +107,7 @@ export async function getOrderOfferInfo(orderId: string): Promise<{
       businessLng,
       deliveryLat: o.deliveryLat,
       deliveryLng: o.deliveryLng,
+      ...(o.hasAlcohol ? { pideCedula: true } : {}),
       // Con qué le van a pagar al llegar. Es lo que decide si tiene que
       // cobrar en la puerta o si ya está pagado, y hasta ahora no le llegaba:
       // el repartidor aceptaba sin saberlo. Lo redacta el servidor desde el

@@ -54,6 +54,7 @@ class TripRequestEntity {
     this.tarifaRegulada = false,
     this.paymentMethod,
     this.paymentNote,
+    this.pideCedula = false,
     this.stops = const [],
     this.requiresBoardingPin = false,
     this.passengerNote,
@@ -187,6 +188,9 @@ class TripRequestEntity {
   /// hueco en blanco justo donde debería decir cómo le van a pagar.
   final String? paymentNote;
 
+  /// Lleva licor: se entrega solo a un mayor de 18, viéndole la cédula.
+  final bool pideCedula;
+
   /// La recogida NO tiene un punto en el mapa: un mandado «a criterio del
   /// mensajero», o una dirección escrita a mano que no se pudo ubicar. Antes
   /// se pintaba en el centro de Pamplona (el Pasaje La Curia) y el repartidor
@@ -225,6 +229,7 @@ class TripRequestEntity {
     bool? tarifaRegulada,
     String? paymentMethod,
     String? paymentNote,
+    bool? pideCedula,
     List<TripStopEntity>? stops,
     bool? requiresBoardingPin,
     String? passengerNote,
@@ -248,6 +253,7 @@ class TripRequestEntity {
       tarifaRegulada: tarifaRegulada ?? this.tarifaRegulada,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       paymentNote: paymentNote ?? this.paymentNote,
+      pideCedula: pideCedula ?? this.pideCedula,
       stops: stops ?? this.stops,
       requiresBoardingPin: requiresBoardingPin ?? this.requiresBoardingPin,
       passengerNote: passengerNote ?? this.passengerNote,

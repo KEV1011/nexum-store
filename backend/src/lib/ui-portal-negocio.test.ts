@@ -108,15 +108,19 @@ describe('se puede tocar con el pulgar', () => {
     expect(fuente).toContain('BOTON.icono');
   });
 
-  it('el contador de pedidos activos se ve también en el teléfono', () => {
-    // Estaba `hidden sm:flex`: en el celular —que es como se usa este portal
-    // casi siempre— desaparecía justo el número que el dueño quiere de un
-    // vistazo. Es el mismo defecto que ya había escondido Catálogo y Ajustes.
-    const fuente = readFileSync(join(PORTAL, '[token]', 'page.tsx'), 'utf8');
-    const activos = fuente.indexOf('activeDeliveryCount + preparingCount) > 0');
-    expect(activos).toBeGreaterThan(0);
-    const bloque = fuente.slice(activos, activos + 400);
-    expect(bloque).not.toMatch(/hidden sm:flex/);
+  it('en el teléfono se llega a TODAS las secciones, sin volver a Pedidos', () => {
+    // Catálogo y Ajustes estuvieron `hidden sm:inline-flex` (inalcanzables en
+    // el celular), y Caja, Mesas y Cocina solo se abrían desde Pedidos. Ahora
+    // el menú es uno: lo que no cabe abajo va en «Más», no se esconde.
+    const shell = readFileSync(join(PORTAL, '[token]', 'PortalShell.tsx'), 'utf8');
+    for (const p of ['pedidos', 'cocina', 'cuentas', 'catalogo', 'caja', 'ventas', 'ajustes']) {
+      expect(shell, p).toContain(`pantalla: '${p}'`);
+    }
+    expect(shell).toContain('entradas.slice(abajo.length)');
+    expect(shell).toContain('env(safe-area-inset-bottom)');
+    for (const p of ['page', 'catalogo/page', 'cuentas/page', 'caja/page', 'ventas/page', 'ajustes/page']) {
+      expect(readFileSync(join(PORTAL, '[token]', `${p}.tsx`), 'utf8'), p).toContain('<PortalShell');
+    }
   });
 });
 

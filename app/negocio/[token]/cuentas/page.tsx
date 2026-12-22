@@ -18,6 +18,7 @@ import {
 import { BACKEND_URL, BACKEND_WS } from '../../../backend'
 import { formatCOP } from '../../../moneda'
 import { BOTON, TARJETA } from '../../../ui'
+import { PortalShell } from '../PortalShell'
 import { puede, puedeVer } from '../../acceso'
 import { useAcceso } from '../useAcceso'
 import { TomarPedido } from './TomarPedido'
@@ -175,32 +176,20 @@ export default function CuentasPage({ params }: { params: Promise<{ token: strin
   }
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-6">
-      {/* La cifra del salón es el dato que el dueño viene a mirar, así que
-          va GRANDE y sola, no como una píldora más de la fila. Antes era un
-          chip del mismo tamaño que el título y se perdía entre los botones. */}
+    <PortalShell
+      token={token}
+      activa="cuentas"
+      titulo="Mesas"
+      subtitulo={
+        cuentas === null ? 'Cargando…'
+          : cuentas.length === 0 ? 'Ninguna mesa está consumiendo'
+            : `${cuentas.length} ${cuentas.length === 1 ? 'mesa' : 'mesas'} con cuenta abierta`
+      }
+    >
+    <main className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-6">
+      {/* La cifra del salón es el dato que el dueño viene a mirar, así que va
+          GRANDE y sola. */}
       <header className="mb-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
-            <Receipt className="h-5 w-5" />
-          </span>
-          <div>
-            <h1 className="text-lg font-bold leading-tight text-slate-900">Mesas abiertas</h1>
-            <p className="text-xs text-slate-500">
-              {cuentas === null
-                ? 'Cargando…'
-                : cuentas.length === 0
-                  ? 'Ninguna mesa está consumiendo'
-                  : `${cuentas.length} ${cuentas.length === 1 ? 'mesa' : 'mesas'} con cuenta abierta`}
-            </p>
-          </div>
-          {puedeVer(rol, 'pedidos') && (
-            <a href={`/negocio/${token}`} className={`${BOTON.secundario} ml-auto`}>
-              Volver al portal
-            </a>
-          )}
-        </div>
-
         {cuentas && cuentas.length > 0 && (
           <div className="mt-3 rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-700 px-4 py-3 text-white">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-100">
@@ -228,7 +217,7 @@ export default function CuentasPage({ params }: { params: Promise<{ token: strin
       )}
 
       {cuentas !== null && cuentas.length === 0 && (
-        <div className={`${TARJETA} text-center`}>
+        <div className={`${TARJETA} px-4 py-12 text-center`}>
           <Receipt className="mx-auto h-10 w-10 text-slate-300" />
           <p className="mt-2 font-semibold text-slate-600">No hay mesas abiertas</p>
           <p className="mt-1 text-sm text-slate-500">
@@ -239,7 +228,7 @@ export default function CuentasPage({ params }: { params: Promise<{ token: strin
 
       <div className="grid gap-3 sm:grid-cols-2">
         {(cuentas ?? []).map((c) => (
-          <article key={c.id} className={TARJETA}>
+          <article key={c.id} className={`${TARJETA} p-4 sm:p-5`}>
             {/* El número de MESA en grande: es lo que el mesero busca de un
                 vistazo en un salón lleno, y con todo al mismo tamaño había
                 que leer la tarjeta entera para saber de cuál era. */}
@@ -351,5 +340,6 @@ export default function CuentasPage({ params }: { params: Promise<{ token: strin
         pague. No es factura electrónica ante la DIAN.
       </p>
     </main>
+    </PortalShell>
   )
 }

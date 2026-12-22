@@ -1,5 +1,6 @@
 'use client'
 
+import { TIPOS_DE_LOCAL } from '../perfil-catalogo'
 import { useState } from 'react'
 import { BACKEND_URL } from '../../backend'
 import { useMunicipios } from '../../empresa/useMunicipios'
@@ -21,20 +22,6 @@ import {
 // Producción (Render) sin NEXT_PUBLIC_BACKEND_URL → backend real, no localhost
 // (Next.js hornea este valor en el bundle del navegador en tiempo de build).
 
-// El orden es el de lo concreto a lo genérico, y «Otro» va al final porque es
-// el cajón: quien encuentra su rubro antes no llega a él.
-//
-// `supermarket` decía «Supermercado / Tienda» y era la causa de que un almacén
-// de ropa o electrodomésticos se registrara ahí —no había otro sitio— y luego
-// apareciera en la app llamándose supermercado. Ahora la mercancía tiene el
-// suyo y este dejó de nombrar «Tienda».
-const CATEGORIES = [
-  { value: 'restaurant', label: 'Restaurante / Comida' },
-  { value: 'store', label: 'Tienda / Almacén (ropa, tecnología, hogar)' },
-  { value: 'supermarket', label: 'Supermercado / Minimercado' },
-  { value: 'pharmacy', label: 'Farmacia / Droguería' },
-  { value: 'other', label: 'Otro' },
-] as const
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -340,7 +327,7 @@ export default function RegistroPage() {
 
               <Field label="Categoría">
                 <select className={INPUT_CLASS} value={form.category} onChange={set('category')}>
-                  {CATEGORIES.map((c) => (
+                  {TIPOS_DE_LOCAL.map((c) => (
                     <option key={c.value} value={c.value}>
                       {c.label}
                     </option>

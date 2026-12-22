@@ -44,6 +44,7 @@ import {
   llevaCodigoAbordaje,
   sanearNotaConductor,
 } from '../lib/codigo-abordaje';
+import { exigirMayoriaDeEdad } from '../lib/alcohol';
 import { resolverLineasDePedido, descontarInventario } from './order-lines.service';
 import { exigirPuntoRecogida, exigirPuntoDestino } from '../lib/trip-coords';
 import { guardaNoTerminal } from '../lib/estado-terminal';
@@ -520,10 +521,11 @@ export async function placeClientOrder(
   // cliente. Vive en `order-lines.service` porque el pedido desde el QR de una
   // mesa pasa por la MISMA función: dos copias dejarían dos sitios donde
   // validar el precio, y al segundo se le olvidaría.
-  const { subtotal, lines, aDescontar } = await resolverLineasDePedido(
+  const { subtotal, lines, aDescontar, hasAlcohol } = await resolverLineasDePedido(
     dto.businessId,
     dto.items,
   );
+  exigirMayoriaDeEdad(hasAlcohol, dto.mayorDeEdad);
 
   // Descuento de inventario a prueba de concurrencia, antes de crear el pedido.
   await descontarInventario(aDescontar);
@@ -567,6 +569,8 @@ export async function placeClientOrder(
       paymentMethod: saneaMetodoPago(dto.paymentMethod),
       // Solo si de verdad se cobró como estudiante (cerca y sin sector).
       studentRate: envio.tarifaEstudiante === true,
+      hasAlcohol,
+      ...(hasAlcohol && dto.mayorDeEdad === true ? { ageDeclaredAt: new Date() } : {}),
       promisedAt,
       subtotal,
       promoDiscount: descuentoPromo > 0 ? descuentoPromo : null,
@@ -936,19 +940,37 @@ export async function getClientOrderById(
  * dueño dicta al repartidor al entregarle el pedido. Nunca el de entrega —ese
  * es del cliente— ni ninguno de los dos al repartidor.
  */
-export type BusinessOrderWithPinDTO = ClientOrderSummaryDTO & { pickupPin?: string };
+export type BusinessOrderWithPinDTO = ClientOrderSummaryDTO & {
+  pickupPin?: string;
+  /** Primer nombre de quien pidió, para el tiquete. Nunca el teléfono. */
+  cliente?: string;
+};
+
+/** Cuántos días de pedidos ya cerrados ve el portal. Lo anterior, en «Ventas». */
+export const DIAS_DE_TERMINADOS = 30;
+const _CERRADOS: OrderStatus[] = ['DELIVERED', 'CANCELLED'];
 
 export async function getClientOrdersForBusiness(
   businessId: string,
 ): Promise<BusinessOrderWithPinDTO[]> {
   const orders = await prisma.order.findMany({
-    where: { businessId },
-    include: { lines: true, business: { select: { name: true } } },
+    // Lo que sigue abierto va SIEMPRE, sea del día que sea. Lo cerrado, solo
+    // el último mes: antes se mandaba la historia entera en cada consulta.
+    where: {
+      businessId,
+      OR: [
+        { status: { notIn: _CERRADOS } },
+        { createdAt: { gte: new Date(Date.now() - DIAS_DE_TERMINADOS * 86_400_000) } },
+      ],
+    },
+    include: { lines: true, business: { select: { name: true } }, user: { select: { name: true } } },
     orderBy: { createdAt: 'desc' },
   });
   return orders.map((o) => ({
     ..._toSummary(o, o.business?.name ?? 'Negocio', o.lines),
-    pickupPin: o.pickupPin ?? undefined,
+    // El PIN de recogida solo sirve mientras el repartidor no se lo ha llevado.
+    pickupPin: _CERRADOS.includes(o.status) ? undefined : (o.pickupPin ?? undefined),
+    cliente: o.user?.name?.trim().split(/\s+/)[0] || o.customerName || undefined,
   }));
 }
 
@@ -2359,6 +2381,7 @@ export async function notifyClientTripUpdateById(tripId: string): Promise<void> 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 type PrismaOrder = {
+  hasAlcohol?: boolean;
   id: string; orderRef: string; businessId: string; status: string; subtotal: number;
   promoDiscount?: number | null;
   deliveryFee: number; intercityFee?: number | null;
@@ -2411,6 +2434,7 @@ function _toSummary(
     // al recibo del cliente para cuadrar con el total que se cobró.
     intercityFee: o.intercityFee ?? undefined,
     total: o.total,
+    llevaLicor: o.hasAlcohol || undefined,
     etaMinutes: o.etaMinutes ?? 30,
     promisedAt: o.promisedAt?.toISOString(),
     lastMile: o.lastMile || undefined,

@@ -27,6 +27,7 @@ class _Envio implements EnviarPedido {
     required EntregaPedido entrega,
     required MetodoPago metodo,
     bool estudiante = false,
+    bool mayorDeEdad = false,
     String? notas,
   }) async {
     final id = cart.business!.id;

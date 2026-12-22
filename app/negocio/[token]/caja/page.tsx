@@ -18,6 +18,7 @@ import {
 import { BACKEND_URL } from '../../../backend'
 import { formatCOP } from '../../../moneda'
 import { BOTON, TARJETA } from '../../../ui'
+import { PortalShell } from '../PortalShell'
 
 interface Caja {
   id: string
@@ -143,14 +144,8 @@ export default function CajaPage({ params }: { params: Promise<{ token: string }
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-6">
-      <header className="mb-4 flex flex-wrap items-center gap-3">
-        <Wallet className="h-6 w-6 text-emerald-600" />
-        <h1 className="text-lg font-bold text-slate-900">Caja</h1>
-        <a href={`/negocio/${token}`} className={`${BOTON.secundario} ml-auto`}>
-          Volver al portal
-        </a>
-      </header>
+    <PortalShell token={token} activa="caja" titulo="Caja" subtitulo="Lo que se cobra en el local">
+    <main className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6">
 
       {error && (
         <p className="mb-3 flex items-center gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
@@ -165,7 +160,7 @@ export default function CajaPage({ params }: { params: Promise<{ token: string }
       )}
 
       {!cargando && !abierta && (
-        <section className={TARJETA}>
+        <section className={`${TARJETA} p-4 sm:p-5`}>
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
             <Unlock className="h-4 w-4 text-emerald-600" /> Abrir la caja
           </h2>
@@ -201,7 +196,7 @@ export default function CajaPage({ params }: { params: Promise<{ token: string }
       )}
 
       {abierta && (
-        <section className={TARJETA}>
+        <section className={`${TARJETA} p-4 sm:p-5`}>
           <div className="flex flex-wrap items-baseline gap-2">
             <h2 className="text-base font-bold text-slate-900">
               Caja {abierta.numero} abierta
@@ -282,7 +277,7 @@ export default function CajaPage({ params }: { params: Promise<{ token: string }
           <h2 className="mb-2 text-sm font-bold text-slate-900">Turnos cerrados hoy</h2>
           <div className="space-y-2">
             {delDia.filter((c) => c.closedAt).map((c) => (
-              <article key={c.id} className={TARJETA}>
+              <article key={c.id} className={`${TARJETA} p-4 sm:p-5`}>
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className="font-bold text-slate-900">Caja {c.numero}</span>
                   <span className="text-xs text-slate-500">
@@ -301,6 +296,7 @@ export default function CajaPage({ params }: { params: Promise<{ token: string }
         </section>
       )}
     </main>
+    </PortalShell>
   )
 }
 

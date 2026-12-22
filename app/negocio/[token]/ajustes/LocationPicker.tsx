@@ -245,7 +245,7 @@ export function LocationPicker({
   const yaTiene = lat != null && lng != null
 
   return (
-    <div className="rounded-xl border border-slate-200 p-3 space-y-3">
+    <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex items-start gap-2.5">
         <span className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
           yaTiene ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-600'

@@ -10,7 +10,9 @@
 // Regla que no se negocia: **el precio lo decide siempre el servidor.** Lo que
 // manda el cliente es qué productos y cuántos.
 
+import { esAlcohol } from '../lib/alcohol';
 import { productoVisible } from '../lib/campanas';
+import { motivoSinAlcoholEn } from './alcohol.service';
 import { prisma } from '../lib/prisma';
 import { resolverOpciones, sanearNota } from '../lib/order-options';
 import { precioVigente } from '../lib/promo-producto';
@@ -43,6 +45,8 @@ export interface LineasResueltas {
   lines: LineaResuelta[];
   /** Productos con inventario que hay que descontar. */
   aDescontar: Array<{ productId: string; cantidad: number; nombre: string }>;
+  /** Alguna línea es licor: hay que ver la cédula al entregar. */
+  hasAlcohol: boolean;
 }
 
 /**
@@ -55,8 +59,10 @@ export interface LineasResueltas {
 export async function resolverLineasDePedido(
   businessId: string,
   items: readonly ItemPedido[],
+  canal: 'domicilio' | 'mesa' = 'domicilio',
 ): Promise<LineasResueltas> {
   let subtotal = 0;
+  let hasAlcohol = false;
   const lines: LineaResuelta[] = [];
   const aDescontar: LineasResueltas['aDescontar'] = [];
 
@@ -77,6 +83,7 @@ export async function resolverLineasDePedido(
           },
         },
         campaign: { select: { title: true, active: true, startsAt: true, endsAt: true } },
+        business: { select: { category: true, citySlug: true } },
       },
     });
     // La pertenencia al negocio se comprueba AQUÍ: es lo que impide pedir en un
@@ -93,6 +100,12 @@ export async function resolverLineasDePedido(
       throw new Error(
         `${producto.name} era especial de «${producto.campaign?.title ?? 'una campaña'}» y ya no está disponible.`,
       );
+    }
+    // La MISMA regla que decide si la carta lo enseña (`lib/alcohol.ts`).
+    if (esAlcohol(producto, producto.business.category)) {
+      const motivo = await motivoSinAlcoholEn(producto.business.citySlug, canal);
+      if (motivo) throw new Error(`${producto.name}: ${motivo}.`);
+      hasAlcohol = true;
     }
     // stock null = el negocio no controla inventario (caso restaurante).
     if (producto.stock !== null && producto.stock < line.quantity) {
@@ -161,7 +174,7 @@ export async function resolverLineasDePedido(
     });
   }
 
-  return { subtotal, lines, aDescontar };
+  return { subtotal, lines, aDescontar, hasAlcohol };
 }
 
 /**

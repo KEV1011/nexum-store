@@ -34,6 +34,8 @@ import {
   LARGO_FRASE, MAX_FOTOS_LOCAL, paletaDeLocal, saneaColorMarca,
 } from '../lib/marca-local';
 import { precioVigente, saneaFinDePromo } from '../lib/promo-producto';
+import { esAlcohol } from '../lib/alcohol';
+import { motivoSinAlcoholEn } from './alcohol.service';
 import { estadoCampana, filtroProductosVisibles, ordenarItemsDeCampana } from '../lib/campanas';
 import { etiquetaDeGrupo, saneaGrupo } from '../lib/texto-opciones';
 import { mismoNombreDeGrupo, suenaAAcompanamiento } from '../lib/carta-rol';
@@ -60,6 +62,8 @@ const CATEGORY_TO_PRISMA: Record<BusinessCategory, PrismaBusinessCategory> = {
   supermarket: 'SUPERMARKET',
   pharmacy: 'PHARMACY',
   store: 'STORE',
+  liquor: 'LIQUOR',
+  butcher: 'BUTCHER',
   other: 'OTHER',
 };
 
@@ -68,6 +72,8 @@ const CATEGORY_FROM_PRISMA: Record<PrismaBusinessCategory, BusinessCategory> = {
   SUPERMARKET: 'supermarket',
   PHARMACY: 'pharmacy',
   STORE: 'store',
+  LIQUOR: 'liquor',
+  BUTCHER: 'butcher',
   OTHER: 'other',
 };
 
@@ -78,7 +84,7 @@ const CATEGORY_FROM_PRISMA: Record<PrismaBusinessCategory, BusinessCategory> = {
  * helpers— y cae a `other`, que es el cajón: un valor que no se reconozca no
  * puede tumbar el listado entero de comercios.
  */
-function categoriaDesdeBD(valor: string): BusinessCategory {
+export function categoriaDesdeBD(valor: string): BusinessCategory {
   return CATEGORY_FROM_PRISMA[valor as PrismaBusinessCategory] ?? 'other';
 }
 
@@ -390,6 +396,8 @@ function _productToDTO(p: {
   campaignId?: string | null;
   campaignOnly?: boolean;
   campaign?: { title: string } | null;
+  isAlcohol?: boolean | null;
+  business?: { category: string } | null;
   gruposOpciones?: {
     group: {
       id: string;
@@ -433,6 +441,8 @@ function _productToDTO(p: {
     warrantyMonths: p.warrantyMonths ?? undefined,
     images: (p.photos ?? []).map((ph) => ({ id: ph.id, url: ph.url })),
     suggestAsAddon: p.suggestAsAddon ?? false,
+    ...(esAlcohol(p, p.business?.category) ? { alcohol: true } : {}),
+    ...(typeof p.isAlcohol === 'boolean' ? { isAlcohol: p.isAlcohol } : {}),
     ...(p.campaignId
       ? {
           campaignId: p.campaignId,
@@ -573,6 +583,8 @@ async function _conMasPedido(businessId: string, productos: ProductDTO[]): Promi
 const _photoInclude = {
   photos: { orderBy: { sortOrder: 'asc' as const } },
   campaign: { select: { title: true } },
+  // El rubro del local decide si un producto sin marcar es licor (`esAlcohol`).
+  business: { select: { category: true } },
   // Los grupos cuelgan del NEGOCIO y el plato los adjunta, así que se leen por
   // el puente. El orden es el del plato (`ProductOptionGroup.sortOrder`), que
   // puede no ser el de la biblioteca: en una hamburguesa el tamaño va primero
@@ -593,7 +605,27 @@ export async function getProductsForBusiness(businessId: string): Promise<Produc
     orderBy: { createdAt: 'asc' },
     include: _photoInclude,
   });
-  return products.map(_productToDTO);
+  const dtos = products.map(_productToDTO);
+  if (!dtos.some((d) => d.alcohol)) return dtos;
+  const b = await prisma.business.findUnique({ where: { id: businessId }, select: { citySlug: true } });
+  return (await motivoSinAlcoholEn(b?.citySlug)) ? dtos.filter((d) => !d.alcohol) : dtos;
+}
+
+/**
+ * Lo que un local enseña cuando NO se puede vender licor (ley seca u horario):
+ * la carta sale sin él y la licorera, cerrada con el motivo. Es la misma regla
+ * que aplica la caja (`resolverLineasDePedido`).
+ */
+function _segunAlcohol<T extends { isOpen: boolean; cerradoMotivo?: string | undefined; products: ProductDTO[] }>(
+  negocio: T,
+  categoria: string,
+  motivo: string | null,
+): T {
+  if (!motivo) return negocio;
+  const products = negocio.products.filter((p) => !p.alcohol);
+  return categoria === 'LIQUOR' && negocio.isOpen
+    ? { ...negocio, products, isOpen: false, cerradoMotivo: motivo }
+    : { ...negocio, products };
 }
 
 /**
@@ -1285,6 +1317,7 @@ export async function createBusinessProduct(
       category: limpiarTextoDeCarta(dto.category ?? '') || 'General',
       imageUrl: dto.imageUrl ?? null,
       ...(dto.suggestAsAddon !== undefined && { suggestAsAddon: dto.suggestAsAddon }),
+      ...(typeof dto.isAlcohol === 'boolean' && { isAlcohol: dto.isAlcohol }),
       ..._inventarioData(dto),
     },
     include: _photoInclude,
@@ -1336,6 +1369,7 @@ export async function updateBusinessProduct(
       ...(dto.isAvailable !== undefined && { isAvailable: dto.isAvailable }),
       ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
       ...(dto.suggestAsAddon !== undefined && { suggestAsAddon: dto.suggestAsAddon }),
+      ...(typeof dto.isAlcohol === 'boolean' && { isAlcohol: dto.isAlcohol }),
       ..._inventarioData(dto),
     },
     include: _photoInclude,
@@ -1369,6 +1403,7 @@ export interface BusinessSettingsView {
    * el dueño lo viera editable creería que cobra lo que escribió.
    */
   domicilioFijo: number | null;
+  category: BusinessCategory;
   name: string;
   address: string;
   phone: string;
@@ -1397,7 +1432,7 @@ export interface BusinessSettingsView {
 }
 
 function _settingsView(b: {
-  name: string; address: string; phone: string | null; whatsapp: string | null;
+  category: string; name: string; address: string; phone: string | null; whatsapp: string | null;
   deliveryFee: number; etaMinutes: number; acceptingOrders: boolean;
   openingHours: string | null; imageUrl: string | null;
   promoMinAmount?: number | null; promoDiscount?: number | null;
@@ -1410,6 +1445,7 @@ function _settingsView(b: {
     pausedUntil: b.pausedUntil ?? null,
   });
   return {
+    category: categoriaDesdeBD(b.category),
     name: b.name,
     address: b.address,
     phone: b.phone ?? '',
@@ -1443,9 +1479,15 @@ export async function updateBusinessSettings(
   businessId: string,
   dto: BusinessSettingsDTO,
 ): Promise<BusinessSettingsView> {
+  if (dto.category !== undefined && !(dto.category in CATEGORY_TO_PRISMA)) {
+    throw new Error('Ese tipo de local no existe.');
+  }
   const b = await prisma.business.update({
     where: { id: businessId },
     data: {
+      ...(dto.category !== undefined && {
+        category: CATEGORY_TO_PRISMA[dto.category as BusinessCategory],
+      }),
       ...(dto.name !== undefined && dto.name.trim() ? { name: dto.name.trim() } : {}),
       ...(dto.address !== undefined && dto.address.trim() ? { address: dto.address.trim() } : {}),
       ...(dto.phone !== undefined && { phone: dto.phone.trim() || null }),
@@ -1671,7 +1713,11 @@ export async function getAllBusinessesPublic(): Promise<BusinessPublicDTO[]> {
     },
     orderBy: { name: 'asc' },
   });
-  return businesses.map((b) => ({
+  const motivos = new Map<string | null, string | null>();
+  for (const { citySlug } of businesses) {
+    if (!motivos.has(citySlug)) motivos.set(citySlug, await motivoSinAlcoholEn(citySlug));
+  }
+  return businesses.map((b) => _segunAlcohol({
     id: b.id,
     name: b.name,
     category: categoriaDesdeBD(b.category),
@@ -1686,7 +1732,7 @@ export async function getAllBusinessesPublic(): Promise<BusinessPublicDTO[]> {
     imageUrl: b.imageUrl ?? undefined,
     ...marcaDelLocal(b),
     products: b.products.map(_productToDTO),
-  }));
+  }, b.category, motivos.get(b.citySlug) ?? null));
 }
 
 /**
@@ -1705,7 +1751,11 @@ function _domicilioPublico(feeDelComercio: number | null): { deliveryFee: number
   return { deliveryFee: domicilioDeTienda(feeDelComercio) };
 }
 
-export async function getBusinessPublicById(id: string): Promise<BusinessPublicDTO> {
+export async function getBusinessPublicById(
+  id: string,
+  /** En la mesa no rige el horario de domicilios de licor, solo la ley seca. */
+  canal: 'domicilio' | 'mesa' = 'domicilio',
+): Promise<BusinessPublicDTO> {
   const b = await prisma.business.findUnique({
     where: { id },
     include: {
@@ -1720,7 +1770,7 @@ export async function getBusinessPublicById(id: string): Promise<BusinessPublicD
     },
   });
   if (!b) throw new Error(`Business ${id} not found`);
-  return {
+  return _segunAlcohol({
     id: b.id,
     name: b.name,
     category: categoriaDesdeBD(b.category),
@@ -1736,7 +1786,7 @@ export async function getBusinessPublicById(id: string): Promise<BusinessPublicD
     shipsTo: destinosDesdeBD(b.shipsTo),
     ...marcaDelLocal(b),
     products: await _conMasPedido(b.id, b.products.map(_productToDTO)),
-  };
+  }, b.category, await motivoSinAlcoholEn(b.citySlug, canal));
 }
 
 // ─── Recuperación del enlace del portal ───────────────────────────────────────
@@ -2102,7 +2152,13 @@ export async function getCampaignShowcase(
     where: { campaignId, isAvailable: true, business: { isOpen: true } },
     include: { ..._photoInclude, business: true },
   });
-  const items = productos.map((p) => {
+  const motivos = new Map<string | null, string | null>();
+  for (const { business: { citySlug } } of productos) {
+    if (!motivos.has(citySlug)) motivos.set(citySlug, await motivoSinAlcoholEn(citySlug));
+  }
+  const items = productos.filter(
+    (p) => !motivos.get(p.business.citySlug) || !esAlcohol(p, p.business.category),
+  ).map((p) => {
     const dto = _productToDTO(p);
     const v = _estadoVitrina(p.business);
     return {

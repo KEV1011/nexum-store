@@ -163,7 +163,7 @@ export async function getCartaPublica(codigo: string): Promise<CartaPublicaDTO> 
   if (!b || !b.isOpen) throw new Error('Esta carta no existe o ya no está disponible');
 
   const { getBusinessPublicById } = await import('./business.service');
-  const business = await getBusinessPublicById(b.id);
+  const business = await getBusinessPublicById(b.id, 'mesa');
   return { business, tables: mesasDeBD(b.tables) };
 }
 
@@ -254,7 +254,7 @@ export async function crearPedidoEnMesa(
     throw new Error('Agrega algo a tu pedido.');
   }
 
-  const { subtotal, lines, aDescontar } = await resolverLineasDePedido(biz.id, dto.items);
+  const { subtotal, lines, aDescontar } = await resolverLineasDePedido(biz.id, dto.items, 'mesa');
   await descontarInventario(aDescontar);
 
   // La cuenta de la mesa, que se abre sola con la primera ronda y recoge las

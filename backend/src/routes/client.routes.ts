@@ -1,3 +1,4 @@
+import { AlcoholError } from '../lib/alcohol';
 import { CambioEntregaError, cambiarEntrega, cotizarCambioEntrega } from '../services/cambio-entrega.service';
 import { isSmsConfigured } from '../services/sms.service';
 import { telefonoClienteActivo } from '../lib/acceso-telefono';
@@ -675,6 +676,7 @@ router.post('/orders', clientAuthMiddleware, clientRequestRateLimit, async (req,
     // domicilio.
     lastMile?: boolean;
     estudianteUP?: boolean;
+    mayorDeEdad?: boolean;
     // Con qué paga. Se sanea contra el catálogo compartido dentro del
     // servicio: aquí solo se transporta.
     paymentMethod?: string;
@@ -693,6 +695,7 @@ router.post('/orders', clientAuthMiddleware, clientRequestRateLimit, async (req,
       deliveryLng: typeof dto.deliveryLng === 'number' ? dto.deliveryLng : undefined,
       lastMile: dto.lastMile === true,
       estudianteUP: dto.estudianteUP === true,
+      mayorDeEdad: dto.mayorDeEdad === true,
       ...(typeof dto.paymentMethod === 'string'
         ? { paymentMethod: dto.paymentMethod }
         : {}),
@@ -1028,7 +1031,7 @@ router.post(
     const body = req.body as {
       items?: unknown; dropoffAddress?: unknown;
       dropoffLat?: unknown; dropoffLng?: unknown; notes?: unknown;
-      paymentMethod?: unknown; estudianteUP?: unknown;
+      paymentMethod?: unknown; estudianteUP?: unknown; mayorDeEdad?: unknown;
     };
     try {
       const r = await comprarEnComercio(req.clientId!, {
@@ -1040,6 +1043,7 @@ router.post(
         ...(typeof body.notes === 'string' ? { notes: body.notes } : {}),
         ...(typeof body.paymentMethod === 'string' ? { paymentMethod: body.paymentMethod } : {}),
         ...(body.estudianteUP === true ? { estudianteUP: true } : {}),
+        ...(body.mayorDeEdad === true ? { mayorDeEdad: true } : {}),
       });
       res.status(201).json({
         success: true,
@@ -1055,10 +1059,11 @@ router.post(
       // punto del local no es de fiar, a su ciudad (`anclaDeCompra`).
       void startErrandMatchingCycle(r.errand.id, r.ancla.lat, r.ancla.lng);
     } catch (err) {
-      res.status(err instanceof CompraError ? 400 : 500).json({
+      const esperado = err instanceof CompraError || err instanceof AlcoholError;
+      res.status(esperado ? 400 : 500).json({
         success: false,
         error: err instanceof Error ? err.message : 'No pudimos crear la compra.',
-        ...(err instanceof CompraError && err.code ? { code: err.code } : {}),
+        ...(esperado && err.code ? { code: err.code } : {}),
       });
     }
   },
@@ -1109,7 +1114,10 @@ router.post('/errands/request', clientAuthMiddleware, clientRequestRateLimit, as
       dropoffLat: dto.dropoffLat, dropoffLng: dto.dropoffLng,
       clienteLat: dto.clienteLat, clienteLng: dto.clienteLng,
       purchaseBudget: dto.purchaseBudget, notes: dto.notes,
-    }, vioElPrecio ? {} : { serviceFee: ERRAND_SERVICE_FEE });
+    }, {
+      ...(vioElPrecio ? {} : { serviceFee: ERRAND_SERVICE_FEE }),
+      mayorDeEdad: (req.body as { mayorDeEdad?: unknown }).mayorDeEdad === true,
+    });
     res.status(201).json({ success: true, data: errand });
 
     // Matching real: ofrece el mandado a conductores cercanos en línea (mismo

@@ -91,6 +91,8 @@ class BusinessesRealDataSource {
     'supermarket' => BusinessCategory.supermarket,
     'pharmacy' => BusinessCategory.pharmacy,
     'store' => BusinessCategory.store,
+    'liquor' => BusinessCategory.liquor,
+    'butcher' => BusinessCategory.butcher,
     // Lo que no se reconozca cae al cajón en vez de reventar la lista: una
     // categoría nueva en el servidor no puede dejar sin comercios a las apps
     // que ya están instaladas.
@@ -120,8 +122,14 @@ class BusinessesRealDataSource {
           .toList(),
       suggestAsAddon: j['suggestAsAddon'] as bool? ?? false,
       pareceAcompanamiento: j['pareceAcompanamiento'] as bool? ?? true,
+      alcohol: j['alcohol'] == true,
+      unidad: _unidad(j['unit']),
     );
   }
+
+  /// «unidad» es lo normal y no se escribe: «$5.000 / unidad» solo es ruido.
+  static String? _unidad(Object? u) =>
+      u is String && u.trim().isNotEmpty && u != 'unidad' ? u.trim() : null;
 
   static OptionGroupEntity _mapOptionGroup(Map<String, dynamic> j) {
     return OptionGroupEntity(

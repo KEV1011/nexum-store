@@ -39,7 +39,7 @@ export async function pedidosEnCocina(businessId: string): Promise<{
     select: {
       id: true, orderRef: true, status: true, mode: true,
       tableLabel: true, acceptedAt: true, readyAt: true, etaMinutes: true,
-      takenByName: true,
+      takenByName: true, hasAlcohol: true,
       lines: {
         select: { productName: true, quantity: true, optionsSummary: true, notes: true },
       },
@@ -56,6 +56,7 @@ export async function pedidosEnCocina(businessId: string): Promise<{
     readyAt: o.readyAt,
     etaMinutes: o.etaMinutes,
     tomadoPor: o.takenByName,
+    llevaLicor: o.hasAlcohol,
     lineas: o.lines,
   }));
 

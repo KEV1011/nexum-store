@@ -63,6 +63,7 @@ import { exigirDocumentoDePasajero } from './lib/pasajeros-tiquete';
 import { exigirRemitente, VERSION_LISTA_NO_ADMITIDA } from './lib/remitente';
 import { whatsappMode } from './services/whatsapp.service';
 import { purgarEnlacesMagicos } from './services/enlace-magico.service';
+import { exigeMayoriaDeEdad } from './lib/alcohol';
 import { modoPush } from './services/push.service';
 import { purgarAvisosDeReserva } from './services/reservas.service';
 
@@ -234,6 +235,8 @@ app.get('/health', async (_req, res) => {
     // KYC: qué proveedor de identidad corre y si el gating bloquea el "conectarse".
     kyc: kycProviderName(),
     kycEnforce: kycEnforced(),
+    // Si un pedido con licor se rechaza sin la casilla de mayor de edad.
+    alcoholExigeMayoria: exigeMayoriaDeEdad(),
     // Kill-switch documental: 'activo' = documentos vencidos bloquean el match.
     docKillSwitch: docKillSwitchEnforced() ? 'activo' : 'apagado',
     // OCR y antecedentes (env-gated): qué proveedor corre cada uno.

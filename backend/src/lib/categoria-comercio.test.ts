@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { $Enums } from '@prisma/client';
 import { BUSINESS_CATEGORIES } from '../types';
+import { TIPOS_DE_LOCAL } from '../../../app/negocio/perfil-catalogo';
 
 // La categoría del comercio viaja por CUATRO superficies escritas en dos
 // lenguajes —el enum de Prisma, la unión de TypeScript, el desplegable del
@@ -29,13 +30,11 @@ describe('la categoría del comercio, en las cuatro superficies', () => {
     // Una categoría que existe en la base pero no en el formulario es una que
     // ningún negocio nuevo puede elegir: quedaría inalcanzable en silencio,
     // que es exactamente lo que le pasaba a la mercancía.
-    const registro = leer('app/negocio/registro/page.tsx');
-    const bloque = /const CATEGORIES = \[([\s\S]*?)\] as const/.exec(registro);
-    expect(bloque, 'no se encontró CATEGORIES en el registro').not.toBeNull();
-
-    const enElFormulario = new Set(
-      [...bloque![1]!.matchAll(/value:\s*'([a-z]+)'/g)].map((m) => m[1]!),
-    );
+    // La lista es UNA (`TIPOS_DE_LOCAL`) y la usan el registro y Ajustes.
+    for (const pantalla of ['registro/page.tsx', '[token]/ajustes/page.tsx']) {
+      expect(leer(`app/negocio/${pantalla}`), pantalla).toContain('TIPOS_DE_LOCAL.map(');
+    }
+    const enElFormulario = new Set(TIPOS_DE_LOCAL.map((t) => t.value));
     const faltan = BUSINESS_CATEGORIES.filter((c) => !enElFormulario.has(c));
     expect(faltan, 'categorías que ningún negocio puede elegir').toEqual([]);
   });

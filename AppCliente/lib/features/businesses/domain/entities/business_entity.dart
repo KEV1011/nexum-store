@@ -16,6 +16,12 @@ enum BusinessCategory {
   supermarket,
   pharmacy,
   store,
+
+  /// Licorera o cigarrería. Lo que vende pide mayoría de edad.
+  liquor,
+
+  /// Carnicería y charcutería: se vende por libra.
+  butcher,
   other,
 }
 
@@ -30,6 +36,10 @@ extension BusinessCategoryX on BusinessCategory {
         return 'Droguería';
       case BusinessCategory.store:
         return 'Tienda';
+      case BusinessCategory.liquor:
+        return 'Licorera';
+      case BusinessCategory.butcher:
+        return 'Carnicería';
       case BusinessCategory.other:
         return 'Comercio';
     }
@@ -46,6 +56,10 @@ extension BusinessCategoryX on BusinessCategory {
         return 'Droguerías';
       case BusinessCategory.store:
         return 'Tiendas';
+      case BusinessCategory.liquor:
+        return 'Licores';
+      case BusinessCategory.butcher:
+        return 'Carnes';
       case BusinessCategory.other:
         return 'Otros';
     }
@@ -248,6 +262,8 @@ class ProductEntity {
     this.optionGroups = const [],
     this.suggestAsAddon = false,
     this.pareceAcompanamiento = true,
+    this.alcohol = false,
+    this.unidad,
   });
 
   final String id;
@@ -318,6 +334,12 @@ class ProductEntity {
   /// siempre se hizo. Lo usa `esParaAcompanar` (antojos.dart).
   final bool pareceAcompanamiento;
 
+  /// Es licor. Lo decide el servidor: al pagar se confirma la mayoría de edad
+  /// y el repartidor pide la cédula.
+  final bool alcohol;
+
+  /// En qué se vende («libra», «kg»). Null = por unidad, que no se dice.
+  final String? unidad;
 
   bool get precioDesde => optionGroups.any(
         (g) => g.required && g.options.any((o) => o.priceDelta > 0),

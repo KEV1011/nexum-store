@@ -96,6 +96,7 @@ class CompraApi {
     String? notas,
     String? metodoPago,
     bool estudianteUP = false,
+    bool mayorDeEdad = false,
   }) async {
     try {
       final r = await _dio.post<Map<String, dynamic>>(
@@ -110,6 +111,7 @@ class CompraApi {
           // aceptar si tiene que llevar efectivo para pagar en el mostrador.
           if (metodoPago != null) 'paymentMethod': metodoPago,
           if (estudianteUP) 'estudianteUP': true,
+          if (mayorDeEdad) 'mayorDeEdad': true,
         },
       );
       final d = r.data?['data'] as Map<String, dynamic>?;

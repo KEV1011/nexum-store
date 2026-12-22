@@ -611,6 +611,32 @@ describe('el panel pintando la comisión', () => {
     expect(html).not.toContain('undefined');
   });
 
+  it('la venta de licor dice lo que rige ahora, y el rubro del local se corrige ahí mismo', async () => {
+    const { fn, el } = montar(
+      {
+        '/admin/alcohol': [
+          { slug: 'pamplona', name: 'Pamplona', pausadoHasta: '2026-12-24T11:00:00Z', motivo: 'elecciones', desde: null, hasta: null, ahora: 'Venta de licor suspendida (elecciones)' },
+          { slug: 'cucuta', name: 'Cúcuta', pausadoHasta: null, motivo: null, desde: '10:00', hasta: '23:00', ahora: null },
+        ],
+        '/admin/municipalities': [{ slug: 'pamplona', name: 'Pamplona' }, { slug: 'cucuta', name: 'Cúcuta' }],
+        '/admin/businesses/ubicacion-dudosa': [],
+        '/admin/businesses': [{ ...negocio, category: 'LIQUOR' }],
+      },
+      ['businesses-body', 'biz-q', 'licor-body', 'licor-ciudad'],
+    );
+    fn['loadBusinesses']!();
+    await esperar();
+    const licor = el['licor-body']!.innerHTML;
+    expect(licor).toContain('Venta de licor suspendida (elecciones)');
+    expect(licor).toContain('10:00 a 23:00');
+    expect(licor).toContain('Se vende normal');
+    expect(licor).toContain('onclick="guardarAlcohol(this.dataset.slug)"');
+    const locales = el['businesses-body']!.innerHTML;
+    expect(locales).toContain("onchange=\"setBusinessCategory('b1', this)\"");
+    expect(locales).toContain('<option value="LIQUOR" selected>Licores</option>');
+    expect(licor + locales).not.toContain('undefined');
+  });
+
   it('las cartas mal leídas se listan con su foto y su prueba descargable', async () => {
     const { fn, el } = montar(
       {

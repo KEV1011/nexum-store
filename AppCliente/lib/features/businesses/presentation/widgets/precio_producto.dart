@@ -38,7 +38,28 @@ class PrecioProducto extends StatelessWidget {
       fontWeight: FontWeight.w800,
       color: grande ? context.textPrimaryColor : context.primaryTextColor,
     );
-    final importe = Text(CurrencyFormatter.format(product.price), style: estilo);
+    final valor = CurrencyFormatter.format(product.price);
+    // Lo que se vende por peso dice la medida: «$24.000» a secas en un corte
+    // de carne no dice si es la libra o el kilo.
+    final unidad = product.unidad;
+    final importe = unidad == null
+        ? Text(valor, style: estilo)
+        : Text.rich(
+            TextSpan(
+              text: valor,
+              children: [
+                TextSpan(
+                  text: ' / $unidad',
+                  style: estilo.copyWith(
+                    fontSize: (grande ? 24 : 15) - 3,
+                    fontWeight: FontWeight.w600,
+                    color: context.textSecondaryColor,
+                  ),
+                ),
+              ],
+            ),
+            style: estilo,
+          );
 
     // «Desde» cuando hay que elegir una variante que cuesta más: el precio
     // suelto sería una promesa que la caja no cumple.
@@ -87,6 +108,36 @@ class PrecioProducto extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// «+18»: avisa en la carta, no al pagar, que ese producto pide la cédula.
+class InsigniaMayorDeEdad extends StatelessWidget {
+  const InsigniaMayorDeEdad({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Solo para mayores de 18 años',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: context.textSecondaryColor),
+        ),
+        child: ExcludeSemantics(
+          child: Text(
+            '+18',
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: context.textSecondaryColor,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
