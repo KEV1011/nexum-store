@@ -10,6 +10,7 @@
 // Regla que no se negocia: **el precio lo decide siempre el servidor.** Lo que
 // manda el cliente es qué productos y cuántos.
 
+import { redondea, unidadesPorOpciones } from '../lib/inventario';
 import { esAlcohol } from '../lib/alcohol';
 import { productoVisible } from '../lib/campanas';
 import { motivoSinAlcoholEn } from './alcohol.service';
@@ -38,6 +39,8 @@ export interface LineaResuelta {
   optionsSummary: string | null;
   optionIds: string[];
   notes: string | null;
+  /** Lo que saca del inventario: 0 si el producto no se cuenta. */
+  stockTaken: number;
 }
 
 export interface LineasResueltas {
@@ -53,13 +56,13 @@ export interface LineasResueltas {
  * Resuelve los renglones contra el catálogo del negocio: pertenencia,
  * disponibilidad, existencias y **precio de la base de datos**.
  *
- * No escribe nada. El descuento de inventario va aparte (`descontarInventario`)
+ * No escribe nada. El descuento de inventario va aparte (`inventario.service`)
  * porque solo debe ocurrir cuando ya se va a crear el pedido.
  */
 export async function resolverLineasDePedido(
   businessId: string,
   items: readonly ItemPedido[],
-  canal: 'domicilio' | 'mesa' = 'domicilio',
+  canal: 'domicilio' | 'mesa' | 'mostrador' = 'domicilio',
 ): Promise<LineasResueltas> {
   let subtotal = 0;
   let hasAlcohol = false;
@@ -69,6 +72,10 @@ export async function resolverLineasDePedido(
   for (const line of items) {
     if (!(line.quantity > 0)) {
       throw new Error('La cantidad de cada producto debe ser mayor a cero.');
+    }
+    // Media unidad solo la puede vender quien la pesa: la caja del local.
+    if (canal !== 'mostrador' && !Number.isInteger(line.quantity)) {
+      throw new Error('La cantidad de cada producto debe ser un número entero.');
     }
     const producto = await prisma.product.findUnique({
       where: { id: line.productId },
@@ -91,32 +98,45 @@ export async function resolverLineasDePedido(
     if (!producto || producto.businessId !== businessId) {
       throw new Error('Uno de los productos ya no está disponible en este negocio.');
     }
-    if (!producto.isAvailable) {
+    // En el mostrador el producto está en la mano del cajero: que el dueño lo
+    // haya apagado en la app (o que sea de una campaña) no impide venderlo.
+    if (!producto.isAvailable && canal !== 'mostrador') {
       throw new Error(`${producto.name} no está disponible en este momento.`);
     }
     // Lo especial de una campaña solo se vende mientras la campaña rige: la
     // MISMA regla que decide si la carta lo enseña (`lib/campanas.ts`).
-    if (!productoVisible(producto)) {
+    if (canal !== 'mostrador' && !productoVisible(producto)) {
       throw new Error(
         `${producto.name} era especial de «${producto.campaign?.title ?? 'una campaña'}» y ya no está disponible.`,
       );
     }
     // La MISMA regla que decide si la carta lo enseña (`lib/alcohol.ts`).
     if (esAlcohol(producto, producto.business.category)) {
-      const motivo = await motivoSinAlcoholEn(producto.business.citySlug, canal);
+      const motivo = await motivoSinAlcoholEn(
+        producto.business.citySlug, canal === 'domicilio' ? 'domicilio' : 'mesa',
+      );
       if (motivo) throw new Error(`${producto.name}: ${motivo}.`);
       hasAlcohol = true;
     }
     // stock null = el negocio no controla inventario (caso restaurante).
-    if (producto.stock !== null && producto.stock < line.quantity) {
-      throw new Error(
-        producto.stock <= 0
-          ? `${producto.name} se agotó.`
-          : `Solo quedan ${producto.stock} de ${producto.name}.`,
-      );
-    }
+    // Un six pack saca seis: lo dice la opción elegida (`stockUnits`).
+    const stockTaken = producto.stock === null ? 0 : redondea(line.quantity * unidadesPorOpciones(
+      producto.gruposOpciones.flatMap((a) => a.group.options), line.optionIds ?? [],
+    ));
     if (producto.stock !== null) {
-      aDescontar.push({ productId: producto.id, cantidad: line.quantity, nombre: producto.name });
+      const ya = aDescontar.find((x) => x.productId === producto.id);
+      const pide = stockTaken + (ya?.cantidad ?? 0);
+      // El mismo producto en dos líneas (unidad y six pack) sale de la MISMA
+      // estantería: se comprueba la suma.
+      if (canal !== 'mostrador' && producto.stock < pide) {
+        throw new Error(
+          producto.stock <= 0
+            ? `${producto.name} se agotó.`
+            : `Solo quedan ${String(producto.stock).replace('.', ',')} de ${producto.name}.`,
+        );
+      }
+      if (ya) ya.cantidad = redondea(pide);
+      else aDescontar.push({ productId: producto.id, cantidad: stockTaken, nombre: producto.name });
     }
 
     // ── El precio ─────────────────────────────────────────────────────────
@@ -171,40 +191,9 @@ export async function resolverLineasDePedido(
       optionsSummary: resumen,
       optionIds: idsOpciones,
       notes: sanearNota(line.notes),
+      stockTaken,
     });
   }
 
   return { subtotal, lines, aDescontar, hasAlcohol };
-}
-
-/**
- * Descuenta el inventario de los productos que lo llevan.
- *
- * `updateMany` con guardia `stock >= cantidad`: si dos clientes compran la
- * última unidad a la vez, solo uno afecta filas y el otro recibe el aviso. Se
- * llama ANTES de crear el pedido para no dejar pedidos sin respaldo, y si algo
- * se agota a mitad se devuelve lo ya descontado.
- */
-export async function descontarInventario(
-  aDescontar: readonly { productId: string; cantidad: number; nombre: string }[],
-): Promise<void> {
-  const descontados: Array<{ productId: string; cantidad: number }> = [];
-  for (const item of aDescontar) {
-    const res = await prisma.product.updateMany({
-      where: { id: item.productId, stock: { gte: item.cantidad } },
-      data: { stock: { decrement: item.cantidad } },
-    });
-    if (res.count === 0) {
-      // Alguien se adelantó: se devuelve lo ya descontado y se avisa con el
-      // nombre del producto, para que el cliente sepa qué quitar del carrito.
-      for (const hecho of descontados) {
-        await prisma.product.update({
-          where: { id: hecho.productId },
-          data: { stock: { increment: hecho.cantidad } },
-        });
-      }
-      throw new Error(`${item.nombre} se agotó mientras confirmabas el pedido.`);
-    }
-    descontados.push({ productId: item.productId, cantidad: item.cantidad });
-  }
 }

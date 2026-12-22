@@ -14,7 +14,7 @@ export interface GrupoPlantilla {
   required: boolean
   minSelect: number
   maxSelect: number
-  options: Array<{ name: string; priceDelta: number }>
+  options: Array<{ name: string; priceDelta: number; stockUnits?: number }>
 }
 export interface PlantillaOpciones { etiqueta: string; ayuda: string; grupo: GrupoPlantilla }
 
@@ -54,7 +54,16 @@ const LICORES: readonly PlantillaOpciones[] = [
   {
     etiqueta: 'Presentación',
     ayuda: 'Unidad, six pack, canasta… Pon lo que suma cada una.',
-    grupo: elegirUno('Presentación', ['Unidad', 'Six pack']),
+    // Las unidades van puestas porque son las que se olvidan: sin ellas, un six
+    // pack descuenta una botella y la app vende cinco que ya no hay.
+    grupo: {
+      ...elegirUno('Presentación'),
+      options: [
+        { name: 'Unidad', priceDelta: 0 },
+        { name: 'Six pack', priceDelta: 0, stockUnits: 6 },
+        { name: '', priceDelta: 0 },
+      ],
+    },
   },
 ]
 

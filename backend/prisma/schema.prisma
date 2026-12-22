@@ -542,6 +542,7 @@ model Business {
   updatedAt DateTime @updatedAt
 
   products       Product[]
+  stockMovements StockMovement[]
   optionGroups   OptionGroup[]
   orders         Order[]
   tableTabs      TableTab[]
@@ -672,7 +673,15 @@ model Product {
   sku            String? // código interno del negocio
   /// null = el negocio NO controla inventario de este producto (caso
   /// restaurante: la cocina decide). Un número sí se descuenta al vender.
-  stock          Int?
+  ///
+  /// Con decimales porque una carnicería tiene 12,5 libras de lomo. Solo lo
+  /// escribe `inventario.service`: cada cambio deja su movimiento.
+  stock          Float?
+  /// Por debajo de esto se avisa «por reponer». Null = `MINIMO_POR_DEFECTO`.
+  minStock       Float?
+  /// Lo que le cuesta al local, promedio ponderado de sus compras. No se le
+  /// enseña a ningún cliente.
+  costPrice      Float?
   unit           String? // 'unidad' | 'kg' | 'g' | 'litro' | 'libra'
   brand          String?
   /// Modelo y meses de garantía: lo que distingue el catálogo de un local de
@@ -710,6 +719,7 @@ model Product {
   orderLines     OrderLine[]
   photos         ProductPhoto[]
   gruposOpciones ProductOptionGroup[]
+  movimientos    StockMovement[]
 
   @@index([businessId])
   // El escáner busca por código dentro de UN negocio: el mismo EAN puede
@@ -717,6 +727,58 @@ model Product {
   @@index([businessId, barcode])
   @@index([campaignId])
   @@map("products")
+}
+
+/// Por qué cambiaron las existencias.
+enum StockMovementKind {
+  /// Se empezó a contar el producto.
+  INICIAL
+  /// Llegó mercancía.
+  ENTRADA
+  /// Se vendió por la app.
+  VENTA_APP
+  /// Se vendió en el local (mesa, para llevar o mostrador).
+  VENTA_LOCAL
+  /// Se canceló un pedido y volvió a la estantería.
+  DEVOLUCION
+  /// Se contó y no coincidía.
+  AJUSTE
+  /// Se dañó, se venció o se perdió.
+  MERMA
+}
+
+/// El kardex: una fila por cada cambio de existencias, y nunca se edita. Las
+/// existencias viven en `Product.stock`; esto explica cómo llegaron ahí.
+model StockMovement {
+  id          String            @id @default(cuid())
+  businessId  String
+  /// Null si el producto se borró: el movimiento se conserva con su nombre.
+  productId   String?
+  productName String
+  kind        StockMovementKind
+  /// Con signo: positivo entra, negativo sale.
+  quantity    Float
+  /// Cómo quedó el producto después de este movimiento.
+  stockAfter  Float
+  /// Costo por unidad en ese momento: el de la compra en una ENTRADA, el
+  /// promedio en lo demás. Null = no se conoce.
+  unitCost    Float?
+  orderId     String?
+  supplier    String?
+  /// Número de la factura o remisión del proveedor.
+  reference   String?
+  note        String?
+  /// Quién lo hizo, como texto: la persona puede dejar el equipo.
+  by          String?
+  createdAt   DateTime          @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product  Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([productId, createdAt])
+  @@index([orderId])
+  @@map("stock_movements")
 }
 
 /// Campaña de temporada que agrupa productos de varios locales en una sección
@@ -801,6 +863,8 @@ model ProductOption {
   priceDelta  Float   @default(0)
   isAvailable Boolean @default(true)
   sortOrder   Int     @default(0)
+  /// Cuántas unidades del producto salen al elegirla: un six pack, 6. Null = 1.
+  stockUnits  Float?
 
   group OptionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
@@ -844,6 +908,10 @@ model Order {
   /// Un `DINE_IN` NO se despacha a ningún repartidor, no cobra domicilio y no
   /// lleva PIN de custodia: no hay nadie a quien entregarle la caja.
   mode       OrderMode @default(DELIVERY)
+  /// Venta hecha en el mostrador por la caja del local, sin app ni QR. Cuenta
+  /// en SU caja, sus ventas y su inventario; no es un pedido de ZIPA, así que
+  /// no sale en el tablero de pedidos ni en las métricas de la plataforma.
+  counterSale Boolean   @default(false)
   /// La mesa, tal como la declaró el dueño («5», «Terraza 2»). Es lo único que
   /// la cocina necesita para saber a dónde llevar el plato, así que se SELLA:
   /// si mañana el dueño renombra sus mesas, el pedido de hoy no puede cambiar
@@ -1187,7 +1255,9 @@ model OrderLine {
   orderId        String
   productId      String
   productName    String
-  quantity       Int
+  /// Entera en todo pedido de cliente; con decimales solo en el mostrador
+  /// («1,5 libras»).
+  quantity       Float
   unitPrice      Float
   subtotal       Float
   // Resumen legible de las opciones elegidas (ej: "Grande · +Queso · Sin cebolla").
@@ -1205,6 +1275,10 @@ model OrderLine {
   /// Lo que en el mostrador se dice de viva voz: "sin cebolla", "bien cocida".
   /// Va a la cocina tal cual.
   notes          String?
+  /// Lo que esta línea SACÓ del inventario (0 = el producto no se cuenta). Es
+  /// lo que se devuelve al cancelar. Null en los pedidos de antes: se devuelve
+  /// `quantity`, como siempre.
+  stockTaken     Float?
 
   order   Order   @relation(fields: [orderId], references: [id])
   product Product @relation(fields: [productId], references: [id])

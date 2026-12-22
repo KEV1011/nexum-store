@@ -147,7 +147,7 @@ async function main(): Promise<void> {
     const carta = (await pedir('GET', `/client/businesses/${pamplona.id}`, undefined, false)).body.data as { products: Array<{ id: string }> };
     check('la especial está en la carta del local', carta.products.some((p) => p.id === especial.id));
     check('y se puede pedir', await rechazo(() => placeClientOrder(cliente.id, cliente.phone, {
-      businessId: pamplona.id, deliveryAddress: 'Carrera 6 # 4-20', items: [{ productId: especial.id, quantity: 1 }],
+      businessId: pamplona.id, deliveryAddress: 'Carrera 6 # 4-20', deliveryLat: 7.376, deliveryLng: -72.648, items: [{ productId: especial.id, quantity: 1 }],
     } as never)) === '');
 
     console.log('\n[4] Termina la campaña');
@@ -164,7 +164,7 @@ async function main(): Promise<void> {
     const lista = (await pedir('GET', '/client/businesses', undefined, false)).body.data as Array<{ id: string; products: Array<{ id: string }> }>;
     check('tampoco sale en la lista de comercios', !lista.find((b) => b.id === pamplona.id)?.products.some((p) => p.id === especial.id));
     const caja = await rechazo(() => placeClientOrder(cliente.id, cliente.phone, {
-      businessId: pamplona.id, deliveryAddress: 'Carrera 6 # 4-20', items: [{ productId: especial.id, quantity: 1 }],
+      businessId: pamplona.id, deliveryAddress: 'Carrera 6 # 4-20', deliveryLat: 7.376, deliveryLng: -72.648, items: [{ productId: especial.id, quantity: 1 }],
     } as never));
     check('la caja la rechaza diciendo por qué', /era especial/.test(caja), caja);
     await prisma.business.update({ where: { id: pamplona.id }, data: { claimed: false } });

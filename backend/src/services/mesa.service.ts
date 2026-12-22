@@ -24,7 +24,8 @@ import { personaDelNegocio } from './personal.service';
 import { prisma } from '../lib/prisma';
 import type { BusinessPublicDTO, ClientOrderSummaryDTO } from '../types';
 import { codigoDeCarta, mesaDelCatalogo, saneaMesas } from '../lib/mesas';
-import { resolverLineasDePedido, descontarInventario } from './order-lines.service';
+import { resolverLineasDePedido } from './order-lines.service';
+import { descontarInventario, enlazarConPedido } from './inventario.service';
 import { avisarNegocioDePedidoNuevo, _guardarCalificacionDePedido } from './client.service';
 import { saneaEstrellas, saneaComentario } from '../lib/reputacion';
 import { nombreEstadoPedido } from '../lib/estado-pedido';
@@ -255,7 +256,7 @@ export async function crearPedidoEnMesa(
   }
 
   const { subtotal, lines, aDescontar } = await resolverLineasDePedido(biz.id, dto.items, 'mesa');
-  await descontarInventario(aDescontar);
+  const salidas = await descontarInventario(aDescontar, { kind: 'VENTA_LOCAL' });
 
   // La cuenta de la mesa, que se abre sola con la primera ronda y recoge las
   // siguientes. Sin esto, «Mesa 1» salía tres veces en el portal con tres
@@ -324,6 +325,8 @@ export async function crearPedidoEnMesa(
     },
     include: { lines: true },
   });
+
+  await enlazarConPedido(salidas, order.id);
 
   // La cocina se entera EN EL MOMENTO, por el mismo canal y con el mismo DTO
   // que un domicilio: así el portal ya existente lo pinta, lo suena y lo cuenta

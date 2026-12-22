@@ -69,9 +69,10 @@ export function useImpresora() {
     setPrefs(p)
     try { localStorage.setItem(CLAVE, JSON.stringify(p)) } catch { /* no se recuerda */ }
   }, [])
-  const imprimirTiquete = useCallback((d: DatosTiquete) => {
+  /** `conPrecios`: el comprobante del cliente los lleva siempre. */
+  const imprimirTiquete = useCallback((d: DatosTiquete, conPrecios = false) => {
     const { precios, ancho } = actual.current
-    const datos = precios
+    const datos = precios || conPrecios
       ? d
       : { ...d, total: undefined, pago: undefined, lineas: d.lineas.map((l) => ({ ...l, subtotal: undefined })) }
     if (!imprimir(htmlDelTiquete(datos, ancho))) {

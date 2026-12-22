@@ -13,6 +13,8 @@ export interface Acceso {
   categoria?: string
   /** Ya tiene mesas creadas: las conserva a la vista. */
   tieneMesas?: boolean
+  /** Productos agotados o por reponer: el número sobre «Inventario». */
+  porReponer?: number
 }
 
 /** Lo pedido por enlace, para que cada pantalla no lo vuelva a pedir. */

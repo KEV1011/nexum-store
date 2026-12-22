@@ -28,6 +28,7 @@ import {
 
 import { formatCOP } from '../../../moneda'
 import { etiquetaDeGrupo } from '../../../opciones-texto'
+import { SacaUnidades } from './SacaUnidades'
 import { AdicionesManager, type Grupo } from './AdicionesManager'
 import { AcompanamientosPanel } from './AcompanamientosPanel'
 import { BOTON, CONTENEDOR, TARJETA } from '../../../ui'
@@ -73,6 +74,8 @@ interface ProductOption {
   name: string
   priceDelta: number
   isAvailable?: boolean
+  /** Unidades del inventario que saca. Ausente = 1. */
+  stockUnits?: number | null
 }
 
 interface OptionGroup {
@@ -237,11 +240,14 @@ const ANCHO_FLEXIBLE = 'min-w-0 flex-1'
 function OptionsEditor({
   token,
   product,
+  cuentaUnidades,
   onChanged,
   onClose,
 }: {
   token: string
   product: Product
+  /** El local lleva inventario: cada presentación dice cuántas saca. */
+  cuentaUnidades: boolean
   onChanged: (p: Product) => void
   onClose: () => void
 }) {
@@ -386,7 +392,8 @@ function OptionsEditor({
             </p>
           )}
           {g.options.map((o, oi) => (
-            <div key={oi} className="flex items-center gap-2">
+            <div key={oi}>
+            <div className="flex items-center gap-2">
               <span className={ANCHO_FLEXIBLE}>
                 <input
                   className={INPUT}
@@ -412,6 +419,10 @@ function OptionsEditor({
               <button onClick={() => removeOption(gi, oi)} className="text-slate-300 hover:text-red-500 p-1" aria-label="Quitar opción">
                 <X className="w-4 h-4" />
               </button>
+            </div>
+            {cuentaUnidades && g.required && (
+              <SacaUnidades value={o.stockUnits ?? null} onChange={(stockUnits) => patchOption(gi, oi, { stockUnits })} />
+            )}
             </div>
           ))}
           <button onClick={() => addOption(gi)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1">
@@ -539,7 +550,8 @@ function ProductCard({
   const [eSoloEvento, setESoloEvento] = useState(product.campaignOnly ?? true)
 
   // Reponer existencias era imposible sin volver a escanear el producto.
-  const [eStock, setEStock] = useState(product.stock === undefined ? '' : String(product.stock))
+  const stockInicial = product.stock === undefined ? '' : String(product.stock).replace('.', ',')
+  const [eStock, setEStock] = useState(stockInicial)
   const [eUnit, setEUnit] = useState(product.unit ?? perfil.unidades[0] ?? 'unidad')
   const [eBarcode, setEBarcode] = useState(product.barcode ?? '')
   const [eBrand, setEBrand] = useState(product.brand ?? '')
@@ -590,8 +602,11 @@ function ProductCard({
       ...(eCampana !== (product.campaignId ?? '') && { campaignId: eCampana || null }),
       ...(eCampana && { campaignOnly: eSoloEvento }),
       ...(perfil.existencias && {
-        // Vacío = dejar de llevar la cuenta de este producto.
-        stock: eStock.trim() === '' ? null : Number(eStock),
+        // Solo si se cambió: reenviar el número con el que se abrió la ficha
+        // borraría lo vendido mientras se editaba. Vacío = dejar de contarlo.
+        ...(eStock !== stockInicial && {
+          stock: eStock.trim() === '' ? null : Number(eStock.replace(',', '.')),
+        }),
         unit: eUnit,
         barcode: eBarcode.trim(),
       }),
@@ -720,7 +735,7 @@ function ProductCard({
               <CampoDescripcion value={eDescription} onChange={setEDescription} placeholder="Descripción o ingredientes" />
               {perfil.existencias && (
                 <div className="grid grid-cols-2 gap-2">
-                  <input className={INPUT} value={eStock} onChange={(e) => setEStock(e.target.value.replace(/\D/g, ''))} inputMode="numeric" maxLength={7} aria-label="Existencias" placeholder="Existencias (vacío = sin contar)" />
+                  <input className={INPUT} value={eStock} onChange={(e) => setEStock(e.target.value.replace(/[^\d,.]/g, ''))} inputMode="decimal" maxLength={7} aria-label="Existencias" placeholder="Existencias (vacío = sin contar)" />
                   <SelectorUnidad perfil={perfil} value={eUnit} onChange={setEUnit} />
                   <input className={INPUT} value={eBarcode} onChange={(e) => setEBarcode(e.target.value)} inputMode="numeric" maxLength={20} aria-label="Código de barras" placeholder="Código de barras" />
                   {perfil.marca !== 'ninguno' && (
@@ -924,6 +939,7 @@ function ProductCard({
       {/* Editor de variantes/opciones (expandible) */}
       {showOptions && (
         <OptionsEditor
+          cuentaUnidades={perfil.existencias}
           token={token}
           product={product}
           onChanged={onChanged}
@@ -1146,7 +1162,7 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
         setCategory(existente.category)
         setBrand(existente.brand ?? '')
         setUnit(existente.unit ?? 'unidad')
-        setStock(existente.stock !== undefined ? String(existente.stock) : '')
+        setStock(existente.stock !== undefined ? String(existente.stock).replace('.', ',') : '')
         setAvisoEscaner(
           `Ya tienes "${existente.name}". Ajusta el precio o las existencias y guarda para actualizarlo.`,
         )
@@ -1298,7 +1314,7 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
             barcode: barcode.trim() || undefined,
             unit,
             // Vacío = el negocio no controla existencias de este producto.
-            stock: stock.trim() === '' ? null : Number(stock.replace(/[^\d]/g, '')),
+            stock: stock.trim() === '' ? null : Number(stock.replace(/[^\d,.]/g, '').replace(',', '.')),
           }),
           // Las adiciones se ADJUNTAN en el mismo alta: si fueran en una
           // segunda petición y esa fallara, el plato quedaría a la venta sin
@@ -1445,6 +1461,7 @@ export default function CatalogoPage({ params }: { params: Promise<{ token: stri
             opciones: un supermercado no vende «porción de aguacate». */}
         {vista === 'adiciones' && perfil.opciones && (
           <AdicionesManager
+            cuentaUnidades={perfil.existencias}
             token={token}
             secciones={sectionNames}
             categoria={bizCategory}

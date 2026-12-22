@@ -19,6 +19,7 @@
 // `total` le prometería al dueño una plata que no es suya, y la descubriría al
 // cuadrar la caja y encontrarse corto — que es la peor forma de descubrirlo.
 
+import { etiquetaMetodoMostrador } from './inventario';
 import type { $Enums } from '@prisma/client';
 import { metodoPorValor } from './metodos-pago';
 import { HORAS_UTC_COLOMBIA } from './horario-tienda';
@@ -46,6 +47,8 @@ export interface PedidoDeReporte {
   ref: string;
   fecha: Date;
   mode: string;
+  /** Venta cobrada en el mostrador, sin app. */
+  counterSale?: boolean;
   status: $Enums.OrderStatus | string;
   subtotal: number;
   promoDiscount?: number | null;
@@ -94,6 +97,8 @@ export interface ReporteVentas {
   enMesa: number;
   /** Para llevar: se cobró en el mostrador y el cliente se lo llevó. */
   paraLlevar: number;
+  /** Cobradas directamente en la caja del local. */
+  enMostrador: number;
   /** A domicilio. */
   aDomicilio: number;
   /** `null` sin pedidos: un promedio sin denominador no es cero, es nada. */
@@ -179,6 +184,7 @@ export function reporteDeVentas(
   let propinas = 0;
   let enMesa = 0;
   let paraLlevar = 0;
+  let enMostrador = 0;
   let aDomicilio = 0;
 
   const dias = new Map<string, DiaDeVentas>();
@@ -196,6 +202,7 @@ export function reporteDeVentas(
     // en «a domicilio», y el dueño vería domicilios que nunca salieron del
     // local — justo el número que mira para decidir si contrata repartidor.
     if (p.mode === 'DINE_IN') enMesa += 1;
+    else if (p.counterSale) enMostrador += 1;
     else if (p.mode === 'TAKEAWAY') paraLlevar += 1;
     else aDomicilio += 1;
 
@@ -215,7 +222,7 @@ export function reporteDeVentas(
     const medio = (p.paymentMethod ?? '').trim() || 'sin_declarar';
     const acumM = medios.get(medio) ?? {
       medio,
-      etiqueta: metodoPorValor(medio)?.etiqueta ?? 'Sin declarar',
+      etiqueta: metodoPorValor(medio)?.etiqueta ?? etiquetaMetodoMostrador(medio) ?? 'Sin declarar',
       // Sin método declarado se asume que lo cobró el negocio o el repartidor:
       // darlo por recaudado por la plataforma diría que le debemos una plata
       // que nunca entró. Es el mismo criterio del saldo del conductor.
@@ -245,6 +252,7 @@ export function reporteDeVentas(
     propinas: Math.round(propinas),
     enMesa,
     paraLlevar,
+    enMostrador,
     aDomicilio,
     ticketPromedio: vendidos.length === 0 ? null : Math.round(tuyo / vendidos.length),
     porDia: [...dias.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),

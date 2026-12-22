@@ -85,7 +85,7 @@ describe('los números se corrigen hacia el lado que deja el plato pedible', () 
     });
     expect(g.name).toBe('Adiciones');
     expect(g.maxSelect).toBe(10);
-    expect(g.options[0]).toEqual({ name: 'Queso', priceDelta: 3000, isAvailable: true });
+    expect(g.options[0]).toEqual({ name: 'Queso', priceDelta: 3000, isAvailable: true, stockUnits: null });
   });
 });
 
