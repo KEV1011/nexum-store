@@ -53,6 +53,17 @@ const NO_ES_LICOR = [
   'soda', 'gaseosa', 'bretana',
 ];
 
+/**
+ * Un «cóctel» de camarón es una entrada, no un trago. Medido en las cartas
+ * reales: seis platos de mar salían con el +18 y se habrían escondido en ley
+ * seca. Lo delata el nombre o, si solo dice «Cóctel del Caribe», la descripción.
+ */
+const DE_MAR = [
+  'ceviche', 'ceviches', 'camaron', 'camarones', 'langostino', 'langostinos', 'pulpo',
+  'calamar', 'frutos del mar', 'frutos de mar', 'mariscos', 'marisco', 'pescado', 'pez',
+];
+const LICOR_CLARO = LICORES.filter((l) => !l.startsWith('coctel'));
+
 /** Lo que una licorera vende al lado de las botellas. */
 const ACOMPANA = [
   'hielo', 'gaseosa', 'agua', 'jugo', 'papas', 'mani', 'chicle', 'chicles', 'dulces',
@@ -68,6 +79,7 @@ export interface ProductoParaAlcohol {
   isAlcohol?: boolean | null | undefined;
   name: string;
   category?: string | null | undefined;
+  description?: string | null | undefined;
 }
 
 /**
@@ -87,13 +99,16 @@ export function esAlcohol(p: ProductoParaAlcohol, categoriaNegocio?: string | nu
     return !contiene(nombre, ACOMPANA) && !contiene(seccion, ACOMPANA);
   }
   if (contiene(nombre, NO_ES_LICOR)) return false;
+  // Una michelada de camarón sí lleva cerveza: ahí manda el nombre.
+  if (!contiene(nombre, LICOR_CLARO) && contiene(`${nombre}${plano(p.description ?? '')}`, DE_MAR)) return false;
   if (contiene(nombre, LICORES)) {
     // «Margarita» en la sección PIZZAS es una pizza.
     return !contiene(seccion, NO_ES_LICOR);
   }
   if (contiene(nombre, AMBIGUOS)) return contiene(seccion, SECCION_DE_BAR);
   // La sección lo dice: «Cervezas · Artesanal rubia», «Cócteles · Pantera».
-  return contiene(seccion, LICORES) && !contiene(nombre, ACOMPANA);
+  // «Ceviches y cocteles» no lo dice: ahí el cóctel es el plato.
+  return contiene(seccion, LICORES) && !contiene(seccion, DE_MAR) && !contiene(nombre, ACOMPANA);
 }
 
 /**
