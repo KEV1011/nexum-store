@@ -13,6 +13,7 @@
 // (Colombia), regionCode=CO.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { createHash } from 'crypto';
 import { LruCache } from '../lib/lru-cache';
 import { normalizaDireccion, pareceDireccion } from '../lib/direccion-colombiana';
 import { celdaDe, idDePunto, lugaresDeGoogle, mejorDireccion, puntoDeId, puntoExacto, type LugarCercano } from '../lib/lugares';
@@ -606,14 +607,61 @@ const _mapSessionInFlight = new Map<boolean, Promise<string>>();
  * sesión se cachea ~2 semanas en memoria, un cambio de estilo se ve tras el
  * siguiente redespliegue.
  */
-export function _cuerpoSesionMapa(hd = false): Record<string, unknown> {
+export function _cuerpoSesionMapa(
+  hd = false,
+  estilo: ReadonlyArray<Record<string, unknown>> = ESTILO_MAPA_OSCURO,
+): Record<string, unknown> {
   return {
     ...(hd ? { scale: 'scaleFactor2x', highDpi: true } : {}),
     mapType: 'roadmap',
     language: 'es-419',
     region: 'CO',
-    styles: ESTILO_MAPA_OSCURO,
+    styles: estilo,
   };
+}
+
+/**
+ * La versión del dibujo, sacada del propio estilo: cambia sola con él. Viaja en
+ * el pase y la app la usa para nombrar las teselas que guarda un mes en el
+ * teléfono; escrita a mano en la app, corregir el mapa exigía publicar otra
+ * versión en las tiendas.
+ */
+export const VERSION_MAPA = createHash('sha1')
+  .update(JSON.stringify(_cuerpoSesionMapa(true))).digest('hex').slice(0, 8);
+
+/** Una tesela del centro de Pamplona con uno de los estilos de muestra. */
+const _muestras = new Map<string, Promise<MapTile>>();
+export async function teselaDeMuestra(
+  nombre: string, estilo: ReadonlyArray<Record<string, unknown>>, z: number,
+): Promise<MapTile> {
+  if (!isGeoConfigured()) throw new GeoError('Geo service not configured', 503);
+  const clave = `${nombre}/${z}`;
+  let t = _muestras.get(clave);
+  if (!t) {
+    t = (async () => {
+      const key = encodeURIComponent(GOOGLE_MAPS_API_KEY);
+      const s = await traerConLimite(`https://tile.googleapis.com/v1/createSession?key=${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(_cuerpoSesionMapa(true, estilo)),
+      }, LIMITES.MAPA);
+      const j = (await s.json()) as { session?: string; error?: { message?: string } };
+      if (!s.ok || !j.session) throw new GeoError(j.error?.message ?? `createSession falló (${s.status})`);
+      const n = 2 ** z;
+      const rad = (DEFAULT_LAT * Math.PI) / 180;
+      const x = Math.floor(((DEFAULT_LNG + 180) / 360) * n);
+      const y = Math.floor(((1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2) * n);
+      const r = await traerConLimite(
+        `https://tile.googleapis.com/v1/2dtiles/${z}/${x}/${y}?session=${encodeURIComponent(j.session)}&key=${key}`,
+        {}, LIMITES.MAPA,
+      );
+      if (!r.ok) throw new GeoError(`Tesela falló (${r.status})`);
+      return { body: Buffer.from(await r.arrayBuffer()), contentType: r.headers.get('content-type') ?? 'image/png' };
+    })();
+    // Lo que falla no se guarda: la próxima vez se vuelve a pedir.
+    t.catch(() => _muestras.delete(clave));
+    _muestras.set(clave, t);
+  }
+  return t;
 }
 
 async function _createMapSession(hd: boolean): Promise<string> {
