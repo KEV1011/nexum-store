@@ -23,6 +23,8 @@ export interface FraseFalsa {
   angulo?: number;
   /** Confianza que Vision le daría a cada palabra (0–1). */
   confianza?: number;
+  /** Ancho de cada letra en píxeles. Sin decirlo, el de una letra corriente. */
+  letra?: number;
 }
 
 type Vertice = { x: number; y: number };
@@ -50,7 +52,7 @@ export function respuestaDeVision(frases: FraseFalsa[], inclinacion = 0) {
     const dy = Math.sin(a);
     const nx = -Math.sin(a);
     const ny = Math.cos(a);
-    const paso = (alto / 22) * 14;
+    const paso = f.letra ?? (alto / 22) * 14;
     let avance = 0;
     for (const w of f.texto.split(' ').filter(Boolean)) {
       const largo = w.length * paso;

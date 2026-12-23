@@ -602,9 +602,14 @@ export interface ProductDTO {
   /**
    * Suena a bebida o acompañamiento (`carta-rol`). Solo ORIENTA al portal: qué
    * proponer en «Bebidas y acompañamientos» y cuándo avisar de que se marcó
-   * algo que parece un plato. Nunca impide nada.
+   * algo que parece un plato.
    */
   pareceAcompanamiento: boolean;
+  /**
+   * Solo en el portal: está marcado para ofrecerse al pagar, pero es un plato
+   * fuerte (`seOfreceAlPagar`) y al cliente no se le ofrece.
+   */
+  addonIgnorado?: true;
   // ── Inventario (supermercados y farmacias) ──────────────────────────────
   // Ausentes en un restaurante, que no lleva control de existencias.
   barcode?: string;
