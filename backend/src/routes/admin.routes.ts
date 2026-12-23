@@ -116,6 +116,7 @@ import {
   eliminarVehiculoAdmin,
   listarVehiculosDeConductor,
 } from '../services/admin-borrado.service';
+import { fichaDeCliente, fichaDeConductor, listarRegistrados } from '../services/admin-registrados.service';
 const router = Router();
 
 // ─── Auth del panel (OTP → JWT de admin) ─────────────────────────────────────
@@ -739,6 +740,38 @@ function responderBorrado(res: Response, err: unknown): void {
   }
   res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
 }
+
+// GET /admin/registrados?tipo=cliente|conductor&q=&pagina= — todas las cuentas.
+router.get('/registrados', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({
+      success: true,
+      data: await listarRegistrados({
+        tipo: req.query['tipo'] === 'conductor' ? 'conductor' : 'cliente',
+        q: String(req.query['q'] ?? ''),
+        pagina: Number(req.query['pagina'] ?? 1),
+        ciudad: plazaDeLaPeticion(req),
+      }),
+    });
+  } catch (err) { responderBorrado(res, err); }
+});
+
+// GET /admin/registrados/:tipo/:id — la ficha completa de una persona.
+router.get('/registrados/:tipo/:id', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = req.params['id']!;
+    // La plaza se exige solo a quien administra UNA ciudad: a los demás el
+    // selector les filtra la lista, no les cierra una ficha que ya encontraron.
+    const ficha = req.params['tipo'] === 'conductor'
+      ? await fichaDeConductor(id, req.adminCity ?? null)
+      : await fichaDeCliente(id);
+    if (!ficha) {
+      res.status(404).json({ success: false, error: 'Esa cuenta no existe o fue eliminada.' });
+      return;
+    }
+    res.json({ success: true, data: ficha });
+  } catch (err) { responderBorrado(res, err); }
+});
 
 // GET /admin/clients/buscar?q= — cualquier cliente, no solo los de KYC.
 router.get('/clients/buscar', async (req: Request, res: Response): Promise<void> => {
@@ -1489,6 +1522,7 @@ const PANEL_HTML = `<!DOCTYPE html>
     <nav class="tabs">
       <button data-tab="metrics" class="active" onclick="show('metrics')">Métricas</button>
       <button data-tab="encurso" onclick="show('encurso')">En curso</button>
+      <button data-tab="registrados" onclick="show('registrados')">Registrados</button>
       <button data-tab="docs" onclick="show('docs')">Verificaciones</button>
       <button data-tab="drivers" onclick="show('drivers')">Conductores</button>
       <button data-tab="clients" onclick="show('clients')">Clientes</button>
@@ -1605,6 +1639,25 @@ const PANEL_HTML = `<!DOCTYPE html>
         <table><thead><tr><th>Vehículo</th><th>Placa</th><th>Tipo</th><th>Viajes</th><th>Estado</th><th>Acciones</th></tr></thead>
         <tbody id="vehiculos-body"></tbody></table>
       </div>
+    </section>
+
+    <section id="tab-registrados" style="display:none">
+      <p style="font-size:.78rem;color:#64748b;margin-bottom:10px">
+        Todas las personas con cuenta en ZIPA. Toca «Ver ficha» para ver sus datos, sus servicios y con quién fueron.
+      </p>
+      <form class="inline" onsubmit="buscarRegistrados(event)">
+        <div><label>Ver</label><select id="reg-tipo" onchange="buscarRegistrados()">
+          <option value="cliente">Clientes</option>
+          <option value="conductor">Conductores</option>
+        </select></div>
+        <div><label>Buscar por nombre, teléfono, correo, cédula o placa</label><input id="reg-q" placeholder="Ej: Ana, 3001112233, ABC123…" /></div>
+        <div><button type="submit" style="width:auto">Buscar</button></div>
+      </form>
+      <div class="grid" id="reg-cifras" style="margin-bottom:14px"></div>
+      <div id="reg-ficha" style="display:none;margin-bottom:18px;padding:16px;background:#fff;border:1px solid #e2e8f0;border-radius:14px"></div>
+      <table data-sin-filtros><thead id="reg-head"></thead>
+      <tbody id="reg-body"><tr><td colspan="8" class="empty">Cargando…</td></tr></tbody></table>
+      <div id="reg-paginas" style="display:flex;gap:10px;align-items:center;margin-top:12px"></div>
     </section>
 
     <section id="tab-clients" style="display:none">
@@ -1979,7 +2032,7 @@ function show(tab) {
   const sec = document.getElementById('tab-' + tab);
   if (sec) sec.style.display = 'block';
   for (const b of document.querySelectorAll('nav.tabs button')) b.classList.toggle('active', b.dataset.tab === tab);
-  const cargar = ({ metrics: loadMetrics, encurso: loadEnCurso, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
+  const cargar = ({ metrics: loadMetrics, encurso: loadEnCurso, registrados: loadRegistrados, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
   // Sin la guarda, añadir una pestaña y olvidar su cargador reventaba show()
   // ENTERO: no se abría ninguna sección y no aparecía ningún mensaje. Ahora
   // la pestaña se abre y dice qué falta.
@@ -2671,6 +2724,79 @@ function buscarClientes(ev) {
       '<button class="btn-sm btn-borrar" data-nombre="' + esc(c.name || c.phone || '') +
       '" onclick="eliminarCliente(\\'' + c.id + '\\', this.dataset.nombre)">Eliminar</button></td></tr>').join('');
   }).catch((e) => { tb.innerHTML = ''; showMsg(e.message, true); });
+}
+// ── Registrados ─────────────────────────────────────────────────────────────
+let REG_PAGINA = 1;
+function buscarRegistrados(ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  REG_PAGINA = 1;
+  document.getElementById('reg-ficha').style.display = 'none';
+  loadRegistrados();
+}
+function paginaRegistrados(n) { REG_PAGINA = n; loadRegistrados(); }
+function loadRegistrados() {
+  const tipo = document.getElementById('reg-tipo').value === 'conductor' ? 'conductor' : 'cliente';
+  const q = (document.getElementById('reg-q').value || '').trim();
+  const tb = document.getElementById('reg-body');
+  api('/admin/registrados?tipo=' + tipo + '&pagina=' + REG_PAGINA + (q ? '&q=' + encodeURIComponent(q) : '') + qPlaza('&')).then((r) => {
+    document.getElementById('reg-cifras').innerHTML =
+      '<div class="metric"><div class="v">' + r.clientes + '</div><div class="l">Clientes registrados · ' + r.clientesNuevos + ' en 7 días</div></div>' +
+      '<div class="metric"><div class="v">' + r.conductores + '</div><div class="l">Conductores registrados · ' + r.conductoresNuevos + ' en 7 días</div></div>';
+    const esC = tipo === 'conductor';
+    document.getElementById('reg-head').innerHTML = '<tr><th>Nombre</th><th>Teléfono</th><th>Correo</th>' +
+      (esC ? '<th>Vehículo</th><th>Cuenta</th>' : '<th>Entra con</th>') + '<th>Servicios</th><th>Registrado</th><th>Acciones</th></tr>';
+    tb.innerHTML = r.filas.length ? r.filas.map((f) => '<tr><td><strong>' + esc(f.name || 'Sin nombre') + '</strong></td><td>' +
+      esc(f.phone || '—') + '</td><td>' + esc(f.email || '—') + (esC ? '</td><td>' + esc(f.vehiculo || '—') : '') + '</td><td>' +
+      esc(f.estado) + '</td><td>' + f.servicios + '</td><td>' + when(f.createdAt) + '</td><td>' +
+      '<button class="btn-sm" style="background:#0f766e;color:#fff" data-tipo="' + f.tipo + '" data-id="' + esc(f.id) +
+      '" onclick="verFicha(this)">Ver ficha</button></td></tr>').join('')
+      : '<tr><td colspan="8" class="empty">' + (q ? 'Nadie coincide con esa búsqueda.' : 'Todavía no hay nadie registrado.') + '</td></tr>';
+    const ultima = Math.max(1, Math.ceil(r.total / r.porPagina));
+    document.getElementById('reg-paginas').innerHTML = ultima > 1
+      ? '<button class="btn-sm btn-gris" ' + (r.pagina <= 1 ? 'disabled ' : '') + 'onclick="paginaRegistrados(' + (r.pagina - 1) + ')">Anteriores</button>' +
+        '<span class="muted">Página ' + r.pagina + ' de ' + ultima + ' · ' + r.total + ' personas</span>' +
+        '<button class="btn-sm btn-gris" ' + (r.pagina >= ultima ? 'disabled ' : '') + 'onclick="paginaRegistrados(' + (r.pagina + 1) + ')">Siguientes</button>'
+      : '';
+  }).catch((e) => {
+    tb.innerHTML = '<tr><td colspan="8" class="empty" style="color:#b91c1c">No se pudo cargar: ' + esc(e.message) + '</td></tr>';
+  });
+}
+function cerrarFicha() { document.getElementById('reg-ficha').style.display = 'none'; }
+function verFicha(btn) {
+  const caja = document.getElementById('reg-ficha');
+  caja.style.display = 'block';
+  caja.innerHTML = '<div class="empty">Cargando…</div>';
+  if (caja.scrollIntoView) caja.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  api('/admin/registrados/' + btn.dataset.tipo + '/' + encodeURIComponent(btn.dataset.id)).then((f) => {
+    const h = (t) => '<h3 style="margin:18px 0 6px;font-size:.95rem">' + t + '</h3>';
+    let html = '<div class="panel-cab"><div style="display:flex;gap:12px;align-items:center">' +
+      (f.fotoUrl ? '<img src="' + esc(f.fotoUrl) + '" alt="" style="width:52px;height:52px;border-radius:50%;object-fit:cover" onerror="this.remove()">' : '') +
+      '<div><strong style="font-size:1.05rem">' + esc(f.name || 'Sin nombre') + '</strong><br><span class="muted">' +
+      (f.tipo === 'conductor' ? 'Conductor' : 'Cliente') + '</span></div></div>' +
+      '<button class="btn-sm btn-gris" onclick="cerrarFicha()">Cerrar</button></div>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px">' +
+      f.datos.map((d) => '<div><div class="muted" style="font-size:.72rem">' + esc(d.etiqueta) +
+        '</div><div style="overflow-wrap:anywhere">' + esc(d.valor) + '</div></div>').join('') + '</div>';
+    if (f.vehiculos.length) {
+      html += h('Vehículos') + f.vehiculos.map((v) => '<div>' + esc(v.nombre) + ' · <strong>' + esc(v.placa) + '</strong> · ' +
+        esc(v.tipo) + (v.activo ? '' : ' <span class="muted">(desactivado)</span>') + '</div>').join('');
+    }
+    if (f.documentos.length) {
+      html += h('Documentos') + f.documentos.map((d) => '<div><a href="' + esc(d.url) + '" target="_blank" rel="noopener" style="color:#059669">' +
+        esc(d.nombre) + '</a> · ' + esc(d.estado) + (d.vence ? ' · vence ' + esc(d.vence) : '') + '</div>').join('');
+    }
+    html += h('Servicios') + (f.conteos.length
+      ? '<p class="muted" style="margin:0 0 8px">' + f.conteos.map((c) => esc(c.servicio) + ': ' + c.total).join(' · ') + '</p>'
+      : '');
+    html += f.servicios.length
+      ? '<table data-sin-filtros><thead><tr><th>Servicio</th><th>Fecha</th><th>Estado</th><th>Detalle</th><th>Valor</th><th>' +
+        (f.tipo === 'conductor' ? 'Cliente' : 'Conductor') + '</th></tr></thead><tbody>' +
+        f.servicios.map((s) => '<tr><td><strong>' + esc(s.servicio) + '</strong><br><span class="muted">' + esc(s.ref) + '</span></td><td>' +
+          when(s.fecha) + '</td><td>' + esc(s.estado) + '</td><td>' + esc(s.detalle) + '</td><td>' + oGuion(s.valor, money) +
+          '</td><td>' + esc(s.con || '—') + '</td></tr>').join('') + '</tbody></table>'
+      : '<p class="muted">Todavía no tiene servicios.</p>';
+    caja.innerHTML = html;
+  }).catch((e) => { caja.innerHTML = '<div class="empty" style="color:#b91c1c">' + esc(e.message) + '</div>'; });
 }
 let VEHICULOS_DE = { id: '', nombre: '' };
 function verVehiculos(id, nombre) {

@@ -23,6 +23,7 @@ import { pareceDescripcion, separarDescripcion } from './nombre-y-descripcion';
 import { rolDeLinea, seccionDeGuarnicion, type RolCarta } from './carta-rol';
 import { esTokenDeTamano, juntarMedidas } from './palabras-tamano';
 import { avisoDeErratas, corregirErratas } from './erratas-carta';
+import { cerosDePrecio } from './carta-geometria';
 
 export const PRECIO_MIN = 500;
 
@@ -277,7 +278,7 @@ const PALABRAS_DE_SECCION = [
   'entrada', 'entradas', 'plato', 'platos', 'fuerte', 'fuertes', 'especial', 'especiales',
   'bebida', 'bebidas', 'gaseosa', 'gaseosas', 'jugo', 'jugos', 'cerveza', 'cervezas',
   'licor', 'licores', 'coctel', 'cocteles', 'vino', 'vinos', 'cafe', 'cafes',
-  'postre', 'postres', 'adicion', 'adiciones', 'acompanamiento', 'acompanamientos',
+  'postre', 'postres', 'adicion', 'adiciones', 'adicional', 'adicionales', 'acompanamiento', 'acompanamientos',
   'hamburguesa', 'hamburguesas', 'perro', 'perros', 'pizza', 'pizzas', 'sandwich',
   'arepa', 'arepas', 'empanada', 'empanadas', 'asado', 'asados', 'parrilla',
   'carne', 'carnes', 'pollo', 'pescado', 'pescados', 'mariscos', 'sopa', 'sopas',
@@ -377,6 +378,49 @@ export function tituloDeSeccion(texto: string): string {
   if (limpio !== limpio.toUpperCase()) return limpio;
   const bajo = limpio.toLowerCase();
   return bajo.charAt(0).toUpperCase() + bajo.slice(1);
+}
+
+/**
+ * El título de una TABLA de precios: debajo tiene el encabezado de tamaños.
+ *
+ *     CHOW FAN
+ *     (ARROZ CHINO)
+ *                      PERSONAL   COMPLETO   FAMILIAR
+ *     ARROZ WOK ....    $28.400    $43.800    $57.000
+ *
+ * Aquí el tamaño de la letra engaña: en «La casa del Wok» los títulos miden lo
+ * MISMO que los platos (los destaca una mancha de color, que el lector no ve),
+ * así que «CHOW FAN» salía como un plato sin precio y las dos tablas quedaban
+ * bajo una sección que no era de nadie. Lo que no engaña es lo que viene
+ * debajo: solo un título va justo encima de los nombres de los tamaños.
+ */
+function esTituloDeTabla(filas: RenglonCrudo[], i: number): boolean {
+  const cruda = filas[i]!.texto.trim();
+  if (/[.;,]/.test(cruda) || cruda.split(/\s+/).length > 6) return false;
+  let k = i + 1;
+  if (subtituloEntreParentesis(filas[k]?.texto)) k++;
+  const debajo = filas[k]?.texto?.trim();
+  if (!debajo || preciosDeLinea(debajo).length > 0) return false;
+  return encabezadoDeTamanos(nombreDeLinea(debajo))?.titulo === '';
+}
+
+/** «(ARROZ CHINO)» bajo el título: lo aclara. Con comas serían ingredientes. */
+function subtituloEntreParentesis(texto: string | undefined): string | null {
+  const m = (texto ?? '').trim().match(/^\(([^(),;]{3,40})\)$/);
+  return m && m[1]!.trim().split(/\s+/).length <= 4 && preciosDeLinea(m[1]!).length === 0
+    ? m[1]!.trim()
+    : null;
+}
+
+/**
+ * Un título que mide lo mismo que los platos: «ADICIONALES», «BEBIDAS». Solo
+ * si va gritado, entero en vocabulario de sección, en plural y con un renglón
+ * CON precio debajo: «Pechuga» o «Carne» siguen siendo platos sin precio.
+ */
+function esTituloDelMismoTamano(filas: RenglonCrudo[], i: number): boolean {
+  const cruda = filas[i]!.texto.trim();
+  return vaEnMayusculas(cruda) && todoSuenaASeccion(cruda) && /s$/.test(normalizado(cruda))
+    && preciosDeLinea(filas[i + 1]?.texto ?? '').length > 0;
 }
 
 /** Cómo se ve un precio en el aviso, para que el dueño reconozca su carta. */
@@ -665,7 +709,7 @@ function esNombreDeIngredientes(nombre: RenglonCrudo, ingredientes: RenglonCrudo
  */
 export function parsearCarta(texto: string): CartaLeida {
   return parsearRenglones(
-    unirPreciosHuerfanos(unirNombresPartidos(celdasDeTamano((texto ?? '').split(/\r?\n/).map((t) => ({ texto: t }))))),
+    unirPreciosHuerfanos(unirNombresPartidos(celdasDeTamano(cerosDePrecio(texto ?? '').split(/\r?\n/).map((t) => ({ texto: t }))))),
   );
 }
 
@@ -940,7 +984,9 @@ function parsearSinRol(
     if (precios.length === 0) {
       // 0b. EL ENCABEZADO DE UNA TABLA DE PRECIOS. No es un plato: dice cómo
       // se llaman los precios de las filas que vienen debajo.
-      const encabezado = grande !== false ? encabezadoDeTamanos(nombre) : null;
+      const posible = encabezadoDeTamanos(nombre);
+      // Solo los tamaños, sin título delante, es un encabezado mida lo que mida.
+      const encabezado = grande !== false || posible?.titulo === '' ? posible : null;
       if (encabezado) {
         if (encabezado.titulo) {
           seccion = tituloDeSeccion(encabezado.titulo);
@@ -948,6 +994,17 @@ function parsearSinRol(
         }
         tamanosVigentes = encabezado.tamanos;
         ultimo = null;
+        continue;
+      }
+
+      // 0b'. EL SUBTÍTULO de la sección: «CHOW FAN» · «(ARROZ CHINO)».
+      const subtitulo = previoTitulo ? subtituloEntreParentesis(cruda) : null;
+      if (subtitulo) {
+        const k = salida.secciones.lastIndexOf(seccion);
+        seccion = `${seccion} (${subtitulo === subtitulo.toUpperCase() ? subtitulo.toLowerCase() : subtitulo})`;
+        if (k >= 0) salida.secciones[k] = seccion;
+        else salida.secciones.push(seccion);
+        tituloRecien = true;
         continue;
       }
 
@@ -1016,7 +1073,8 @@ function parsearSinRol(
       // ingredientes —y las notas— en dos renglones, y el segundo empieza en
       // minúscula o con una coma: «frescos, porción de papa a la francesa».
       // Suelto, eso era una fila sin precio con un nombre que no es de nada.
-      if (ultimo && grande !== true && (
+      const deTabla = esTituloDeTabla(filas, i) || (grande === false && esTituloDelMismoTamano(filas, i));
+      if (ultimo && grande !== true && !deTabla && (
         continuaAlDeArriba(cruda) || ingredientesDelDeArriba(cruda, ultimo, salida.lineas)
       )) {
         const resto = cruda.replace(/^[,;\s]+/, '');
@@ -1065,7 +1123,7 @@ function parsearSinRol(
       // «Incluye papa y gaseosa» también son de ESE plato. Antes de esto los
       // dos últimos caían en la nota de la sección —se le pegaban a TODOS los
       // platos— y el primero salía como una fila sin precio.
-      if (ultimo && grande !== true && descripcionDelDeArriba(cruda, ultimo, salida.lineas, grande)) {
+      if (ultimo && grande !== true && !deTabla && descripcionDelDeArriba(cruda, ultimo, salida.lineas, grande)) {
         const plato = salida.lineas[ultimo.i]!;
         plato.descripcion = unirTexto('', cruda.replace(/^\(|\)$/g, ''));
         continue;
@@ -1089,12 +1147,12 @@ function parsearSinRol(
       // o sea exactamente un título — y cada opción se habría convertido en
       // una sección vacía. Ahí solo cuentan las pistas fuertes.
       const debil = !seccionDeGuarnicion(seccion);
-      if (pareceSeccion(nombre, grande, debil)) {
+      if (deTabla || pareceSeccion(nombre, grande, debil)) {
         // UN SABOR, NO UNA SECCIÓN: un nombre corto gritado (o más grande)
         // con su lista de ingredientes justo debajo y sin precio. Es la forma
         // de la pizzería; como sección, cada pizza quedaba vacía y sus
         // ingredientes como platos sueltos.
-        if (esSaborConIngredientes(nombre, filas[i + 1], grande, filas[i + 2])) {
+        if (!deTabla && esSaborConIngredientes(nombre, filas[i + 1], grande, filas[i + 2])) {
           salida.lineas.push({
             linea, nombre, precio: null, seccion, trasPrecio: false,
             aviso: 'No le encontramos precio. Escríbelo o borra la fila.',

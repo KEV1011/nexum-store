@@ -20,6 +20,8 @@ interface ProductoMin {
   suggestAsAddon?: boolean
   /** Lo calcula el servidor (`carta-rol`): suena a bebida o acompañamiento. */
   pareceAcompanamiento?: boolean
+  /** Marcado, pero es un plato fuerte: el servidor no se lo ofrece al cliente. */
+  addonIgnorado?: boolean
 }
 
 /**
@@ -62,9 +64,13 @@ export function AcompanamientosPanel({
       .slice(0, 8)
   }, [productos, busqueda])
 
-  // Lo ya marcado que NO suena a acompañamiento: se avisa, no se quita. Es la
-  // forma de que el dueño encuentre las hamburguesas que marcó sin querer.
-  const dudosos = useMemo(() => marcados.filter((p) => !pareceAcomp(p)), [marcados])
+  // Platos marcados sin querer (una pizza «para acompañar»): el servidor ya no
+  // los ofrece; aquí se quitan de una vez en vez de X por X.
+  const platos = useMemo(() => marcados.filter((p) => p.addonIgnorado), [marcados])
+
+  async function quitarPlatos() {
+    for (const p of platos) await marcar(p, false)
+  }
 
   async function marcar(p: ProductoMin, valor: boolean) {
     setOcupado(p.id)
@@ -111,12 +117,23 @@ export function AcompanamientosPanel({
         </p>
       ) : (
         <>
-        {dudosos.length > 0 && (
-          <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-900 ring-1 ring-amber-200">
-            {dudosos.length === 1 ? 'Este parece un plato' : `Estos ${dudosos.length} parecen platos`}, no
-            un acompañamiento: {dudosos.map((p) => p.name).join(', ')}. Se le ofrece{dudosos.length === 1 ? '' : 'n'} a
-            todo el que va a pagar. Si no es lo que quieres, quíta{dudosos.length === 1 ? 'lo' : 'los'} con la X.
-          </p>
+        {platos.length > 0 && (
+          <div className="space-y-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-900 ring-1 ring-amber-200">
+            <p>
+              {platos.length === 1 ? 'Este es un plato' : `Estos ${platos.length} son platos`}, no
+              un acompañamiento: {platos.map((p) => p.name).join(', ')}. Por eso no se le
+              {platos.length === 1 ? ' ofrece' : ' ofrecen'} al cliente al pagar. En tu carta
+              {platos.length === 1 ? ' sigue' : ' siguen'} igual.
+            </p>
+            <button
+              type="button"
+              onClick={() => void quitarPlatos()}
+              disabled={ocupado !== null}
+              className="inline-flex min-h-[40px] items-center rounded-lg bg-white px-3 font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100 disabled:opacity-60"
+            >
+              {platos.length === 1 ? 'Quitarlo de esta lista' : 'Quitarlos de esta lista'}
+            </button>
+          </div>
         )}
         <ul className="flex flex-wrap gap-2">
           {marcados.map((p) => (

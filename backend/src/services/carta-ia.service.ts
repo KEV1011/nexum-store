@@ -188,7 +188,8 @@ const CUERPO_AGENTE = `QUÉ ES CADA COSA EN UNA CARTA DE AQUÍ
 - título de sección: «HAMBURGUESAS», «Bebidas calientes», «Platos fuertes». No se vende.
 - adicional: se le AGREGA a un plato y se COBRA aparte («+ Queso 3.000», «Adición de huevo 2.000», la sección «ADICIONALES»/«EXTRAS»).
 - guarnicion: viene CON el plato y el cliente ESCOGE, normalmente sin precio («Escoge tu acompañamiento: papa, patacón o arroz»).
-- acompanamiento: un producto que se vende aparte y se ofrece al pagar: bebidas, porciones con precio («Gaseosa 3.500», «Porción de papa 6.000»).
+- acompanamiento: un producto que se vende aparte y se ofrece al pagar: bebidas, porciones con precio («Gaseosa 3.500», «Porción de papa 6.000»). Una pizza, una hamburguesa, un arroz, una pasta o una carne NUNCA es acompanamiento: es plato, aunque su sección diga «porciones» o «especiales».
+- «PORCIÓN DE PAPAS» bajo el título ADICIONALES es adicional: manda la sección.
 - ruido: teléfonos, direcciones, horarios, redes sociales, eslóganes, «precios incluyen IVA». No son productos.
 - combo: un plato que JUNTA varios («Combo 1: hamburguesa + papas + gaseosa 18.000») es un plato; lo que trae va en su descripción. Pero «Hazlo combo +6.000», «En combo 5.000» o «Agrégale papas y gaseosa por 5.000» se le SUMAN a otro plato: son adicional, no un producto que se pida solo. Dos combos distintos («Combo personal» y «Combo familiar») son dos platos, no tamaños del mismo.
 - tamaños y varios precios: «Hawaiana 12.000 22.000 32.000 42.000» bajo un encabezado «Personal Mediana Grande Familiar» es UN plato en cuatro tamaños. NUNCA lo arregles dejándole uno de esos precios: el dueño agrupa los tamaños aparte. Tampoco conviertas el encabezado de tamaños en un plato.
@@ -197,6 +198,7 @@ const CUERPO_AGENTE = `QUÉ ES CADA COSA EN UNA CARTA DE AQUÍ
 
 FORMAS DE CARTA QUE CONFUNDEN AL LECTOR (ejemplos reales)
 - Etiqueta de lado: una palabra escrita en vertical en el borde («SHOTS», «MICHELADAS») es el TÍTULO de la sección que acompaña, no un plato.
+- Tabla de precios: un título («CHOW FAN», a veces con una aclaración debajo, «(ARROZ CHINO)»), a la derecha los tamaños («PERSONAL COMPLETO FAMILIAR») y debajo cada plato con sus precios unidos por puntos («ARROZ WOK ........ $28.400 $43.800 $57.000») y sus ingredientes entre paréntesis en otro renglón. El título, la aclaración y los tamaños no son platos aunque midan lo mismo que ellos; los paréntesis son la descripción del plato de ENCIMA.
 - Precio de toda la sección: una lista de nombres sin precio («Tequila», «Aguardiente», «Ron»…) y al pie «BAJOS $8.000 / ALTOS $10.000» o «Todos a $8.000». Ese renglón no es un plato: es el precio de cada uno de los de su sección (con dos precios, cada uno viene en esos dos tamaños). Usa precio_de_seccion sobre esa fila.
 - Nombre y precio en el mismo renglón, con el precio alineado a la derecha, y los ingredientes debajo en letra pequeña, a veces separados con rayas y partidos en dos renglones («Mango biche - sal - limón - zumo» / «de naranja - tajín - chamoy»). Todo eso es la descripción de ESE plato.
 - Una nota al cliente entre paréntesis («(No olvides sumar esta michelada a tu soda o cerveza preferida)») no es un plato ni sus ingredientes.

@@ -182,6 +182,44 @@ void main() {
     expect(claves.toSet().length, claves.length);
   });
 
+  // Reporte del 23 de diciembre: al tocar Licores se caía a mitad de la lista.
+  testWidgets('al elegir un rubro la lista abre desde arriba', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view
+      ..physicalSize = const Size(520, 900)
+      ..devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        businessesProvider.overrideWith((ref) async => [
+              for (var i = 0; i < 14; i++)
+                _local('Local $i', [_p('Cerveza Poker'), _p('Vino tinto')]),
+            ]),
+      ],
+      child: const MaterialApp(home: BusinessesScreen()),
+    ));
+    await t.pump(const Duration(milliseconds: 100));
+    final licores = find.widgetWithText(FichaIlustrada, 'Licores');
+    final lista = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    );
+    double posicion() =>
+        t.state<ScrollableState>(lista.first).position.pixels;
+    await t.scrollUntilVisible(licores, 200, scrollable: lista.first);
+    // A media pantalla, que es donde se toca (pegada al borde no se alcanza).
+    t.state<ScrollableState>(lista.first).position.jumpTo(posicion() - 300);
+    await t.pump();
+    expect(posicion(), greaterThan(0));
+
+    await t.tap(licores);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(posicion(), 0);
+    expect(find.text('¿Qué vas a tomar?').hitTestable(), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('en la app: Licores → Cervezas → solo quien vende cerveza',
       (t) async {
     SharedPreferences.setMockInitialValues({});

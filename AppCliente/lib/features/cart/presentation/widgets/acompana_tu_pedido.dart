@@ -77,10 +77,8 @@ class AcompanaTuPedido extends ConsumerWidget {
                 scrollDirection: Axis.horizontal,
                 itemCount: sugeridos.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (_, i) => _TarjetaSugerida(
-                  producto: sugeridos[i],
-                  business: b,
-                ),
+                itemBuilder: (_, i) =>
+                    _TarjetaSugerida(producto: sugeridos[i], business: b),
               ),
             ),
           ],
@@ -145,25 +143,32 @@ class _TarjetaSugerida extends ConsumerWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        // «Desde» cuando hay que elegir algo que cuesta más:
-                        // es la misma regla que la carta, y aquí importa
-                        // igual porque el precio está junto a un «+».
-                        producto.precioDesde
-                            ? 'Desde ${CurrencyFormatter.format(producto.price)}'
-                            : CurrencyFormatter.format(producto.price),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: context.textPrimaryColor,
+                      // Encoge antes que cortar: «Desde $24.…» no dice cuánto
+                      // cuesta, que es lo único que se viene a mirar.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          // «Desde» cuando hay que elegir algo que cuesta más:
+                          // es la misma regla que la carta, y aquí importa
+                          // igual porque el precio está junto a un «+».
+                          producto.precioDesde
+                              ? 'Desde ${CurrencyFormatter.format(producto.price)}'
+                              : CurrencyFormatter.format(producto.price),
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: context.textPrimaryColor,
+                          ),
                         ),
                       ),
                     ),
                     Icon(
-                      pideElegir ? Icons.chevron_right_rounded : Icons.add_rounded,
+                      pideElegir
+                          ? Icons.chevron_right_rounded
+                          : Icons.add_rounded,
                       size: 20,
                       color: context.textSecondaryColor,
                     ),

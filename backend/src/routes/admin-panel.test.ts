@@ -1088,7 +1088,7 @@ describe('el panel actuando sobre lo que muestra', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios };`,
+      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios, loadRegistrados, verFicha };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
     const fn = crear(documentoFalso, {}, fetchFalso, almacen(), almacen(), () => 0);
     return { fn, el, documentoFalso };
@@ -1201,6 +1201,52 @@ describe('el panel actuando sobre lo que muestra', () => {
     expect(el['clientes-buscados']!.style.display).toBe('block');
     expect(html).toContain('Ana');
     expect(html).toContain("eliminarCliente('u1', this.dataset.nombre)");
+  });
+
+  it('«Registrados» lista a todos con sus cifras y su botón de ficha', async () => {
+    const { fn, el } = montar({
+      '/admin/registrados': {
+        clientes: 120, conductores: 34, clientesNuevos: 9, conductoresNuevos: 2, total: 120, pagina: 1, porPagina: 50,
+        filas: [{
+          tipo: 'cliente', id: 'u1', name: "Ana D'Luis", phone: null, email: 'ana@x.co', vehiculo: null,
+          createdAt: '2026-01-01T00:00:00.000Z', estado: 'Google', servicios: 0,
+        }],
+      },
+    }, ['reg-tipo', 'reg-q', 'reg-cifras', 'reg-head', 'reg-body', 'reg-paginas', 'reg-ficha']);
+    fn['loadRegistrados']!();
+    await esperar();
+    expect(el['reg-cifras']!.innerHTML).toContain('120');
+    expect(el['reg-cifras']!.innerHTML).toContain('34');
+    expect(el['reg-head']!.innerHTML).toContain('Entra con');
+    const html = el['reg-body']!.innerHTML;
+    expect(html).toContain('data-tipo="cliente" data-id="u1" onclick="verFicha(this)"');
+    expect(html).not.toMatch(/undefined|null|onclick="[^"]*D&#39;Luis/);
+    expect(el['reg-paginas']!.innerHTML).toContain('Página 1 de 3');
+    expect(el['reg-paginas']!.innerHTML).toContain('paginaRegistrados(2)');
+  });
+
+  it('la ficha pinta datos, vehículos, documentos y servicios sin «undefined»', async () => {
+    const { fn, el } = montar({
+      '/admin/registrados/conductor/d1': {
+        tipo: 'conductor', id: 'd1', name: 'Steve', phone: '+573001112233', fotoUrl: null, createdAt: '2026-01-01T00:00:00.000Z',
+        datos: [{ etiqueta: 'Documento', valor: 'CC 1090' }],
+        conteos: [{ servicio: 'Pedidos', total: 7 }],
+        servicios: [{
+          servicio: 'Pedido', ref: 'NX-1', fecha: '2026-01-02T00:00:00.000Z', estado: 'Entregado',
+          detalle: '<script>x', valor: null, con: null,
+        }],
+        vehiculos: [{ nombre: 'Yamaha FZ 2020 · Negro', placa: 'ABC12D', tipo: 'MOTO', activo: false }],
+        documentos: [{ nombre: 'SOAT vigente', estado: 'Aprobado', vence: '2027-01-01', url: 'https://x/y.png' }],
+      },
+    }, ['reg-ficha']);
+    fn['verFicha']!({ dataset: { tipo: 'conductor', id: 'd1' } });
+    await esperar();
+    const html = el['reg-ficha']!.innerHTML;
+    for (const t of ['Steve', 'CC 1090', 'ABC12D', '(desactivado)', 'SOAT vigente', 'Pedidos: 7', 'NX-1', '<th>Cliente</th>']) {
+      expect(html).toContain(t);
+    }
+    expect(html).toContain('&lt;script&gt;x');
+    expect(html).not.toMatch(/undefined|null/);
   });
 
   it('un vehículo con viajes se DESACTIVA (el botón lo dice); uno sin viajes se elimina', async () => {

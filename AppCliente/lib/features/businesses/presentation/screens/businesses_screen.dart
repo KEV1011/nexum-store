@@ -83,15 +83,28 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
   /// que la pantalla decía una cosa y el buscador otra.
   final _buscador = TextEditingController();
 
+  final _scroll = ScrollController();
+
   @override
   void dispose() {
     _buscador.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// Cambia qué lista se ve y la enseña DESDE ARRIBA.
+  ///
+  /// Las tarjetas de rubro están a media pantalla: al tocar «Licores» la
+  /// vitrina de encima desaparecía pero el desplazamiento se quedaba, así que
+  /// se caía a mitad de los locales, sin ver «¿Qué vas a tomar?».
+  void _cambiarLista(VoidCallback cambio) {
+    setState(cambio);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _verTodo() {
     _buscador.clear();
-    setState(() {
+    _cambiarLista(() {
       _filtro = null;
       _busqueda = '';
       _antojo = null;
@@ -114,8 +127,8 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
     final antojos = comercios == null
         ? const <Antojo>[]
         : enLicores
-            ? licoresPresentes(comercios)
-            : antojosPresentes(comercios);
+        ? licoresPresentes(comercios)
+        : antojosPresentes(comercios);
     final filaAntojos = SliverToBoxAdapter(
       child: FilaAntojos(
         // Clave propia: al entrar a Licores la fila empieza por el principio y
@@ -124,7 +137,7 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
         titulo: enLicores ? '¿Qué vas a tomar?' : '¿Qué se te antoja?',
         antojos: antojos,
         seleccionado: _antojo,
-        onSeleccionar: (clave) => setState(() {
+        onSeleccionar: (clave) => _cambiarLista(() {
           _antojo = clave;
           // Un antojo es comida: con «Supermercados» puesto la lista saldría
           // vacía sin que se entienda por qué. Un licor se queda en Licores.
@@ -134,140 +147,147 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
       ),
     );
 
-    return Scaffold(
-      backgroundColor: context.zFondo,
-      body: SafeArea(
-        bottom: false,
-        child: RefreshIndicator(
-          color: ZipaTokens.marca,
-          onRefresh: () async => ref.refresh(businessesProvider.future),
-          child: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: _BarraDireccion(
-                  direccion: direccion?.fullAddress,
-                  onTap: () => context.push(AppRoutes.addresses),
-                  // La campana lleva a Pedidos. No hay pantalla de
-                  // notificaciones y no se va a fingir una: un icono que abre
-                  // una lista vacía «de avisos» es peor que llevar a donde
-                  // está lo que la persona quiere mirar.
-                  onCampana: () =>
-                      ref.read(shellTabProvider.notifier).state = kTabPedidos,
-                  onEscanear: () => context.push(AppRoutes.escanearMesa),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: _Buscador(
-                  controller: _buscador,
-                  onChanged: (v) => setState(() => _busqueda = v),
-                ),
-              ),
-              // Las puertas, los mandados, el sello y el carrusel son para
-              // EXPLORAR. Con un filtro puesto o una búsqueda escrita estorban:
-              // empujan la lista de resultados fuera de la pantalla y hacen
-              // creer que el botón no hizo nada — que es justo lo que pasaba al
-              // tocar «Restaurantes», que sí filtraba, pero varios cientos de
-              // píxeles más abajo, sin que se moviera nada a la vista.
-              if (explorando) ...[
-                const SliverToBoxAdapter(child: SizedBox(height: 18)),
-                // La campaña de temporada («Burger Show») va ARRIBA de todo:
-                // dura unos días y es justo lo que el local quiere que se vea.
-                // Sin campaña vigente no ocupa nada.
-                const SliverToBoxAdapter(child: BannersCampana()),
+    // Como `Primary`, para que tocar la barra de estado en iPhone siga
+    // subiendo la lista.
+    return PrimaryScrollController(
+      controller: _scroll,
+      child: Scaffold(
+        backgroundColor: context.zFondo,
+        body: SafeArea(
+          bottom: false,
+          child: RefreshIndicator(
+            color: ZipaTokens.marca,
+            onRefresh: () async => ref.refresh(businessesProvider.future),
+            child: CustomScrollView(
+              controller: _scroll,
+              slivers: [
                 SliverToBoxAdapter(
-                  child: _RejillaServicios(
-                    onFiltrarRestaurantes: () => setState(
-                      () => _filtro = BusinessCategory.restaurant,
-                    ),
+                  child: _BarraDireccion(
+                    direccion: direccion?.fullAddress,
+                    onTap: () => context.push(AppRoutes.addresses),
+                    // La campana lleva a Pedidos. No hay pantalla de
+                    // notificaciones y no se va a fingir una: un icono que abre
+                    // una lista vacía «de avisos» es peor que llevar a donde
+                    // está lo que la persona quiere mirar.
+                    onCampana: () =>
+                        ref.read(shellTabProvider.notifier).state = kTabPedidos,
+                    onEscanear: () => context.push(AppRoutes.escanearMesa),
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 22)),
-                // Justo debajo de las puertas: es lo primero que se mira con
-                // hambre, y «Restaurantes» de arriba lleva a la lista entera.
-                if (antojos.isNotEmpty) ...[
-                  filaAntojos,
-                  const SliverToBoxAdapter(child: SizedBox(height: 22)),
-                ],
-                // Va ARRIBA del sello y de los comercios porque es la oferta que
-                // nadie descubría: estaba a cinco toques dentro de dos hojas.
-                const SliverToBoxAdapter(child: FilaCategoriasMandado()),
-                const SliverToBoxAdapter(child: SizedBox(height: 20)),
-                const SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  sliver: SliverToBoxAdapter(child: SelloConfianza()),
+                SliverToBoxAdapter(
+                  child: _Buscador(
+                    controller: _buscador,
+                    onChanged: (v) => setState(() => _busqueda = v),
+                  ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 22)),
-                // Foto grande para los que la tienen; la lista de abajo sigue
-                // siendo de filas porque comparar pide densidad. Si ningún
-                // comercio tiene portada, esto no se dibuja — ni un marco gris.
-                if (comerciosAsync.valueOrNull != null) ...[
+                // Las puertas, los mandados, el sello y el carrusel son para
+                // EXPLORAR. Con un filtro puesto o una búsqueda escrita estorban:
+                // empujan la lista de resultados fuera de la pantalla y hacen
+                // creer que el botón no hizo nada — que es justo lo que pasaba al
+                // tocar «Restaurantes», que sí filtraba, pero varios cientos de
+                // píxeles más abajo, sin que se moviera nada a la vista.
+                if (explorando) ...[
+                  const SliverToBoxAdapter(child: SizedBox(height: 18)),
+                  // La campaña de temporada («Burger Show») va ARRIBA de todo:
+                  // dura unos días y es justo lo que el local quiere que se vea.
+                  // Sin campaña vigente no ocupa nada.
+                  const SliverToBoxAdapter(child: BannersCampana()),
                   SliverToBoxAdapter(
-                    child: CarruselDestacados(
-                      comercios: comerciosAsync.valueOrNull!,
-                      onAbrir: (c) => context.push(
-                        AppRoutes.businessPath(c.id),
-                        extra: c,
+                    child: _RejillaServicios(
+                      onFiltrarRestaurantes: () => _cambiarLista(
+                        () => _filtro = BusinessCategory.restaurant,
                       ),
                     ),
                   ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                ],
-              ] else ...[
-                const SliverToBoxAdapter(child: SizedBox(height: 14)),
-                // Fuera de la vitrina se queda ARRIBA: con un antojo elegido es
-                // la forma de saltar a otro sin quitar el primero.
-                if (antojos.isNotEmpty) ...[
-                  filaAntojos,
+                  const SliverToBoxAdapter(child: SizedBox(height: 22)),
+                  // Justo debajo de las puertas: es lo primero que se mira con
+                  // hambre, y «Restaurantes» de arriba lleva a la lista entera.
+                  if (antojos.isNotEmpty) ...[
+                    filaAntojos,
+                    const SliverToBoxAdapter(child: SizedBox(height: 22)),
+                  ],
+                  // Va ARRIBA del sello y de los comercios porque es la oferta que
+                  // nadie descubría: estaba a cinco toques dentro de dos hojas.
+                  const SliverToBoxAdapter(child: FilaCategoriasMandado()),
+                  const SliverToBoxAdapter(child: SizedBox(height: 20)),
+                  const SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    sliver: SliverToBoxAdapter(child: SelloConfianza()),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 22)),
+                  // Foto grande para los que la tienen; la lista de abajo sigue
+                  // siendo de filas porque comparar pide densidad. Si ningún
+                  // comercio tiene portada, esto no se dibuja — ni un marco gris.
+                  if (comerciosAsync.valueOrNull != null) ...[
+                    SliverToBoxAdapter(
+                      child: CarruselDestacados(
+                        comercios: comerciosAsync.valueOrNull!,
+                        onAbrir: (c) => context.push(
+                          AppRoutes.businessPath(c.id),
+                          extra: c,
+                        ),
+                      ),
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                  ],
+                ] else ...[
                   const SliverToBoxAdapter(child: SizedBox(height: 14)),
+                  // Fuera de la vitrina se queda ARRIBA: con un antojo elegido es
+                  // la forma de saltar a otro sin quitar el primero.
+                  if (antojos.isNotEmpty) ...[
+                    filaAntojos,
+                    const SliverToBoxAdapter(child: SizedBox(height: 14)),
+                  ],
                 ],
-              ],
-              // El título va ANTES de las tarjetas de rubro: son el filtro de esa
-              // lista, y debajo de ella se leían como parte de la sección de
-              // arriba.
-              SliverToBoxAdapter(
-                child: _TituloSeccion(
-                  texto: _tituloLista(),
-                  onQuitarFiltro: _filtro == null && _antojo == null
-                      ? null
-                      : () => setState(() {
+                // El título va ANTES de las tarjetas de rubro: son el filtro de esa
+                // lista, y debajo de ella se leían como parte de la sección de
+                // arriba.
+                SliverToBoxAdapter(
+                  child: _TituloSeccion(
+                    texto: _tituloLista(),
+                    onQuitarFiltro: _filtro == null && _antojo == null
+                        ? null
+                        : () => _cambiarLista(() {
                             _filtro = null;
                             _antojo = null;
                           }),
-                ),
-              ),
-              // Las tarjetas de rubro van FUERA del bloque de explorar, al
-              // revés que las puertas: con un filtro puesto son la única forma
-              // de saltar a otro rubro sin quitarlo primero. Y se arman con lo
-              // que de verdad llegó, así que en una plaza sin droguerías no
-              // hay tarjeta «Droguerías» que lleve a una lista vacía.
-              if (comerciosAsync.valueOrNull != null) ...[
-                SliverToBoxAdapter(
-                  child: FilaCategoriasComercio(
-                    categorias:
-                        categoriasPresentes(comerciosAsync.valueOrNull!),
-                    seleccionada: _filtro,
-                    onSeleccionar: (c) => setState(() {
-                      _filtro = c;
-                      _antojo = null;
-                    }),
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                // Las tarjetas de rubro van FUERA del bloque de explorar, al
+                // revés que las puertas: con un filtro puesto son la única forma
+                // de saltar a otro rubro sin quitarlo primero. Y se arman con lo
+                // que de verdad llegó, así que en una plaza sin droguerías no
+                // hay tarjeta «Droguerías» que lleve a una lista vacía.
+                if (comerciosAsync.valueOrNull != null) ...[
+                  SliverToBoxAdapter(
+                    child: FilaCategoriasComercio(
+                      categorias: categoriasPresentes(
+                        comerciosAsync.valueOrNull!,
+                      ),
+                      seleccionada: _filtro,
+                      onSeleccionar: (c) => _cambiarLista(() {
+                        _filtro = c;
+                        _antojo = null;
+                      }),
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                ],
+                comerciosAsync.when(
+                  loading: () => const SliverPadding(
+                    padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    sliver: SliverToBoxAdapter(child: EsqueletoFilas()),
+                  ),
+                  error: (_, __) => SliverToBoxAdapter(
+                    child: BannerSinConexion(
+                      onReintentar: () => ref.invalidate(businessesProvider),
+                    ),
+                  ),
+                  data: _listaComercios,
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 110)),
               ],
-              comerciosAsync.when(
-                loading: () => const SliverPadding(
-                  padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-                  sliver: SliverToBoxAdapter(child: EsqueletoFilas()),
-                ),
-                error: (_, __) => SliverToBoxAdapter(
-                  child: BannerSinConexion(
-                    onReintentar: () => ref.invalidate(businessesProvider),
-                  ),
-                ),
-                data: _listaComercios,
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 110)),
-            ],
+            ),
           ),
         ),
       ),
@@ -303,8 +323,8 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
       var platos = _antojo != null
           ? platosDelAntojo(b, _antojo!)
           : enLicores
-              ? licoresDe(b)
-              : <ProductEntity>[];
+          ? licoresDe(b)
+          : <ProductEntity>[];
       if (_antojo != null && platos.isEmpty) continue;
 
       if (buscaPlato) {
@@ -353,7 +373,8 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
 
   Widget _listaComercios(List<BusinessEntity> todos) {
     final filas = _resultados(todos);
-    final comparando = _antojo != null ||
+    final comparando =
+        _antojo != null ||
         normalizarTexto(_busqueda).length >= kMinLetrasBusqueda;
     // En Licores se ve qué hay de tomar en cada local sin haber elegido aún.
     final conPlatos = comparando || _filtro == BusinessCategory.liquor;
@@ -367,7 +388,8 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
             ? EstadoZipa(
                 icono: ZipaIconName.sinResultados,
                 titulo: 'Nada coincide con tu búsqueda',
-                mensaje: 'Prueba con otra palabra, o mira todo lo que hay '
+                mensaje:
+                    'Prueba con otra palabra, o mira todo lo que hay '
                     'cerca de ti.',
                 accion: 'Ver todo',
                 onAccion: _verTodo,
@@ -379,13 +401,13 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
     }
 
     void abrir(BusinessEntity b) => context.push(
-          AppRoutes.businessPath(
-            b.id,
-            antojo: _antojo,
-            busqueda: comparando && _antojo == null ? _busqueda : null,
-          ),
-          extra: b,
-        );
+      AppRoutes.businessPath(
+        b.id,
+        antojo: _antojo,
+        busqueda: comparando && _antojo == null ? _busqueda : null,
+      ),
+      extra: b,
+    );
 
     return SliverMainAxisGroup(
       slivers: [
@@ -585,7 +607,10 @@ class _Buscador extends StatelessWidget {
               padding: EdgeInsets.only(left: 13, right: 9),
               child: ZipaIcon(ZipaIconName.buscar),
             ),
-            prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 0,
+              minHeight: 0,
+            ),
             border: InputBorder.none,
             enabledBorder: InputBorder.none,
             focusedBorder: InputBorder.none,
@@ -721,7 +746,10 @@ class _TituloSeccion extends StatelessWidget {
           if (onQuitarFiltro != null)
             TextButton.icon(
               onPressed: onQuitarFiltro,
-              icon: const ZipaIcon(ZipaIconName.cerrar, size: ZipaIconSize.inline),
+              icon: const ZipaIcon(
+                ZipaIconName.cerrar,
+                size: ZipaIconSize.inline,
+              ),
               label: const Text('Quitar filtro'),
             ),
         ],

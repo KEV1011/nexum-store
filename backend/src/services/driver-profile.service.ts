@@ -34,7 +34,7 @@ export const REQUIRED_DOCS: DocumentType[] = [
   DocumentType.VEHICLE_PHOTO,
 ];
 
-const DOC_LABELS: Record<DocumentType, string> = {
+export const DOC_LABELS: Record<DocumentType, string> = {
   CEDULA: 'Cédula de ciudadanía',
   LICENSE: 'Licencia de conducción',
   SOAT: 'SOAT vigente',

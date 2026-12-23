@@ -77,6 +77,21 @@ function mediana(valores: number[]): number {
 export const CONFIANZA_DUDOSA = 0.8;
 
 /**
+ * «$28.4OO» → «$28.400». En muchas tipografías de carta el cero ES una «O», y
+ * el lector lo devuelve como letra: la fila entera se quedaba sin precio y el
+ * plato se llamaba «ARROZ WOK $28.4OO $43.8OO».
+ *
+ * Solo dentro de algo con forma de precio en miles y con algún dígito de
+ * verdad: «1OO% natural» o «OO» no se tocan.
+ */
+export function cerosDePrecio(texto: string): string {
+  return texto.replace(
+    /(?<![\p{L}\d.,])[\dOo]{1,3}(?:[.,][\dOo]{3})+(?![\p{L}\d])/gu,
+    (t) => (/\d/.test(t) ? t.replace(/[Oo]/g, '0') : t),
+  );
+}
+
+/**
  * La palabra es un precio o parte de uno: «$», «12.000», «$12.000», «8mil».
  * Vision a veces manda el signo y el número como dos palabras.
  */
@@ -678,7 +693,7 @@ export function palabrasDeRespuestaVision(cuerpo: unknown): PalabraOcr[] {
     for (const bloque of pagina.blocks ?? []) {
       for (const parrafo of bloque.paragraphs ?? []) {
         for (const palabra of parrafo.words ?? []) {
-          const texto = (palabra.symbols ?? []).map((s) => s.text ?? '').join('');
+          const texto = cerosDePrecio((palabra.symbols ?? []).map((s) => s.text ?? '').join(''));
           const v = palabra.boundingBox?.vertices ?? [];
           if (!texto.trim() || v.length === 0) continue;
           crudas.push({

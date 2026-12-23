@@ -61,7 +61,8 @@ const SECCION_ACOMPANAMIENTO = [
   'bebida', 'bebidas', 'gaseosa', 'gaseosas', 'jugo', 'jugos', 'limonada',
   'limonadas', 'malteada', 'malteadas', 'batido', 'batidos', 'refresco',
   'refrescos', 'cerveza', 'cervezas', 'licor', 'licores', 'vino', 'vinos',
-  'cafe', 'cafes', 'acompanamiento', 'acompanamientos', 'porcion', 'porciones',
+  'cafe', 'cafes', 'frappe', 'frappes', 'soda', 'sodas', 'granizado', 'granizados',
+  'acompanamiento', 'acompanamientos', 'porcion', 'porciones',
   'acompanante', 'acompanantes',
 ];
 
@@ -97,6 +98,7 @@ const INICIO_ACOMPANAMIENTO = [
   'gaseosa', 'jugo', 'limonada', 'malteada', 'batido', 'agua', 'cerveza',
   'coca', 'cocacola', 'pepsi', 'postobon', 'colombiana', 'sprite', 'quatro',
   'kola', 'te', 'cafe', 'tinto', 'aromatica', 'soda', 'refresco', 'porcion',
+  'frappe', 'granizado', 'malta', 'ponimalta', 'ponymalta', 'pony', 'poni', 'ginger',
 ];
 
 /**
@@ -219,6 +221,47 @@ export function suenaAAcompanamiento(nombre: string, seccion = ''): boolean {
   const palabras = normalizado(nombre).split(' ').filter(Boolean);
   if (palabras.length === 0) return false;
   return INICIO_ACOMPANAMIENTO.includes(palabras[0]!);
+}
+
+/**
+ * Platos fuertes: por la sección o por cómo EMPIEZA el nombre.
+ *
+ * Solo lo que nadie pide «para acompañar» otra cosa. Un postre, una entrada o
+ * unas papas no están: ofrecerlos al pagar es una decisión razonable del dueño.
+ */
+const PLATO_FUERTE = [
+  'pizza', 'pizzas', 'hamburguesa', 'hamburguesas', 'burger', 'burgers', 'perro',
+  'perros', 'salchipapa', 'salchipapas', 'sandwich', 'sandwiches', 'sanduche',
+  'sanduches', 'arroz', 'arroces', 'pasta', 'pastas', 'lasana', 'lasanas',
+  'lasagna', 'lasagnas', 'espagueti', 'spaghetti', 'risotto', 'panzerotti',
+  'panzerottis', 'calzone', 'carne', 'carnes', 'churrasco', 'parrilla',
+  'parrillada', 'parrilladas', 'picada', 'picadas', 'pollo', 'pollos', 'alitas',
+  'costillas', 'sushi', 'ramen', 'wok', 'suey', 'taco', 'tacos', 'burrito',
+  'burritos', 'almuerzo', 'almuerzos', 'desayuno', 'desayunos', 'fuerte', 'fuertes',
+];
+
+/** Lo que acompaña aunque esté en la sección de un plato: las papas del sushi. */
+const INICIO_PARA_PICAR = [
+  'papa', 'papas', 'patacon', 'patacones', 'yuca', 'aros', 'nachos', 'pan',
+  'ensalada', 'salsa', 'platano', 'platanitos', 'maduro', 'maduros', 'arepa', 'arepas',
+];
+
+/**
+ * ¿Se le ofrece al cliente en «Acompaña tu pedido»? Se pregunta solo por lo que
+ * ya está MARCADO.
+ *
+ * EL DEFECTO QUE CORRIGE (diciembre de 2026): en Hierbabuena, a quien pedía una
+ * hamburguesa se le ofrecían dieciséis PIZZAS «para acompañar». Venían marcadas
+ * de una importación vieja. Lo que nombra un plato fuerte no se ofrece aunque
+ * tenga la marca; lo que suena a acompañamiento, sí; y lo que no se reconoce
+ * se le cree al dueño.
+ */
+export function seOfreceAlPagar(nombre: string, seccion = ''): boolean {
+  if (rolDeSeccion(seccion) || suenaAAcompanamiento(nombre)) return true;
+  const n = normalizado(nombre).split(' ').filter(Boolean);
+  if (INICIO_PARA_PICAR.includes(n[0] ?? '')) return true;
+  if (PLATO_FUERTE.includes(n[0] ?? '')) return false;
+  return !normalizado(seccion).split(' ').some((p) => PLATO_FUERTE.includes(p));
 }
 
 /** Lo que llega del navegador. Desconocido = plato, el rol que menos rompe. */

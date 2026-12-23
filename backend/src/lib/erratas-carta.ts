@@ -178,6 +178,10 @@ export function correccionDePalabra(palabra: string): string | null {
   const comparable = sinTildes(palabra);
   if (comparable.length < LARGO_MIN_DESTINO - 1 || !/^[a-zñ]+$/.test(comparable)) return null;
   if (CONOCIDAS.has(comparable)) return null;
+  // Un DIMINUTIVO de algo que conocemos está bien escrito: «costillitas» no es
+  // «costillas» con dos letras de más, es como la carta llama a su plato.
+  const raiz = comparable.match(/^(.{3,})it[ao]s?$/)?.[1];
+  if (raiz && [raiz, `${raiz}a`, `${raiz}o`].some((r) => CONOCIDAS.has(r))) return null;
   const tope = comparable.length >= 10 ? 2 : 1;
   let mejor: { escrita: string; d: number } | null = null;
   let empate = false;

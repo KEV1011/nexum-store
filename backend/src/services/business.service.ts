@@ -40,7 +40,7 @@ import { anotarInicial, fijarExistencias } from './inventario.service';
 import { conservarAgotadas, filtroALaVenta } from '../lib/a-la-venta';
 import { estadoCampana, filtroProductosVisibles, ordenarItemsDeCampana } from '../lib/campanas';
 import { etiquetaDeGrupo, saneaGrupo } from '../lib/texto-opciones';
-import { mismoNombreDeGrupo, suenaAAcompanamiento } from '../lib/carta-rol';
+import { mismoNombreDeGrupo, seOfreceAlPagar, suenaAAcompanamiento } from '../lib/carta-rol';
 import { sugerenciaDeCodigo, type SugerenciaDeCodigo } from '../lib/sugerencia-codigo';
 import { reporteDeVentas, ventanaColombiana, type ReporteVentas } from '../lib/reporte-ventas';
 import { promedioReputacion } from '../lib/reputacion';
@@ -372,6 +372,16 @@ export function getBusinessService() {
 
 // ─── Public helpers used by client.service ────────────────────────────────────
 
+/**
+ * El producto como lo ve el CLIENTE. Un plato fuerte marcado por error como
+ * «se ofrece al pagar» no se le ofrece; el portal sí ve la marca, para que el
+ * dueño la quite.
+ */
+function _productoPublico(p: Parameters<typeof _productToDTO>[0]): ProductDTO {
+  const { addonIgnorado, ...dto } = _productToDTO(p);
+  return addonIgnorado ? { ...dto, suggestAsAddon: false } : dto;
+}
+
 // Mapper compartido Product (Prisma) → ProductDTO. Centraliza `imageUrl` para
 // que ninguna respuesta olvide la foto del producto.
 function _productToDTO(p: {
@@ -453,6 +463,7 @@ function _productToDTO(p: {
         }
       : {}),
     pareceAcompanamiento: suenaAAcompanamiento(p.name, p.category ?? ''),
+    ...(p.suggestAsAddon && !seOfreceAlPagar(p.name, p.category ?? '') ? { addonIgnorado: true } : {}),
     optionGroups: (p.gruposOpciones ?? []).map(({ group: g }) => ({
       id: g.id,
       name: g.name,
@@ -610,7 +621,7 @@ export async function getProductsForBusiness(businessId: string): Promise<Produc
     orderBy: { createdAt: 'asc' },
     include: _photoInclude,
   });
-  const dtos = products.map(_productToDTO);
+  const dtos = products.map(_productoPublico);
   if (!dtos.some((d) => d.alcohol)) return dtos;
   const b = await prisma.business.findUnique({ where: { id: businessId }, select: { citySlug: true } });
   return (await motivoSinAlcoholEn(b?.citySlug)) ? dtos.filter((d) => !d.alcohol) : dtos;
@@ -1767,7 +1778,7 @@ export async function getAllBusinessesPublic(): Promise<BusinessPublicDTO[]> {
     ..._estadoVitrina(b),
     imageUrl: b.imageUrl ?? undefined,
     ...marcaDelLocal(b),
-    products: b.products.map(_productToDTO),
+    products: b.products.map(_productoPublico),
   }, b.category, motivos.get(b.citySlug) ?? null));
 }
 
@@ -1821,7 +1832,7 @@ export async function getBusinessPublicById(
     citySlug: b.citySlug,
     shipsTo: destinosDesdeBD(b.shipsTo),
     ...marcaDelLocal(b),
-    products: await _conMasPedido(b.id, b.products.map(_productToDTO)),
+    products: await _conMasPedido(b.id, b.products.map(_productoPublico)),
   }, b.category, await motivoSinAlcoholEn(b.citySlug, canal));
 }
 
@@ -2196,7 +2207,7 @@ export async function getCampaignShowcase(
   const items = productos.filter(
     (p) => !motivos.get(p.business.citySlug) || !esAlcohol(p, p.business.category),
   ).map((p) => {
-    const dto = _productToDTO(p);
+    const dto = _productoPublico(p);
     const v = _estadoVitrina(p.business);
     return {
       product: dto,
