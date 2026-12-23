@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { parsearCarta, parsearCartaMedida } from './carta-foto';
+import { mejorLectura, parsearCarta, parsearCartaMedida, type CartaLeida } from './carta-foto';
 import { altoDelCuerpo, cerosDePrecio, esTituloPorTamano, lineasDeLaFoto, palabrasDeRespuestaVision } from './carta-geometria';
 import { sugerirVariantes } from './carta-variantes';
 import { seOfreceAlPagar } from './carta-rol';
 import { corregirErratas } from './erratas-carta';
 import { respuestaDeVision } from './carta-vision-falsa.test-util';
 import { cartaWok, type PuntosGuia } from './carta-wok.test-util';
+import { respuestaDeFoto, textoPartido, WOK_COMPLETA, WOK_RECORTE } from './carta-wok-fotos.test-util';
+import { leerCarta } from './leer-carta';
 
 function leer(frases = cartaWok(), inclinacion = 0) {
   const medidas = lineasDeLaFoto(palabrasDeRespuestaVision(respuestaDeVision(frases, inclinacion)));
@@ -60,6 +62,64 @@ describe('la carta de La casa del Wok', () => {
     const { lineas } = leer(frases);
     expect(lineas).toHaveLength(16);
     expect(lineas[0]).toMatchObject({ nombre: 'ARROZ WOK', tamanos: ['Personal', 'Completo', 'Familiar'] });
+  });
+});
+
+describe('las FOTOS del dueño, por el camino entero del portal', () => {
+  const PLATOS: Array<[string, number[]]> = [
+    ['ARROZ WOK', [28_400, 43_800, 57_000]],
+    ['ARROZ WOK ESPECIAL', [33_400, 48_800, 62_000]],
+    ['ARROZ TRES CARNES', [21_800, 33_900, 46_000]],
+    ['ARROZ POLLO CAMARÓN', [33_900, 49_300, 66_900]],
+    ['ARROZ MAR Y TIERRA', [48_200, 66_900, 86_700]],
+    ['ARROZ FRUTOS DEL MAR', [48_200, 66_900, 86_700]],
+    ['ARROZ VEGETARIANO', [26_500, 36_500, 48_500]],
+    ['CHOP SUEY WOK', [33_200, 51_400, 67_000]],
+    ['CHOP SUEY TRES CARNES', [25_400, 39_700, 54_000]],
+    ['CHOP SUEY POLLO CAMARÓN', [39_700, 57_900, 78_700]],
+    ['CHOP SUEY MAR Y TIERRA', [56_600, 78_700, 102_000]],
+    ['CHOP SUEY FRUTOS DEL MAR', [56_600, 78_700, 102_000]],
+    ['CHOP SUEY VEGETARIANO', [26_000, 36_500, 54_600]],
+  ];
+  const casos = [
+    ['el recorte', WOK_RECORTE, 7, true, 'partidas'], ['el recorte', WOK_RECORTE, 7, true, 'enteras'],
+    ['la carta completa', WOK_COMPLETA, 13, true, 'partidas'], ['la carta completa', WOK_COMPLETA, 13, true, 'enteras'],
+    // Lo que se vio en el portal: solo el texto corrido, con las filas partidas.
+    ['el recorte sin posiciones', WOK_RECORTE, 7, false, ''], ['la completa sin posiciones', WOK_COMPLETA, 13, false, ''],
+  ] as const;
+  it.each(casos)('%s: %#', (_n, foto, cuantos, conPosicion, forma) => {
+    const c = leerCarta({
+      texto: textoPartido([...foto]),
+      ...(conPosicion && { palabras: palabrasDeRespuestaVision(respuestaDeFoto([...foto], forma === 'partidas')) }),
+    });
+    const conTamanos = c.lineas.filter((l) => l.tamanos);
+    expect(conTamanos.map((l) => [l.nombre, l.precios])).toEqual(PLATOS.slice(0, cuantos));
+    for (const l of conTamanos) {
+      expect(l.tamanos).toEqual(['Personal', 'Completo', 'Familiar']);
+      expect(l.descripcion, l.nombre).toBeTruthy();
+    }
+    // Ni un plato llamado «$43.800 $57.000», ni unos ingredientes sueltos.
+    expect(c.lineas.filter((l) => /^[($]/.test(l.nombre))).toEqual([]);
+    expect(c.lineas).toHaveLength(cuantos === 7 ? 7 : 16);
+  });
+
+  it('entre una tabla bien leída y otra partida, gana la bien leída', () => {
+    const plato = { linea: 1, nombre: 'ARROZ WOK', seccion: '', rol: 'plato' as const };
+    const entera = { precios: [28_400, 43_800, 57_000], tamanos: ['Personal', 'Completo', 'Familiar'], precio: null };
+    const carta = (...lineas: object[]) => ({ lineas, secciones: [], notas: [], ignoradas: [] }) as unknown as CartaLeida;
+    const bien = carta({ ...plato, ...entera }, { ...plato, ...entera });
+    const partida = carta(
+      { ...plato, precio: 28_400 }, { ...plato, nombre: '$43.800 $57.000', precio: null },
+      { ...plato, precio: 33_400 }, { ...plato, nombre: '$48.800 $62.000', precio: null },
+    );
+    expect(mejorLectura(bien, partida)).toBe(bien);
+    expect(mejorLectura(partida, bien)).toBe(bien);
+  });
+
+  it('una lista de tamaños sin su tabla no se toma por encabezado', () => {
+    const c = parsearCarta('HAMBURGUESAS\nSencilla\nDoble\nPerro caliente 9.000');
+    expect(c.lineas.map((l) => l.nombre)).toEqual(expect.arrayContaining(['Perro caliente']));
+    expect(c.lineas.find((l) => l.nombre === 'Perro caliente')?.precio).toBe(9_000);
   });
 });
 

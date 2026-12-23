@@ -73,7 +73,8 @@ import { cartaUpload, documentUpload, fileToUrl } from '../lib/upload';
 import { randomBytes } from 'crypto';
 import { guardarLectura, lecturaDe } from '../lib/carta-reporte';
 import { crearReporteCarta } from '../services/carta-reporte.service';
-import { mejorLectura, parsearCarta, parsearCartaMedida, filasACsv } from '../lib/carta-foto';
+import { filasACsv } from '../lib/carta-foto';
+import { leerCarta } from '../lib/leer-carta';
 import { GRUPO_TAMANO, motivoParaNoAgrupar, sugerirVariantes } from '../lib/carta-variantes';
 import {
   agruparAdicionales,
@@ -85,7 +86,6 @@ import { limpiarTextoDeCarta } from '../lib/texto-carta';
 import { aplicarRevisionCatalogo, revisarCatalogoDelNegocio } from '../services/revision-catalogo.service';
 import { saneaGrupo } from '../lib/texto-opciones';
 import { reporteACsv } from '../lib/reporte-ventas';
-import { altoDelCuerpo, esTituloPorTamano, lineasDeLaFoto } from '../lib/carta-geometria';
 import { leerTextoDeCarta } from '../services/carta-ocr.service';
 import {
   reservarUsoIA,
@@ -1075,19 +1075,7 @@ router.post(
         return;
       }
 
-      // Con la geometría de la foto se lee columna por columna y el título se
-      // reconoce por el TAMAÑO de su letra. Sin ella —proveedor que no la
-      // manda, o `fake`— se cae al texto plano, que es como funcionaba antes.
-      //
-      // Y se hacen LAS DOS lecturas y se queda la que más platos encontró con
-      // precio (`mejorLectura`): una foto que engaña a la geometría —de lado,
-      // torcida, con un plegado— ya no puede dejar la carta peor que el texto
-      // corrido de Vision, que es como se leía antes.
-      const medidas = lectura.palabras ? lineasDeLaFoto(lectura.palabras) : [];
-      const porTexto = parsearCarta(lectura.texto);
-      const carta = medidas.length > 0
-        ? mejorLectura(parsearCartaMedida(medidas, altoDelCuerpo(medidas), esTituloPorTamano), porTexto)
-        : porTexto;
+      const carta = leerCarta(lectura);
       // Por si el dueño dice que salió mal: la respuesta del OCR se queda un
       // rato en memoria, y el reporte la recoge con este código.
       const lecturaId = randomBytes(12).toString('hex');
