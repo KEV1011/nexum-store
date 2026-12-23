@@ -10,6 +10,7 @@ import 'package:nexum_client/features/addresses/presentation/providers/'
 import 'package:nexum_client/features/businesses/domain/antojos.dart';
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
+import 'package:nexum_client/features/businesses/domain/licores.dart';
 import 'package:nexum_client/features/businesses/presentation/providers/'
     'businesses_provider.dart';
 import 'package:nexum_client/features/businesses/presentation/widgets/'
@@ -107,17 +108,27 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
     final explorando =
         _filtro == null && _busqueda.trim().isEmpty && _antojo == null;
     final comercios = comerciosAsync.valueOrNull;
-    final antojos =
-        comercios == null ? const <Antojo>[] : antojosPresentes(comercios);
+    // En Licores la misma fila enseña cerveza, aguardiente, ron… en vez de
+    // hamburguesas.
+    final enLicores = _filtro == BusinessCategory.liquor;
+    final antojos = comercios == null
+        ? const <Antojo>[]
+        : enLicores
+            ? licoresPresentes(comercios)
+            : antojosPresentes(comercios);
     final filaAntojos = SliverToBoxAdapter(
       child: FilaAntojos(
+        // Clave propia: al entrar a Licores la fila empieza por el principio y
+        // no por donde iba desplazada la de comida.
+        key: ValueKey(enLicores),
+        titulo: enLicores ? '¿Qué vas a tomar?' : '¿Qué se te antoja?',
         antojos: antojos,
         seleccionado: _antojo,
         onSeleccionar: (clave) => setState(() {
           _antojo = clave;
           // Un antojo es comida: con «Supermercados» puesto la lista saldría
-          // vacía sin que se entienda por qué.
-          _filtro = null;
+          // vacía sin que se entienda por qué. Un licor se queda en Licores.
+          if (!enLicores) _filtro = null;
           _orden = OrdenResultados.recomendados;
         }),
       ),
@@ -265,8 +276,7 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
 
   String _tituloLista() {
     if (_antojo != null) {
-      return kAntojos.where((a) => a.clave == _antojo).firstOrNull?.nombre ??
-          'Cerca de ti';
+      return antojoPorClave(_antojo)?.nombre ?? 'Cerca de ti';
     }
     if (normalizarTexto(_busqueda).length >= kMinLetrasBusqueda) {
       return 'Resultados';
@@ -282,12 +292,19 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
     final buscaPlato = normalizarTexto(q).length >= kMinLetrasBusqueda;
     final porNombre = <MapEntry<BusinessEntity, List<ProductEntity>>>[];
     final porPlato = <MapEntry<BusinessEntity, List<ProductEntity>>>[];
+    final enLicores = _filtro == BusinessCategory.liquor;
 
-    for (final b in todos) {
-      if (_filtro != null && b.category != _filtro) continue;
-      var platos = _antojo == null
-          ? <ProductEntity>[]
-          : platosDelAntojo(b, _antojo!);
+    for (final b in enLicores ? _licoresPrimero(todos) : todos) {
+      if (enLicores
+          ? !vendeLicor(b)
+          : _filtro != null && b.category != _filtro) {
+        continue;
+      }
+      var platos = _antojo != null
+          ? platosDelAntojo(b, _antojo!)
+          : enLicores
+              ? licoresDe(b)
+              : <ProductEntity>[];
       if (_antojo != null && platos.isEmpty) continue;
 
       if (buscaPlato) {
@@ -302,7 +319,11 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
           }
         } else {
           if (!c.algo) continue;
-          platos = c.platos;
+          // En Licores, buscar en un restaurante no trae su comida.
+          platos = enLicores && b.category != BusinessCategory.liquor
+              ? c.platos.where((p) => p.alcohol).toList()
+              : c.platos;
+          if (platos.isEmpty && !c.porNombre) continue;
         }
         // El local que se LLAMA como lo buscado va antes: quien escribe
         // «betos» busca a Betos, no a la hamburguesa que lo menciona.
@@ -318,10 +339,24 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
     return ordenarResultados([...porNombre, ...porPlato], _orden);
   }
 
+  /// Las licoreras con productos, después los demás que venden licor, y al
+  /// final la licorera que todavía no ha cargado nada: abrirla de primera es
+  /// llegar a un local vacío.
+  List<BusinessEntity> _licoresPrimero(List<BusinessEntity> todos) {
+    bool licorera(BusinessEntity b) => b.category == BusinessCategory.liquor;
+    return [
+      ...todos.where((b) => licorera(b) && b.products.isNotEmpty),
+      ...todos.where((b) => !licorera(b)),
+      ...todos.where((b) => licorera(b) && b.products.isEmpty),
+    ];
+  }
+
   Widget _listaComercios(List<BusinessEntity> todos) {
     final filas = _resultados(todos);
-    final conPlatos = _antojo != null ||
+    final comparando = _antojo != null ||
         normalizarTexto(_busqueda).length >= kMinLetrasBusqueda;
+    // En Licores se ve qué hay de tomar en cada local sin haber elegido aún.
+    final conPlatos = comparando || _filtro == BusinessCategory.liquor;
 
     if (filas.isEmpty) {
       final hayCriterio =
@@ -347,7 +382,7 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
           AppRoutes.businessPath(
             b.id,
             antojo: _antojo,
-            busqueda: conPlatos && _antojo == null ? _busqueda : null,
+            busqueda: comparando && _antojo == null ? _busqueda : null,
           ),
           extra: b,
         );
@@ -356,7 +391,7 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
       slivers: [
         // Ordenar solo tiene sentido comparando platos, y con al menos dos
         // locales: con uno, los botones no cambiarían nada.
-        if (conPlatos && filas.length >= 2)
+        if (comparando && filas.length >= 2)
           SliverToBoxAdapter(
             child: _OrdenResultados(
               orden: _orden,

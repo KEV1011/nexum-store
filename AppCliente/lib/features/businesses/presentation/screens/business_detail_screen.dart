@@ -14,6 +14,7 @@ import 'package:nexum_client/shared/widgets/estados_zipa.dart';
 import 'package:nexum_client/shared/widgets/foto_encuadrada.dart';
 import 'package:nexum_client/features/businesses/presentation/widgets/barra_secciones.dart';
 import 'package:nexum_client/features/businesses/domain/antojos.dart';
+import 'package:nexum_client/features/businesses/domain/licores.dart';
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
 import 'package:nexum_client/features/businesses/presentation/providers/'
@@ -177,9 +178,7 @@ class _DetailViewState extends ConsumerState<_DetailView>
                 normalizarTexto(p.category).contains(q) ||
                 normalizarTexto(p.description).contains(q);
           }).toList();
-    final antojo = _antojo == null
-        ? null
-        : kAntojos.where((a) => a.clave == _antojo).firstOrNull;
+    final antojo = antojoPorClave(_antojo);
 
     final grouped = <String, List<ProductEntity>>{};
     for (final product in visibles) {

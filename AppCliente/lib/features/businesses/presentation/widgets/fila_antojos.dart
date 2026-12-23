@@ -18,8 +18,12 @@ class FilaAntojos extends StatelessWidget {
     required this.antojos,
     required this.seleccionado,
     required this.onSeleccionar,
+    this.titulo = '¿Qué se te antoja?',
     super.key,
   });
+
+  /// En Licores es la misma fila con otra pregunta.
+  final String titulo;
 
   /// Solo los que tienen locales (ver `antojosPresentes`).
   final List<Antojo> antojos;
@@ -41,7 +45,7 @@ class FilaAntojos extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
           child: Text(
-            '¿Qué se te antoja?',
+            titulo,
             style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w800,
