@@ -98,11 +98,13 @@ def mostrar(app):
 # Lo que sale en el próximo envío. Cambiarlo AQUÍ antes de cada publicación.
 ENVIO = {
     "com.zipa.cliente": {
-        "version": "1.0.4", "build": "30",
-        "novedades": "Ahora puedes pedir en varios locales a la vez y corregir la dirección de entrega "
-                     "después de pedir. El mapa muestra mejor las calles, encontrar tu ubicación es más "
-                     "preciso y ves el valor del servicio antes de confirmar. Si pides licor, la app te "
-                     "pide confirmar que eres mayor de edad.",
+        "version": "1.0.5", "build": "34",
+        "novedades": "El inicio se renueva: es más claro y encuentras más rápido restaurantes, envíos y "
+                     "mandados. En Licores ahora puedes buscar por tipo, como cervezas, vinos o cócteles "
+                     "(solo para mayores de 18 años). Y al elegir una categoría, la lista se abre desde "
+                     "el principio.",
+        # Hay una sección de licores por tipo: ya no es una mención ocasional.
+        "edad": {"alcoholTobaccoOrDrugUseOrReferences": "FREQUENT_OR_INTENSE"},
     },
     "com.zipa.conductor": {
         "version": "1.0.3", "build": "30",
@@ -116,6 +118,28 @@ EDITABLES = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADA
 
 def _estado(v):
     return v["attributes"].get("appVersionState") or v["attributes"]["appStoreState"]
+
+
+def clasificar_edad(app, cambios):
+    """Cambia la clasificación en la ficha EDITABLE y comprueba que quedó.
+
+    La ficha publicada no se puede tocar; la editable nace con la versión nueva.
+    """
+    nombre = app["attributes"]["name"]
+    fichas = api("GET", f"/v1/apps/{app['id']}/appInfos")["data"]
+    editable = next((i for i in fichas if (i["attributes"].get("state") or i["attributes"].get("appStoreState"))
+                     in EDITABLES), None)
+    if not editable:
+        raise ErrorApple(f"{nombre}: no hay ficha editable para cambiar la clasificación de edad")
+    ruta = f"/v1/appInfos/{editable['id']}/ageRatingDeclaration"
+    actual = api("GET", ruta)["data"]
+    if any(actual["attributes"].get(c) != v for c, v in cambios.items()):
+        api("PATCH", f"/v1/ageRatingDeclarations/{actual['id']}", {"data": {
+            "type": "ageRatingDeclarations", "id": actual["id"], "attributes": cambios}})
+        actual = api("GET", ruta)["data"]
+    if any(actual["attributes"].get(c) != v for c, v in cambios.items()):
+        raise ErrorApple(f"{nombre}: la clasificación de edad no quedó guardada")
+    print(f"{nombre}: clasificación de edad al día {cambios}")
 
 
 def preparar(app, plan):
@@ -142,6 +166,9 @@ def preparar(app, plan):
         print(f"{nombre}: versión {plan['version']} creada")
     else:
         api("PATCH", f"/v1/appStoreVersions/{v['id']}/relationships/build", ref_build)
+
+    if plan.get("edad"):
+        clasificar_edad(app, plan["edad"])
 
     locs = api("GET", f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations")["data"]
     for loc in locs:
