@@ -235,7 +235,6 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
                     categorias:
                         categoriasPresentes(comerciosAsync.valueOrNull!),
                     seleccionada: _filtro,
-                    compacta: !explorando,
                     onSeleccionar: (c) => setState(() {
                       _filtro = c;
                       _antojo = null;
@@ -532,6 +531,9 @@ class _Buscador extends StatelessWidget {
           onChanged: onChanged,
           style: TextStyle(fontSize: 14.5, color: context.zTexto),
           decoration: InputDecoration(
+            // El tema rellena los campos con un rectángulo SIN redondeo: tapaba
+            // las esquinas de esta caja y el buscador salía cuadrado.
+            filled: false,
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(vertical: 13),
             // Dice lo que BUSCA, ni una palabra más. Ahora busca de verdad
@@ -588,7 +590,7 @@ class _RejillaServicios extends ConsumerWidget {
                       ref.read(shellTabProvider.notifier).state = kTabMovilidad,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: TarjetaServicio(
                   icono: ZipaIconName.restaurantes,
@@ -601,7 +603,7 @@ class _RejillaServicios extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
@@ -617,7 +619,7 @@ class _RejillaServicios extends ConsumerWidget {
                   onTap: () => mostrarHojaEnvios(context),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               // TIENDAS RETIRADA mientras se rehace la parte de ropa, tecnología
               // y hogar (decisión del dueño). Los comercios de esa categoría
               // siguen en la lista y en su tarjeta de rubro: lo que se quita es la

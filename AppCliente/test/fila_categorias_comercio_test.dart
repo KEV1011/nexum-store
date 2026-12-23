@@ -15,6 +15,7 @@ import 'package:nexum_client/features/businesses/presentation/widgets/'
     'business_visuals.dart';
 import 'package:nexum_client/features/businesses/presentation/widgets/'
     'fila_categorias_comercio.dart';
+import 'package:nexum_client/shared/widgets/ficha_ilustrada.dart';
 
 BusinessEntity _negocio(String id, BusinessCategory c) => BusinessEntity(
       id: id,
@@ -100,7 +101,6 @@ void main() {
     WidgetTester t,
     List<BusinessCategory> categorias, {
     BusinessCategory? elegida,
-    bool compacta = false,
     double ancho = 390,
     double letra = 1,
   }) async {
@@ -119,7 +119,6 @@ void main() {
           body: FilaCategoriasComercio(
             categorias: categorias,
             seleccionada: elegida,
-            compacta: compacta,
             onSeleccionar: tocadas.add,
           ),
         ),
@@ -140,20 +139,38 @@ void main() {
     expect(tocadas, [null]);
   });
 
-  testWidgets('con dos se reparten el ancho entero', (t) async {
-    await montar(t, dos);
-    final tarjetas = find.byType(TarjetaRubro);
-    expect(t.getSize(tarjetas.first), t.getSize(tarjetas.last));
-    expect(t.getTopRight(tarjetas.last).dx, 390 - 16);
+  testWidgets('miden lo mismo que las demás fichas, sean dos o siete',
+      (t) async {
+    for (final cats in [dos, BusinessCategory.values]) {
+      await montar(t, cats);
+      expect(
+        t.getSize(find.byType(TarjetaRubro).first),
+        const Size(FichaIlustrada.ancho, FichaIlustrada.alto),
+      );
+    }
   });
 
   testWidgets('no se desborda: teléfono angosto y letra grande', (t) async {
-    for (final compacta in [false, true]) {
-      for (final cats in [dos, BusinessCategory.values]) {
-        await montar(t, cats, compacta: compacta, ancho: 320, letra: 1.8);
-        await t.pumpAndSettle();
-        expect(t.takeException(), isNull);
-      }
+    for (final cats in [dos, BusinessCategory.values]) {
+      await montar(t, cats, ancho: 320, letra: 1.8);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    }
+  });
+
+  // «Quedaron demasiado grandes, no hay armonía»: cada fila tenía su propia
+  // tarjeta, con su medida. La medida es de FichaIlustrada y de nadie más.
+  test('las tres filas del inicio usan la misma ficha', () {
+    for (final f in [
+      'lib/features/businesses/presentation/widgets/fila_antojos.dart',
+      'lib/features/businesses/presentation/widgets/'
+          'fila_categorias_comercio.dart',
+      'lib/features/errands/presentation/widgets/fila_categorias_mandado.dart',
+    ]) {
+      final fuente = File(f).readAsStringSync();
+      expect(fuente, contains('FichaIlustrada('), reason: f);
+      expect(fuente, contains('FilaFichas('), reason: f);
+      expect(fuente, isNot(contains('Image.asset(')), reason: f);
     }
   });
 }
