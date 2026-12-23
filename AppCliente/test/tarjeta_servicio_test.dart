@@ -30,21 +30,31 @@ void main() {
     expect(find.byType(ZipaIcon), findsOneWidget);
   });
 
-  testWidgets('la ilustración va grande, no como un icono', (tester) async {
-    // Sin alto propio la imagen se queda en los 64 px del archivo y la puerta
-    // vuelve a leerse como un icono con aire alrededor.
+  testWidgets('la puerta es baja y su dibujo no pasa de lo que mide el archivo',
+      (tester) async {
+    // Los archivos miden 64: a 84 el taxi, la moto y el bus salían borrosos y
+    // las cuatro puertas se comían media pantalla.
     await tester.pumpWidget(_montar(
       TarjetaServicio(
-        icono: ZipaIconName.movilidad,
-        ilustracion: 'assets/categorias/taxi.png',
-        tinte: ZipaTokens.movilidad,
-        titulo: 'Movilidad',
-        subtitulo: 'Taxi, moto, carro',
+        icono: ZipaIconName.intermunicipal,
+        ilustracion: 'assets/categorias/bus.png',
+        tinte: ZipaTokens.intermunicipal,
+        titulo: 'Intermunicipal',
+        subtitulo: 'Pronto: entre ciudades',
+        proximamente: true,
         onTap: () {},
       ),
     ));
     await tester.pump();
-    expect(tester.getSize(find.byType(Image)).height, 84);
+    expect(
+      tester.getSize(find.byType(Image)).height,
+      lessThanOrEqualTo(64),
+    );
+    expect(
+      tester.getSize(find.byType(TarjetaServicio)).height,
+      lessThanOrEqualTo(112),
+    );
+    expect(find.text('PRONTO'), findsOneWidget);
   });
 
   testWidgets('la puerta se puede tocar', (tester) async {

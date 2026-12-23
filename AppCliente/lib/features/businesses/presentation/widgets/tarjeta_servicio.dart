@@ -11,9 +11,10 @@ import 'package:nexum_client/app/theme/zipa_tokens.dart';
 /// nada. Por eso el color sigue acotado al tinte de la categoría y el verde de
 /// marca no aparece: eso no cambia.
 ///
-/// Lo que sí cambió: la puerta es su ILUSTRACIÓN, grande y centrada sobre el
-/// tinte, con el nombre debajo (el estilo que pidió el equipo, referencia: la
-/// home de Rappi). Encerrada en un cuadro de 54 se veía como un icono.
+/// La puerta es BAJA: nombre arriba, ilustración abajo a la derecha. Se probó
+/// con la ilustración a 84 px, centrada, y las cuatro se comían media pantalla
+/// («quedaron demasiado grandes, no hay armonía»); además tres de los archivos
+/// miden 64 px y a ese tamaño salían borrosos. No subir de 64.
 ///
 /// Va una ilustración a color, no el glifo pintado. Se
 /// empezó con todo dibujado a mano para no depender de archivos, y el glifo
@@ -37,7 +38,6 @@ class TarjetaServicio extends StatefulWidget {
     required this.subtitulo,
     required this.onTap,
     this.ilustracion,
-    this.ancha = false,
     this.proximamente = false,
     super.key,
   });
@@ -51,15 +51,6 @@ class TarjetaServicio extends StatefulWidget {
   /// puede todavía — un toque que no hace nada es lo que este repositorio ya
   /// barrió una vez.
   final bool proximamente;
-
-  /// Ocupa el ancho entero en vez de media fila.
-  ///
-  /// Existe porque las puertas son CINCO y la rejilla es de dos columnas: con
-  /// cinco tarjetas iguales la última queda huérfana al lado de un hueco, que
-  /// se lee como que falta algo. Una tarjeta ancha se lee como una decisión.
-  /// En esa forma el icono va a la izquierda y el texto al lado —apilarlo
-  /// dejaría media tarjeta vacía—.
-  final bool ancha;
 
   final ZipaIconName icono;
 
@@ -104,7 +95,7 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
       curve: Curves.easeOut,
       child: Material(
         color: context.zSuperficie,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () {
@@ -130,87 +121,48 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
             // resta más de lo que suma, y el velo del tinte ya da el cuerpo
             // que buscaba.
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
-              child: Flex(
-                // Apilada en media fila; en línea cuando ocupa el ancho
-                // entero, donde una columna dejaría la mitad derecha vacía.
-                direction: widget.ancha ? Axis.horizontal : Axis.vertical,
-                crossAxisAlignment: widget.ancha
-                    ? CrossAxisAlignment.center
-                    : CrossAxisAlignment.stretch,
+              padding: const EdgeInsets.fromLTRB(14, 12, 8, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Apilada, «Pronto» va arriba a la derecha, al lado del
-                  // cuadro: en la fila del título le robaba el sitio y
-                  // «Intermunicipal» salía cortado en «Intermuni…».
-                  if (pronto && !widget.ancha)
-                    Stack(
-                      children: [
-                        _cuadro(fondoIcono, glifo),
-                        const Positioned(top: 0, right: 0, child: _Pronto()),
-                      ],
-                    )
-                  else
-                    _cuadro(fondoIcono, glifo),
-                  SizedBox(
-                    width: widget.ancha ? 14 : 0,
-                    height: widget.ancha ? 0 : 8,
-                  ),
-                  // Ancha: el texto se lleva el resto de la fila. Sin el
-                  // Expanded, un subtítulo largo desbordaría en vez de
-                  // recortarse con puntos suspensivos.
-                  _envolver(
-                    ancha: widget.ancha,
-                    hijo: Column(
-                      crossAxisAlignment: widget.ancha
-                          ? CrossAxisAlignment.start
-                          : CrossAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // El título va en `Flexible` porque dentro de un `Row`
-                        // el texto deja de envolverse: recibe ancho infinito y
-                        // desborda la columna en vez de recortarse. Un `Text`
-                        // suelto en el `Column` sí envolvía, y al meterlo en
-                        // una fila para poner la píldora se perdió — lo cazó
-                        // `tarjeta_servicio_test` con un desborde de 1,8 px en
-                        // la tarjeta estrecha.
-                        Row(
-                          mainAxisAlignment: widget.ancha
-                              ? MainAxisAlignment.start
-                              : MainAxisAlignment.center,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                widget.titulo,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: pronto
-                                      ? context.zTexto2
-                                      : context.zTexto,
-                                ),
-                              ),
-                            ),
-                            if (pronto && widget.ancha) ...[
-                              const SizedBox(width: 7),
-                              const _Pronto(),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.subtitulo,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: context.zTexto2,
-                          ),
-                        ),
-                      ],
+                  Text(
+                    widget.titulo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: pronto ? context.zTexto2 : context.zTexto,
                     ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    widget.subtitulo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: context.zTexto2),
+                  ),
+                  // «Pronto» va abajo, al lado del dibujo: en la fila del
+                  // título le robaba el sitio y «Intermunicipal» salía cortado.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (pronto)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: _Pronto(),
+                        ),
+                      const Spacer(),
+                      Opacity(
+                        opacity: pronto ? 0.55 : 1,
+                        child: SizedBox(
+                          width: _ladoDibujo,
+                          height: _ladoDibujo,
+                          child: Center(child: _dibujo(glifo)),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -221,58 +173,24 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
     );
   }
 
-  Widget _cuadro(Color fondoIcono, Color glifo) {
-    // Media fila: la ilustración es lo que se ve de la puerta y va grande y
-    // sin recuadro, sobre el tinte. Encerrada en un cuadro de 54 se leía como
-    // un icono de ajustes. En la forma ancha sí va en su cuadro, al lado del
-    // texto.
-    final grande = !widget.ancha;
+  static const double _ladoDibujo = 52;
+
+  Widget _dibujo(Color glifo) {
     final respaldo = Transform.scale(
-      scale: grande ? 2 : 1.45,
+      scale: 1.45,
       child: ZipaIcon(widget.icono, color: glifo),
     );
-    final dibujo = widget.ilustracion == null
-        ? respaldo
-        // `errorBuilder` vuelve al glifo si el archivo falta — una puerta sin
-        // icono en la primera pantalla es peor que un icono monocromo.
-        : Image.asset(
-            widget.ilustracion!,
-            // Con alto: sin él la imagen se queda en su tamaño propio (64).
-            height: grande ? 84 : null,
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => respaldo,
-          );
-    if (grande) {
-      return SizedBox(
-        height: 84,
-        width: double.infinity,
-        child: Opacity(
-          opacity: widget.proximamente ? 0.55 : 1,
-          child: Center(child: dibujo),
-        ),
-      );
-    }
-    return Container(
-      width: 54,
-      height: 54,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [fondoIcono, Color.lerp(fondoIcono, glifo, 0.16)!],
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      alignment: Alignment.center,
-      child: dibujo,
+    if (widget.ilustracion == null) return respaldo;
+    // `errorBuilder` vuelve al glifo si el archivo falta — una puerta sin
+    // icono en la primera pantalla es peor que un icono monocromo.
+    return Image.asset(
+      widget.ilustracion!,
+      width: _ladoDibujo,
+      height: _ladoDibujo,
+      fit: BoxFit.contain,
+      errorBuilder: (_, __, ___) => respaldo,
     );
   }
-
-  /// `Expanded` solo tiene sentido dentro de una fila: en la forma apilada
-  /// haría que la tarjeta intentara crecer a lo alto sin límite.
-  static Widget _envolver({required bool ancha, required Widget hijo}) =>
-      ancha ? Expanded(child: hijo) : hijo;
 }
 
 /// La píldora de un servicio que se anuncia pero aún no abre.

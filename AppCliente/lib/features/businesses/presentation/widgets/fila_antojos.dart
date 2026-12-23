@@ -9,9 +9,9 @@
 // antojo elegido es la única forma de saltar a otro sin quitarlo antes.
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:nexum_client/app/theme/zipa_tokens.dart';
 import 'package:nexum_client/features/businesses/domain/antojos.dart';
+import 'package:nexum_client/shared/widgets/ficha_ilustrada.dart';
 
 class FilaAntojos extends StatelessWidget {
   const FilaAntojos({
@@ -49,30 +49,23 @@ class FilaAntojos extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(
-          height: 108,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: antojos.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (_, i) {
-              final a = antojos[i];
-              final elegido = a.clave == seleccionado;
-              return TarjetaAntojo(
+        FilaFichas(
+          fichas: [
+            for (final a in antojos)
+              TarjetaAntojo(
                 antojo: a,
-                elegido: elegido,
-                onTap: () => onSeleccionar(elegido ? null : a.clave),
-              );
-            },
-          ),
+                elegido: a.clave == seleccionado,
+                onTap: () =>
+                    onSeleccionar(a.clave == seleccionado ? null : a.clave),
+              ),
+          ],
         ),
       ],
     );
   }
 }
 
-class TarjetaAntojo extends StatefulWidget {
+class TarjetaAntojo extends StatelessWidget {
   const TarjetaAntojo({
     required this.antojo,
     required this.elegido,
@@ -85,84 +78,13 @@ class TarjetaAntojo extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<TarjetaAntojo> createState() => _TarjetaAntojoState();
-}
-
-class _TarjetaAntojoState extends State<TarjetaAntojo> {
-  bool _pulsada = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final elegido = widget.elegido;
-    return Semantics(
-      button: true,
-      selected: elegido,
-      label: elegido
-          ? '${widget.antojo.nombre}, elegido. Toca para quitarlo'
-          : 'Ver ${widget.antojo.nombre}',
-      excludeSemantics: true,
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _pulsada = true),
-        onTapCancel: () => setState(() => _pulsada = false),
-        onTap: () {
-          setState(() => _pulsada = false);
-          HapticFeedback.selectionClick();
-          widget.onTap();
-        },
-        child: AnimatedScale(
-          scale: _pulsada ? 0.95 : 1,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOut,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: 88,
-            decoration: BoxDecoration(
-              // Gris hundido, como la referencia: sobre el fondo casi blanco
-              // de la home una tarjeta blanca no se distingue.
-              color: context.zHundida,
-              borderRadius: BorderRadius.circular(22),
-              // El elegido se marca con un borde de marca, no cambiando el
-              // fondo: el render tiene que seguir leyéndose igual.
-              border: Border.all(
-                color: elegido ? ZipaTokens.marca : Colors.transparent,
-                width: 2,
-              ),
-            ),
-            padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Image.asset(
-                  widget.antojo.ilustracion,
-                  width: 56,
-                  height: 56,
-                  // Si el archivo faltara, un hueco del mismo tamaño y el
-                  // nombre debajo: la tarjeta sigue sirviendo.
-                  errorBuilder: (_, __, ___) =>
-                      const SizedBox(width: 56, height: 56),
-                ),
-                // Se ENCOGE para caber en vez de cortarse: «Hamburgue…» salía
-                // así en el teléfono (la captura del usuario) y también
-                // «Salchipapas» o «Panadería» rozan los 80 px. Un nombre
-                // cortado obliga a adivinar; uno un pelo más chico, no.
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    widget.antojo.nombre,
-                    maxLines: 1,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: elegido ? FontWeight.w800 : FontWeight.w600,
-                      color: context.zTexto,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FichaIlustrada(
+        ilustracion: antojo.ilustracion,
+        nombre: antojo.nombre,
+        etiqueta: elegido
+            ? '${antojo.nombre}, elegido. Toca para quitarlo'
+            : 'Ver ${antojo.nombre}',
+        elegida: elegido,
+        onTap: onTap,
+      );
 }
