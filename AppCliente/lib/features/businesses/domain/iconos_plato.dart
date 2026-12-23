@@ -34,6 +34,7 @@
 import 'package:nexum_client/features/businesses/domain/antojos.dart';
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
+import 'package:nexum_client/features/businesses/domain/licores.dart';
 
 class IconoPlato {
   const IconoPlato(
@@ -280,6 +281,9 @@ final List<RegExp> _patrones = [
 /// Pizza», una «Hawaiana» en la sección ESPECIALES lleva la pizza.
 String? iconoDePlato(ProductEntity p, {Antojo? delLocal}) {
   if (esParaAcompanar(p)) return null;
+  // El licor va por su tipo: «Vodka de fresa» no es una fresa ni «Crema de
+  // whisky» un plato de crema.
+  if (licorDeProducto(p) case final licor?) return licor.ilustracion;
   final porNombre = _iconoDeTexto(normalizarTexto(p.name));
   final porSeccion = _iconoDeTexto(normalizarTexto(p.category));
   // Un INGREDIENTE en el nombre no le gana a un PLATO en la sección: en

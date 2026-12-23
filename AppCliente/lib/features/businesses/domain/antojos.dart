@@ -32,6 +32,7 @@
 
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
+import 'package:nexum_client/features/businesses/domain/licores.dart';
 
 /// Un antojo del catálogo cerrado.
 class Antojo {
@@ -400,6 +401,7 @@ bool vendePreparado(BusinessEntity b) =>
 
 /// Los platos de un local que son de ese antojo.
 List<ProductEntity> platosDelAntojo(BusinessEntity b, String clave) {
+  if (esClaveDeLicor(clave)) return licoresDe(b, clave);
   if (!vendePreparado(b)) return const [];
   final delLocal = antojoDelLocal(b);
   return [
@@ -556,13 +558,18 @@ CoincidenciaBusqueda buscarEnComercio(BusinessEntity b, String consulta) {
   final buscadas = q.split(' ');
   final antojoBuscado = _antojoDeConsulta(q);
   final especialidad = antojoBuscado == null ? null : antojoDelLocal(b);
+  final licorBuscado = licorDeConsulta(q);
   final conPuesto = <(int, int, ProductEntity)>[];
   var orden = 0;
   for (final p in b.products) {
-    if (esParaAcompanar(p)) continue;
+    // Una cerveza ofrecida al pagar sí es lo que busca quien escribe «poker».
+    if (esParaAcompanar(p) && !p.alcohol) continue;
     final esDelAntojo =
-        antojoBuscado != null &&
-        antojoDeProducto(p, delLocal: especialidad)?.clave == antojoBuscado.clave;
+        (antojoBuscado != null &&
+            antojoDeProducto(p, delLocal: especialidad)?.clave ==
+                antojoBuscado.clave) ||
+        (licorBuscado != null &&
+            licorDeProducto(p)?.clave == licorBuscado.clave);
     final porNombre = _casaConsulta(buscadas, normalizarTexto(p.name));
     final porLoDemas = _casaConsulta(buscadas, normalizarTexto(p.category)) ||
         _casaConsulta(buscadas, normalizarTexto(p.description));

@@ -107,6 +107,9 @@ flutter:
     - assets/rubros/
     - assets/rubros/2.0x/
     - assets/rubros/3.0x/
+    - assets/licores/
+    - assets/licores/2.0x/
+    - assets/licores/3.0x/
     - assets/antojos/
     - assets/antojos/2.0x/
     - assets/antojos/3.0x/

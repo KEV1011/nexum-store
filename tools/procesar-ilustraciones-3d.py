@@ -48,6 +48,10 @@ Tipos de local (`--rubro`, mismo ORIGEN que `--combo`; una por valor de
 `BusinessCategory`):
     python3 tools/procesar-ilustraciones-3d.py --rubro ORIGEN AppCliente/assets/rubros liquor
 
+Tipos de licor (`--licor`, mismo ORIGEN; necesita numpy por las botellas, que
+son nuestras — ver `botellas_3d.py`):
+    python3 tools/procesar-ilustraciones-3d.py --licor ORIGEN AppCliente/assets/licores ron
+
 Los usados hoy:
     restaurantes  ← Hamburger + French fries + Cup with straw   (combo, puerta)
     comida        ← Takeout box + Pizza                          (combo)
@@ -94,7 +98,7 @@ from __future__ import annotations
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
 TRABAJO = 1024  # lienzo de trabajo; se reduce con LANCZOS al final
 
@@ -255,17 +259,72 @@ COMBOS = {
         ('Package', 0.50, 0.32, 0.95),
         ('Wrapped gift', 0.40, 0.76, 0.97),
     ],
+    # TIPOS DE LICOR (`--licor`, `AppCliente/assets/licores/`, uno por clave de
+    # `licores.dart`). «@algo» es una botella de `botellas_3d.py`. Cada una va
+    # con algo distinto al lado: en pequeño, seis botellas solas se confunden.
+    'cervezas': [
+        ('Clinking beer mugs', 0.92, 0.50, 0.96),
+    ],
+    'aguardiente': [
+        ('@aguardiente', 0.96, 0.42, 0.97),
+        ('Tumbler glass', 0.34, 0.74, 0.98, 'claro'),
+    ],
+    'ron': [
+        ('@ron', 0.96, 0.42, 0.97),
+        ('Lime', 0.32, 0.74, 0.98),
+    ],
+    'whisky': [
+        ('@whisky', 0.94, 0.38, 0.95),
+        ('Tumbler glass', 0.44, 0.74, 0.98),
+    ],
+    'vinos': [
+        ('@vino', 0.96, 0.36, 0.95),
+        ('Wine glass', 0.68, 0.70, 0.98),
+    ],
+    'vodka': [
+        ('@vodka', 0.96, 0.42, 0.97),
+        ('Ice', 0.36, 0.74, 0.98),
+    ],
+    'tequila': [
+        ('Cactus', 0.58, 0.70, 0.92),
+        ('@tequila', 0.94, 0.34, 0.97),
+    ],
+    'ginebra': [
+        ('@ginebra', 0.96, 0.42, 0.97),
+        ('Lemon', 0.32, 0.75, 0.98),
+    ],
+    'champana': [
+        ('Bottle with popping cork', 0.94, 0.42, 0.95),
+        ('Clinking glasses', 0.46, 0.74, 0.98),
+    ],
+    'cocteles': [
+        ('Tropical drink', 0.72, 0.62, 0.90),
+        ('Cocktail glass', 0.60, 0.32, 0.97),
+    ],
+    'otros_licores': [
+        ('@crema', 0.96, 0.40, 0.96),
+        ('Glass of milk', 0.46, 0.72, 0.98),
+    ],
 }
 
 
 def combo(nombre: str, origen: str) -> Image.Image:
     import glob
     out = Image.new('RGBA', (TRABAJO, TRABAJO), (0, 0, 0, 0))
-    for carpeta, alto, cx, base in COMBOS[nombre]:
-        rutas = glob.glob(os.path.join(origen, carpeta, '3D', '*.png'))
-        if not rutas:
-            sys.exit(f'Falta {carpeta}/3D en {origen}')
-        im = _recortar(Image.open(rutas[0]).convert('RGBA'))
+    for carpeta, alto, cx, base, *efecto in COMBOS[nombre]:
+        if carpeta.startswith('@'):
+            from botellas_3d import botella
+            im = _recortar(botella(carpeta[1:]))
+        else:
+            rutas = glob.glob(os.path.join(origen, carpeta, '3D', '*.png'))
+            if not rutas:
+                sys.exit(f'Falta {carpeta}/3D en {origen}')
+            im = _recortar(Image.open(rutas[0]).convert('RGBA'))
+        if 'claro' in efecto:
+            # El vaso de Fluent trae whisky; el aguardiente es transparente.
+            a = im.getchannel('A')
+            gris = ImageOps.colorize(ImageOps.autocontrast(im.convert('L')), (150, 182, 206), (250, 253, 255))
+            im = Image.merge('RGBA', (*gris.split(), a))
         h = int(TRABAJO * alto)
         w = int(im.size[0] * h / im.size[1])
         im = im.resize((w, h), Image.LANCZOS)
@@ -288,12 +347,13 @@ def main() -> None:
     es_combo = '--combo' in args
     es_antojo = '--antojo' in args
     es_rubro = '--rubro' in args
-    args = [a for a in args if a not in ('--puerta', '--combo', '--antojo', '--rubro')]
+    es_licor = '--licor' in args
+    args = [a for a in args if a not in ('--puerta', '--combo', '--antojo', '--rubro', '--licor')]
     if len(args) != 3:
         print(__doc__)
         sys.exit(2)
     src, carpeta, nombre = args
-    if es_rubro:
+    if es_rubro or es_licor:
         out = antojo(combo(nombre, src))
     elif es_combo:
         # `src` es la carpeta `assets/` del repositorio de Fluent.
@@ -305,7 +365,7 @@ def main() -> None:
         out = puerta(src) if es_puerta else categoria(src)
     # La puerta se pinta a 84 lógicos; el antojo, a 52; la categoría, a 44; el
     # tipo de local, hasta 88.
-    base = 88 if es_rubro else 96 if es_puerta else 56 if es_antojo else 48
+    base = 88 if es_rubro else 96 if es_puerta else 56 if es_antojo or es_licor else 48
     for sub, f in (('', 1), ('2.0x', 2), ('3.0x', 3)):
         d = os.path.join(carpeta, sub)
         os.makedirs(d, exist_ok=True)

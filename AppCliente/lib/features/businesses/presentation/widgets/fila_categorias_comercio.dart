@@ -18,6 +18,7 @@
 import 'package:flutter/material.dart';
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
+import 'package:nexum_client/features/businesses/domain/licores.dart';
 import 'package:nexum_client/features/businesses/presentation/widgets/'
     'business_visuals.dart';
 import 'package:nexum_client/shared/widgets/ficha_ilustrada.dart';
@@ -32,6 +33,8 @@ import 'package:nexum_client/shared/widgets/ficha_ilustrada.dart';
 /// filtra nada, y la fila solo ocuparía sitio.
 List<BusinessCategory> categoriasPresentes(List<BusinessEntity> comercios) {
   final presentes = comercios.map((c) => c.category).toSet();
+  // Licores no necesita una licorera: basta que alguien venda qué tomar.
+  if (comercios.any(vendeLicor)) presentes.add(BusinessCategory.liquor);
   final ordenadas =
       BusinessCategory.values.where(presentes.contains).toList();
   return ordenadas.length < 2 ? const [] : ordenadas;
