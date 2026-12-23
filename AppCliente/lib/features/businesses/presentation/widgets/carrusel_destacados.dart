@@ -537,7 +537,7 @@ class _Nota extends StatelessWidget {
         ),
         const SizedBox(width: 2),
         Text(
-          '${rating!.toStringAsFixed(1)} ($votos)',
+          '${rating!.toStringAsFixed(1).replaceAll('.', ',')} ($votos)',
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,

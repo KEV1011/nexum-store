@@ -1,13 +1,18 @@
-// Las píldoras de categoría del home.
+// Las tarjetas de tipo de local del home.
 //
 // Lo que se vigila aquí son las dos formas en que un filtro miente sin que se
 // note: ofrecer un rubro que no tiene un solo comercio (la lista sale vacía y
 // se lee como que la app está rota) y cambiar de orden entre una apertura y
-// otra (se toca la píldora equivocada por costumbre).
+// otra (se toca la tarjeta equivocada por costumbre).
 
+import 'dart:io';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
+import 'package:nexum_client/features/businesses/presentation/widgets/'
+    'business_visuals.dart';
 import 'package:nexum_client/features/businesses/presentation/widgets/'
     'fila_categorias_comercio.dart';
 
@@ -33,7 +38,7 @@ void main() {
   });
 
   test('el orden es el del enum, no el de llegada', () {
-    // Si dependiera de cuál cargó primero, las píldoras bailarían entre una
+    // Si dependiera de cuál cargó primero, las tarjetas bailarían entre una
     // apertura y otra.
     final a = categoriasPresentes([
       _negocio('a', BusinessCategory.store),
@@ -75,5 +80,80 @@ void main() {
     // categorías con el mismo nombre en la misma lista son indistinguibles.
     expect(BusinessCategory.other.label, isNot('Tienda'));
     expect(BusinessCategory.store.label, 'Tienda');
+  });
+
+  // `Image.asset` con una ruta mala no lanza nada: cae al icono de línea, que
+  // es justo lo que estas tarjetas vinieron a reemplazar.
+  test('cada rubro tiene su ilustración, declarada y en las tres densidades',
+      () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    for (final d in ['', '2.0x/', '3.0x/']) {
+      expect(pubspec, contains('- assets/rubros/$d\n'));
+      for (final c in BusinessCategory.values) {
+        final ruta = c.ilustracion.replaceFirst('rubros/', 'rubros/$d');
+        expect(File(ruta).existsSync(), isTrue, reason: ruta);
+      }
+    }
+  });
+
+  Future<List<BusinessCategory?>> montar(
+    WidgetTester t,
+    List<BusinessCategory> categorias, {
+    BusinessCategory? elegida,
+    bool compacta = false,
+    double ancho = 390,
+    double letra = 1,
+  }) async {
+    final tocadas = <BusinessCategory?>[];
+    t.view
+      ..physicalSize = Size(ancho, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(
+          size: Size(ancho, 800),
+          textScaler: TextScaler.linear(letra),
+        ),
+        child: Scaffold(
+          body: FilaCategoriasComercio(
+            categorias: categorias,
+            seleccionada: elegida,
+            compacta: compacta,
+            onSeleccionar: tocadas.add,
+          ),
+        ),
+      ),
+    ));
+    return tocadas;
+  }
+
+  const dos = [BusinessCategory.restaurant, BusinessCategory.liquor];
+
+  testWidgets('tocar una filtra; tocar la elegida lo quita', (t) async {
+    var tocadas = await montar(t, dos);
+    await t.tap(find.text('Licores'));
+    expect(tocadas, [BusinessCategory.liquor]);
+
+    tocadas = await montar(t, dos, elegida: BusinessCategory.liquor);
+    await t.tap(find.text('Licores'));
+    expect(tocadas, [null]);
+  });
+
+  testWidgets('con dos se reparten el ancho entero', (t) async {
+    await montar(t, dos);
+    final tarjetas = find.byType(TarjetaRubro);
+    expect(t.getSize(tarjetas.first), t.getSize(tarjetas.last));
+    expect(t.getTopRight(tarjetas.last).dx, 390 - 16);
+  });
+
+  testWidgets('no se desborda: teléfono angosto y letra grande', (t) async {
+    for (final compacta in [false, true]) {
+      for (final cats in [dos, BusinessCategory.values]) {
+        await montar(t, cats, compacta: compacta, ancho: 320, letra: 1.8);
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+      }
+    }
   });
 }

@@ -30,6 +30,23 @@ void main() {
     expect(find.byType(ZipaIcon), findsOneWidget);
   });
 
+  testWidgets('la ilustración va grande, no como un icono', (tester) async {
+    // Sin alto propio la imagen se queda en los 64 px del archivo y la puerta
+    // vuelve a leerse como un icono con aire alrededor.
+    await tester.pumpWidget(_montar(
+      TarjetaServicio(
+        icono: ZipaIconName.movilidad,
+        ilustracion: 'assets/categorias/taxi.png',
+        tinte: ZipaTokens.movilidad,
+        titulo: 'Movilidad',
+        subtitulo: 'Taxi, moto, carro',
+        onTap: () {},
+      ),
+    ));
+    await tester.pump();
+    expect(tester.getSize(find.byType(Image)).height, 84);
+  });
+
   testWidgets('la puerta se puede tocar', (tester) async {
     var tocada = 0;
 
