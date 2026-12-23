@@ -32,8 +32,12 @@ type Vertice = { x: number; y: number };
 /**
  * La respuesta de Vision para la carta, toda ella girada `inclinacion` grados
  * en la foto (el teléfono nunca está perfectamente derecho).
+ *
+ * `partida`: los signos van en palabras aparte («$» «28.400», «(» «Res» «,»),
+ * que es como los entrega Google. Con las palabras enteras, dos fallos de
+ * producción pasaban las pruebas en verde.
  */
-export function respuestaDeVision(frases: FraseFalsa[], inclinacion = 0) {
+export function respuestaDeVision(frases: FraseFalsa[], inclinacion = 0, { partida = true } = {}) {
   const t = (inclinacion * Math.PI) / 180;
   const foto = (p: Vertice): Vertice => ({
     x: Math.round(3000 + p.x * Math.cos(t) - p.y * Math.sin(t)),
@@ -57,15 +61,17 @@ export function respuestaDeVision(frases: FraseFalsa[], inclinacion = 0) {
     for (const w of f.texto.split(' ').filter(Boolean)) {
       const largo = w.length * paso;
       const o = { x: f.x + dx * avance, y: f.y + dy * avance };
-      const v0 = o;
-      const v1 = { x: o.x + dx * largo, y: o.y + dy * largo };
-      const v2 = { x: v1.x + nx * alto, y: v1.y + ny * alto };
-      const v3 = { x: o.x + nx * alto, y: o.y + ny * alto };
-      words.push({
-        boundingBox: { vertices: [foto(v0), foto(v1), foto(v2), foto(v3)] },
-        symbols: w.split('').map((c) => ({ text: c })),
-        ...(f.confianza !== undefined ? { confidence: f.confianza } : {}),
-      });
+      let desde = 0;
+      for (const trozo of partida ? w.match(/[$(),]|[^$(),]+/g) ?? [w] : [w]) {
+        const [a0, a1] = [desde * paso, (desde + trozo.length) * paso];
+        desde += trozo.length;
+        const en = (d: number, n: number) => foto({ x: o.x + dx * d + nx * n, y: o.y + dy * d + ny * n });
+        words.push({
+          boundingBox: { vertices: [en(a0, 0), en(a1, 0), en(a1, alto), en(a0, alto)] },
+          symbols: trozo.split('').map((c) => ({ text: c })),
+          ...(f.confianza !== undefined ? { confidence: f.confianza } : {}),
+        });
+      }
       avance += largo + paso;
     }
   }

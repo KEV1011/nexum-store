@@ -542,22 +542,31 @@ export function lineasDeLaFoto(palabras: PalabraOcr[]): LineaMedida[] {
       pie: Math.max(...r.map((w) => w.y1)),
     }));
     const texto0 = (r: Renglon) => [...r.palabras].sort((a, b) => a.x0 - b.x0).map((w) => w.texto).join(' ');
+    // Primero los signos sueltos (la coma de «Limón , sal»), cada uno a su
+    // renglón: dicen si es una lista de ingredientes o un nombre. Y eso se
+    // decide ANTES de repartir los precios: con dos ya puestos, «CHOP SUEY WOK
+    // $33.200 $51.400» dejaba de parecer un nombre y el tercero se iba a otra
+    // fila.
+    fichas.sort((x, y) => Number(esFichaDePrecio(x.texto)) - Number(esFichaDePrecio(y.texto)));
+    let esNombre: boolean[] | null = null;
     const sueltas: PalabraOcr[] = [];
     for (const p of fichas) {
       const solapes = renglones
         .map((r, k) => ({ r, k, s: Math.min(r.pie, p.y1) - Math.max(r.cima, p.y0) }))
         .filter((x) => x.s > 0);
       if (solapes.length === 0) { sueltas.push(p); continue; }
-      const nombres = solapes.filter((x) => formaDeNombre(texto0(x.r)));
+      const precio = esFichaDePrecio(p.texto);
+      if (precio) esNombre ??= renglones.map((r) => formaDeNombre(texto0(r)));
+      const nombres = precio ? solapes.filter((x) => esNombre![x.k]) : [];
       let elegido = (nombres.length > 0 ? nombres : solapes).sort((a, b) => b.s - a.s)[0]!;
       // Solapa solo con los ingredientes: si justo encima está el nombre del
       // plato, el precio es suyo («un poco más abajo» de su renglón).
       // (Solo un precio: un guion o un «&» sueltos son de su renglón —el «-»
       // de «(6 - 8 porciones)» se iba al nombre del plato de arriba.)
-      if (nombres.length === 0 && esFichaDePrecio(p.texto)) {
+      if (precio && nombres.length === 0) {
         const arriba = renglones[elegido.k - 1];
         const alto = Math.max(1, p.y1 - p.y0);
-        if (arriba && formaDeNombre(texto0(arriba))
+        if (arriba && esNombre![elegido.k - 1]
           && !arriba.palabras.some((w) => esFichaDePrecio(w.texto))
           && p.y0 - arriba.pie <= alto * 1.5) {
           elegido = { r: arriba, k: elegido.k - 1, s: 0 };
@@ -584,7 +593,9 @@ export function lineasDeLaFoto(palabras: PalabraOcr[]): LineaMedida[] {
       .map((w) => w.texto.trim());
     const hayConfianza = orden.some((w) => w.confianza !== undefined);
     return {
-      texto: orden.map((w) => w.texto.trim()).filter(Boolean).join(' ').replace(/\s{2,}/g, ' '),
+      texto: orden.map((w) => w.texto.trim()).filter(Boolean).join(' ').replace(/\s{2,}/g, ' ')
+        // Los signos llegan como palabras: «( Res , pollo )» → «(Res, pollo)».
+        .replace(/([(¿¡])\s+/g, '$1').replace(/\s+([),;:])/g, '$1'),
       alto: mediana((conLetra.length > 0 ? conLetra : orden).map((w) => w.y1 - w.y0)),
       columna: c,
       ...(hayConfianza && { dudosas }),
@@ -705,7 +716,29 @@ export function palabrasDeRespuestaVision(cuerpo: unknown): PalabraOcr[] {
       }
     }
   }
-  return enderezar(crudas);
+  return juntarPesos(enderezar(crudas));
+}
+
+/**
+ * «$» «28.400» → «$28.400». Google los entrega como dos palabras, y sueltos se
+ * iban cada uno por su lado: el signo a los ingredientes y el número al plato.
+ */
+function juntarPesos(palabras: PalabraOcr[]): PalabraOcr[] {
+  const salida: PalabraOcr[] = [];
+  for (const p of palabras) {
+    const signo = salida[salida.length - 1];
+    const alto = p.y1 - p.y0;
+    if (signo?.texto === '$' && /^\d/.test(p.texto)
+      && p.x0 - signo.x1 <= alto * 1.2 && p.x0 >= signo.x0
+      && Math.min(signo.y1, p.y1) - Math.max(signo.y0, p.y0) > alto * 0.5) {
+      salida[salida.length - 1] = {
+        ...p, texto: `$${p.texto}`, x0: signo.x0, y0: Math.min(signo.y0, p.y0), y1: Math.max(signo.y1, p.y1),
+      };
+      continue;
+    }
+    salida.push(p);
+  }
+  return salida;
 }
 
 interface Punto { x: number; y: number }

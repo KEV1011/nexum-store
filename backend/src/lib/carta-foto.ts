@@ -396,7 +396,9 @@ export function tituloDeSeccion(texto: string): string {
  */
 function esTituloDeTabla(filas: RenglonCrudo[], i: number): boolean {
   const cruda = filas[i]!.texto.trim();
-  if (/[.;,]/.test(cruda) || cruda.split(/\s+/).length > 6) return false;
+  // «(vegetales salteados)» justo encima de la tabla siguiente es lo que trae
+  // el último plato de la anterior, no el título de la nueva.
+  if (/[.;,(]/.test(cruda) || cruda.split(/\s+/).length > 6) return false;
   let k = i + 1;
   if (subtituloEntreParentesis(filas[k]?.texto)) k++;
   const debajo = filas[k]?.texto?.trim();
@@ -579,6 +581,97 @@ function continuaComoDescripcion(texto: string): boolean {
   return /^(con|en|y|sin|acompa[nñ]ad[oa]s?|bañad[oa]s?|servid[oa]s?|incluye|trae)\b/i.test(texto.trim());
 }
 
+/** Un renglón con precios y ni una letra: «$43.800 $57.000». */
+function esSoloPrecios(texto: string): boolean {
+  return !/\p{L}/u.test(texto) && preciosDeLinea(texto).length > 0;
+}
+
+/**
+ * Rearma las filas de una TABLA que el OCR partió en varios renglones:
+ *
+ *     PERSONAL                         PERSONAL COMPLETO FAMILIAR
+ *     COMPLETO FAMILIAR         →      ARROZ WOK $28.400 $43.800 $57.000
+ *     ARROZ WOK..... $28.400           (Res, pollo, cerdo…)
+ *     $43.800 $57.000
+ *     (Res, pollo, cerdo…)
+ *
+ * Es como llega el texto corrido de Google cuando entre columnas hay aire. Sin
+ * esto salía un plato llamado «$43.800 $57.000», y los ingredientes, sueltos.
+ *
+ * Solo actúa si las cuentas cuadran: tras los N tamaños, el primer plato tiene
+ * que juntar N precios exactos. Así una lista «Sencilla / Doble» sin precio no
+ * se toma por encabezado, y a ningún plato se le pegan precios de más.
+ */
+function completarTabla(filas: RenglonCrudo[]): RenglonCrudo[] {
+  const texto = (i: number) => (filas[i]?.texto ?? '').trim();
+  const juntas = (a: number, b: number) =>
+    filas[a]!.columna === undefined || filas[b]!.columna === undefined || filas[a]!.columna === filas[b]!.columna;
+  const unir = (a: number, b: number): RenglonCrudo =>
+    filas.slice(a + 1, b).reduce<RenglonCrudo>(
+      (x, f) => ({ ...x, texto: `${x.texto.trim()} ${f.texto.trim()}`, ...juntarDudosas(x, f) }),
+      filas[a]!,
+    );
+  /** Desde el plato `i`, dónde acaba su fila si junta como mucho `n` precios. */
+  const finDeFila = (i: number, n: number): { fin: number; precios: number } => {
+    let precios = preciosDeLinea(texto(i)).length;
+    let fin = i + 1;
+    while (fin < filas.length && juntas(i, fin) && esSoloPrecios(texto(fin))) {
+      const mas = preciosDeLinea(texto(fin)).length;
+      if (precios + mas > n) break;
+      precios += mas;
+      fin++;
+    }
+    return { fin, precios };
+  };
+  const soloTamanos = (i: number) => {
+    const t = juntarMedidas(texto(i)).split(/[\s|/]+/).filter(Boolean);
+    return t.length > 0 && t.every(esTokenDeTamano) ? t.length : 0;
+  };
+
+  const salida: RenglonCrudo[] = [];
+  let n = 0;
+  let i = 0;
+  while (i < filas.length) {
+    let fin = i;
+    let tamanos = 0;
+    while (fin < filas.length && soloTamanos(fin) > 0 && juntas(i, fin)) tamanos += soloTamanos(fin++);
+    if (tamanos >= 2 && /\p{L}/u.test(texto(fin)) && finDeFila(fin, tamanos).precios === tamanos) {
+      n = tamanos;
+      salida.push(unir(i, fin));
+      i = fin;
+      continue;
+    }
+    if (n >= 2 && /\p{L}/u.test(texto(i))) {
+      // Los ingredientes entre el nombre y sus precios: van debajo de los dos.
+      const f = finDeFila(i, n);
+      if (f.precios < n && /^\(.*\)$/.test(texto(f.fin)) && juntas(i, f.fin)) {
+        let k = f.fin + 1;
+        let total = f.precios;
+        while (k < filas.length && juntas(i, k) && esSoloPrecios(texto(k)) && total < n) {
+          total += preciosDeLinea(texto(k++)).length;
+        }
+        if (total === n) {
+          const conNombre = unir(i, f.fin);
+          salida.push(filas.slice(f.fin + 1, k).reduce<RenglonCrudo>(
+            (x, fila) => ({ ...x, texto: `${x.texto.trim()} ${fila.texto.trim()}`, ...juntarDudosas(x, fila) }),
+            conNombre,
+          ), filas[f.fin]!);
+          i = k;
+          continue;
+        }
+      }
+      if (f.fin > i + 1 && f.precios === n) {
+        salida.push(unir(i, f.fin));
+        i = f.fin;
+        continue;
+      }
+    }
+    salida.push(filas[i]!);
+    i++;
+  }
+  return salida;
+}
+
 /**
  * Une el precio que quedó SOLO en su renglón con el nombre del plato de arriba.
  *
@@ -709,7 +802,7 @@ function esNombreDeIngredientes(nombre: RenglonCrudo, ingredientes: RenglonCrudo
  */
 export function parsearCarta(texto: string): CartaLeida {
   return parsearRenglones(
-    unirPreciosHuerfanos(unirNombresPartidos(celdasDeTamano(cerosDePrecio(texto ?? '').split(/\r?\n/).map((t) => ({ texto: t }))))),
+    unirPreciosHuerfanos(completarTabla(unirNombresPartidos(celdasDeTamano(cerosDePrecio(texto ?? '').split(/\r?\n/).map((t) => ({ texto: t })))))),
   );
 }
 
@@ -722,7 +815,7 @@ export function parsearCarta(texto: string): CartaLeida {
  * verdad se reconoce un título.
  */
 /**
- * Qué tan bien quedó leída una carta: cuántos platos salieron con UN precio.
+ * Qué tan bien quedó leída una carta: cuántos platos salieron con su precio.
  *
  * Sirve para elegir entre las dos lecturas que se pueden hacer de la misma
  * foto —por posición de las palabras, o por el texto corrido de Vision—. La de
@@ -732,14 +825,20 @@ export function parsearCarta(texto: string): CartaLeida {
  * por esto hace que una foto rara empeore la lectura en el peor de los casos
  * hasta la de antes, nunca por debajo.
  *
- * Una fila con VARIOS precios cuenta medio: puede ser un plato en tamaños
- * (bien leído) o dos platos pegados (mal leído), y no se sabe cuál.
+ * Una fila con VARIOS precios sin nombre cuenta medio: puede ser un plato en
+ * tamaños (bien leído) o dos platos pegados (mal leído), y no se sabe cuál.
+ * Con el nombre de cada tamaño sí se sabe, y cuenta entera.
  */
 export function calidadDeLectura(c: CartaLeida): number {
   let puntos = 0;
   for (const l of c.lineas) {
-    if (l.precio != null) puntos += 1;
+    // Tres precios con su tamaño es un plato leído ENTERO, no a medias. A 0,5,
+    // la carta del Wok bien leída (7 platos × 3 precios = 3,5) perdía contra
+    // la que partía cada fila en dos y dejaba un precio por plato (7).
+    if (l.precio != null || l.tamanos) puntos += 1;
     else if ((l.precios?.length ?? 0) > 1) puntos += 0.5;
+    // Un «plato» llamado «$43.800 $57.000» es una fila que se partió.
+    if (!/\p{L}/u.test(l.nombre)) puntos -= 1;
   }
   return puntos;
 }
@@ -754,7 +853,7 @@ export function parsearCartaMedida(
   altoCuerpo: number,
   esTitulo: (alto: number, cuerpo: number) => boolean,
 ): CartaLeida {
-  return parsearRenglones(unirPreciosHuerfanos(unirNombresPartidos(celdasDeTamano(lineas.map((l) => ({
+  return parsearRenglones(unirPreciosHuerfanos(completarTabla(unirNombresPartidos(celdasDeTamano(lineas.map((l) => ({
     texto: l.texto,
     // Sin alto medido se deja `undefined` para que decidan las pistas del
     // texto: un `false` diría «es del tamaño del cuerpo», que no se sabe.
@@ -763,7 +862,7 @@ export function parsearCartaMedida(
     // al último plato de la izquierda.
     ...(l.columna !== undefined && { columna: l.columna }),
     ...(l.dudosas && { dudosas: l.dudosas }),
-  }))))));
+  })))))));
 }
 
 function parsearRenglones(filas: RenglonCrudo[]): CartaLeida {
