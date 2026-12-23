@@ -94,6 +94,21 @@ class FilaComercio extends StatelessWidget {
                             rating: comercio.rating,
                             votos: comercio.ratingCount,
                           ),
+                          // El tipo de local va aquí, con la nota: arriba, al
+                          // lado del tiempo, dejaba el PRECIO del domicilio
+                          // cortado en «Domicilio de…».
+                          if (abierto)
+                            Flexible(
+                              child: Text(
+                                ' · ${comercio.category.label}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: context.zTexto3,
+                                ),
+                              ),
+                            ),
                           if (!abierto) ...[
                             const SizedBox(width: 8),
                             Flexible(
@@ -118,12 +133,9 @@ class FilaComercio extends StatelessWidget {
     );
   }
 
-  /// «Restaurante · 25 min · Envío $3.000», con el domicilio gratis dicho con
-  /// esa palabra: un «$0» se lee como que falta el dato.
-  String _meta() {
-    final envio = comercio.etiquetaDomicilio;
-    return '${comercio.category.label} · ${comercio.etaMinutes} min · $envio';
-  }
+  /// «25 min · Domicilio desde $5.000», con el domicilio gratis dicho con esa
+  /// palabra: un «$0» se lee como que falta el dato.
+  String _meta() => '${comercio.etaMinutes} min · ${comercio.etiquetaDomicilio}';
 }
 
 class _Miniatura extends StatelessWidget {

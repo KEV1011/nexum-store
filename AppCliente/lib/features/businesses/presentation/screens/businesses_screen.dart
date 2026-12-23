@@ -210,7 +210,7 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
                   const SliverToBoxAdapter(child: SizedBox(height: 14)),
                 ],
               ],
-              // El título va ANTES de las píldoras: son el filtro de esa
+              // El título va ANTES de las tarjetas de rubro: son el filtro de esa
               // lista, y debajo de ella se leían como parte de la sección de
               // arriba.
               SliverToBoxAdapter(
@@ -224,17 +224,18 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
                           }),
                 ),
               ),
-              // Las píldoras de categoría van FUERA del bloque de explorar, al
+              // Las tarjetas de rubro van FUERA del bloque de explorar, al
               // revés que las puertas: con un filtro puesto son la única forma
               // de saltar a otro rubro sin quitarlo primero. Y se arman con lo
               // que de verdad llegó, así que en una plaza sin droguerías no
-              // hay píldora «Droguerías» que lleve a una lista vacía.
+              // hay tarjeta «Droguerías» que lleve a una lista vacía.
               if (comerciosAsync.valueOrNull != null) ...[
                 SliverToBoxAdapter(
                   child: FilaCategoriasComercio(
                     categorias:
                         categoriasPresentes(comerciosAsync.valueOrNull!),
                     seleccionada: _filtro,
+                    compacta: !explorando,
                     onSeleccionar: (c) => setState(() {
                       _filtro = c;
                       _antojo = null;
@@ -619,7 +620,7 @@ class _RejillaServicios extends ConsumerWidget {
               const SizedBox(width: 12),
               // TIENDAS RETIRADA mientras se rehace la parte de ropa, tecnología
               // y hogar (decisión del dueño). Los comercios de esa categoría
-              // siguen en la lista y en su píldora: lo que se quita es la
+              // siguen en la lista y en su tarjeta de rubro: lo que se quita es la
               // puerta, no los negocios. Para volver a ponerla, su ilustración
               // y su tinte siguen en `assets/servicios/tiendas.png` y
               // `ZipaTokens.tiendas`.

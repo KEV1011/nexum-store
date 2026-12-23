@@ -44,6 +44,10 @@ las piezas y su colocación están en COMBOS, abajo):
     python3 tools/procesar-ilustraciones-3d.py --combo --puerta ORIGEN AppCliente/assets/servicios restaurantes
     python3 tools/procesar-ilustraciones-3d.py --combo          ORIGEN AppCliente/assets/mandados   comida
 
+Tipos de local (`--rubro`, mismo ORIGEN que `--combo`; una por valor de
+`BusinessCategory`):
+    python3 tools/procesar-ilustraciones-3d.py --rubro ORIGEN AppCliente/assets/rubros liquor
+
 Los usados hoy:
     restaurantes  ← Hamburger + French fries + Cup with straw   (combo, puerta)
     comida        ← Takeout box + Pizza                          (combo)
@@ -144,7 +148,7 @@ def puerta(src: str | Image.Image) -> Image.Image:
     return out
 
 
-def antojo(src: str) -> Image.Image:
+def antojo(src: str | Image.Image) -> Image.Image:
     """Las tarjetas de «¿Qué se te antoja?»: el estilo que pidió el dueño.
 
     La referencia (su captura: la hamburguesa y la caneca de reciclaje) es el
@@ -154,7 +158,8 @@ def antojo(src: str) -> Image.Image:
     vez de flotar. Color un punto más vivo que el original, menos que la
     puerta: aquí van veinte seguidas y un carrusel saturado cansa.
     """
-    im = _recortar(Image.open(src).convert('RGBA'))
+    base = src if isinstance(src, Image.Image) else Image.open(src)
+    im = _recortar(base.convert('RGBA'))
     rgb, a = im.convert('RGB'), im.getchannel('A')
     rgb = ImageEnhance.Color(rgb).enhance(1.12)
     rgb = ImageEnhance.Contrast(rgb).enhance(1.05)
@@ -207,6 +212,49 @@ COMBOS = {
         ('Takeout box', 0.62, 0.66, 0.72),
         ('Pizza', 0.56, 0.38, 0.95),
     ],
+    # TIPOS DE LOCAL (`--rubro`, `AppCliente/assets/rubros/`): las tarjetas
+    # con las que se filtra «Cerca de ti». Cada una es una escena de tres o
+    # cuatro piezas que se reconoce sin leer el nombre.
+    'restaurant': [
+        ('French fries', 0.60, 0.25, 0.74),
+        ('Cup with straw', 0.68, 0.77, 0.74),
+        ('Hamburger', 0.66, 0.50, 0.97),
+    ],
+    'supermarket': [
+        ('Glass of milk', 0.46, 0.72, 0.60),
+        ('Broccoli', 0.46, 0.27, 0.60),
+        ('Carrot', 0.46, 0.50, 0.52),
+        ('Basket', 0.72, 0.50, 0.97),
+        ('Tomato', 0.30, 0.82, 0.98),
+        ('Red apple', 0.28, 0.17, 0.98),
+    ],
+    'pharmacy': [
+        ('Lotion bottle', 0.72, 0.66, 0.84),
+        ('Pill', 0.56, 0.36, 0.95),
+        ('Adhesive bandage', 0.34, 0.80, 0.97),
+    ],
+    'store': [
+        ('Shopping bags', 0.80, 0.44, 0.88),
+        ('Headphone', 0.40, 0.82, 0.70),
+        ('Running shoe', 0.42, 0.68, 0.97),
+    ],
+    'liquor': [
+        ('Wine glass', 0.66, 0.79, 0.88),
+        ('Bottle with popping cork', 0.86, 0.46, 0.90),
+        ('Beer mug', 0.52, 0.27, 0.97),
+    ],
+    'butcher': [
+        ('Poultry leg', 0.58, 0.72, 0.66),
+        ('Bacon', 0.46, 0.24, 0.60),
+        ('Cut of meat', 0.64, 0.48, 0.97),
+    ],
+    # No la «Convenience store» de Fluent: lleva un letrero «24 H» que
+    # prometería un horario que el local no tiene.
+    'other': [
+        ('Shopping cart', 0.74, 0.60, 0.82),
+        ('Package', 0.50, 0.32, 0.95),
+        ('Wrapped gift', 0.40, 0.76, 0.97),
+    ],
 }
 
 
@@ -239,12 +287,15 @@ def main() -> None:
     es_puerta = '--puerta' in args
     es_combo = '--combo' in args
     es_antojo = '--antojo' in args
-    args = [a for a in args if a not in ('--puerta', '--combo', '--antojo')]
+    es_rubro = '--rubro' in args
+    args = [a for a in args if a not in ('--puerta', '--combo', '--antojo', '--rubro')]
     if len(args) != 3:
         print(__doc__)
         sys.exit(2)
     src, carpeta, nombre = args
-    if es_combo:
+    if es_rubro:
+        out = antojo(combo(nombre, src))
+    elif es_combo:
         # `src` es la carpeta `assets/` del repositorio de Fluent.
         compuesta = combo(nombre, src)
         out = puerta(compuesta) if es_puerta else categoria_de(compuesta)
@@ -252,8 +303,9 @@ def main() -> None:
         out = antojo(src)
     else:
         out = puerta(src) if es_puerta else categoria(src)
-    # La puerta se pinta a 64 lógicos; el antojo, a 52; la categoría, a 44.
-    base = 64 if es_puerta else 56 if es_antojo else 48
+    # La puerta se pinta a 84 lógicos; el antojo, a 52; la categoría, a 44; el
+    # tipo de local, hasta 88.
+    base = 88 if es_rubro else 96 if es_puerta else 56 if es_antojo else 48
     for sub, f in (('', 1), ('2.0x', 2), ('3.0x', 3)):
         d = os.path.join(carpeta, sub)
         os.makedirs(d, exist_ok=True)

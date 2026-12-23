@@ -27,6 +27,10 @@ extension BusinessCategoryVisuals on BusinessCategory {
     }
   }
 
+  /// La escena 3D del rubro (`tools/procesar-ilustraciones-3d.py --rubro`).
+  /// El archivo se llama como el valor del enum; una prueba exige que exista.
+  String get ilustracion => 'assets/rubros/$name.png';
+
   Color get color {
     switch (this) {
       case BusinessCategory.restaurant:

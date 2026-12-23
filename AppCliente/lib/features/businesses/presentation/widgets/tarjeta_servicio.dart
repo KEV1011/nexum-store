@@ -11,12 +11,11 @@ import 'package:nexum_client/app/theme/zipa_tokens.dart';
 /// nada. Por eso el color sigue acotado al tinte de la categoría y el verde de
 /// marca no aparece: eso no cambia.
 ///
-/// Lo que sí cambió: eran cuatro cajas blancas idénticas con un borde de un
-/// pelo, y de lejos la home se leía como un formulario. Ahora cada puerta
-/// tiene cuerpo —un velo de su propio tinte y el cuadro del icono con
-/// volumen— sin salirse de la paleta.
+/// Lo que sí cambió: la puerta es su ILUSTRACIÓN, grande y centrada sobre el
+/// tinte, con el nombre debajo (el estilo que pidió el equipo, referencia: la
+/// home de Rappi). Encerrada en un cuadro de 54 se veía como un icono.
 ///
-/// Dentro del cuadro va una ILUSTRACIÓN a color, no el glifo pintado. Se
+/// Va una ilustración a color, no el glifo pintado. Se
 /// empezó con todo dibujado a mano para no depender de archivos, y el glifo
 /// sigue ahí como respaldo, pero en pantalla un taxi ilustrado se reconoce
 /// antes que una silueta de un solo tono y comunica a qué huele cada puerta.
@@ -105,7 +104,7 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
       curve: Curves.easeOut,
       child: Material(
         color: context.zSuperficie,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(24),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () {
@@ -117,22 +116,12 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
           onTapUp: (_) => setState(() => _pulsada = false),
           child: Ink(
             decoration: BoxDecoration(
-              // Velo diagonal del propio tinte: separa una puerta de otra sin
-              // que ninguna grite. Muy bajo a propósito — al 4 % se nota que
-              // la tarjeta tiene temperatura, al 15 % vuelve el degradado a
-              // sangre que ya se había retirado.
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  fondoIcono.withValues(alpha: oscuro ? 0.30 : 0.42),
-                  context.zSuperficie,
-                ],
+              // Plana y del tinte de su puerta, sin borde ni degradado: el
+              // color separa una de otra y la ilustración es la que destaca.
+              color: Color.alphaBlend(
+                fondoIcono.withValues(alpha: oscuro ? 0.85 : 0.70),
+                context.zSuperficie,
               ),
-              // Borde de un pelo en vez de sombra: separa de la superficie sin
-              // levantar la tarjeta, que es lo que hacía que la home pareciera
-              // un montón de cajas flotando.
-              border: Border.all(color: context.zBorde),
             ),
             // Sin marca de agua. Se probó un glifo enorme y casi transparente
             // asomando por la esquina y en pantalla NO se lee como decoración:
@@ -141,33 +130,31 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
             // resta más de lo que suma, y el velo del tinte ya da el cuerpo
             // que buscaba.
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
               child: Flex(
                 // Apilada en media fila; en línea cuando ocupa el ancho
                 // entero, donde una columna dejaría la mitad derecha vacía.
                 direction: widget.ancha ? Axis.horizontal : Axis.vertical,
                 crossAxisAlignment: widget.ancha
                     ? CrossAxisAlignment.center
-                    : CrossAxisAlignment.start,
+                    : CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Apilada, «Pronto» va arriba a la derecha, al lado del
                   // cuadro: en la fila del título le robaba el sitio y
                   // «Intermunicipal» salía cortado en «Intermuni…».
                   if (pronto && !widget.ancha)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    Stack(
                       children: [
                         _cuadro(fondoIcono, glifo),
-                        const Spacer(),
-                        const _Pronto(),
+                        const Positioned(top: 0, right: 0, child: _Pronto()),
                       ],
                     )
                   else
                     _cuadro(fondoIcono, glifo),
                   SizedBox(
                     width: widget.ancha ? 14 : 0,
-                    height: widget.ancha ? 0 : 12,
+                    height: widget.ancha ? 0 : 8,
                   ),
                   // Ancha: el texto se lleva el resto de la fila. Sin el
                   // Expanded, un subtítulo largo desbordaría en vez de
@@ -175,7 +162,9 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
                   _envolver(
                     ancha: widget.ancha,
                     hijo: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: widget.ancha
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         // El título va en `Flexible` porque dentro de un `Row`
@@ -186,6 +175,9 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
                         // `tarjeta_servicio_test` con un desborde de 1,8 px en
                         // la tarjeta estrecha.
                         Row(
+                          mainAxisAlignment: widget.ancha
+                              ? MainAxisAlignment.start
+                              : MainAxisAlignment.center,
                           children: [
                             Flexible(
                               child: Text(
@@ -230,13 +222,41 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
   }
 
   Widget _cuadro(Color fondoIcono, Color glifo) {
+    // Media fila: la ilustración es lo que se ve de la puerta y va grande y
+    // sin recuadro, sobre el tinte. Encerrada en un cuadro de 54 se leía como
+    // un icono de ajustes. En la forma ancha sí va en su cuadro, al lado del
+    // texto.
+    final grande = !widget.ancha;
+    final respaldo = Transform.scale(
+      scale: grande ? 2 : 1.45,
+      child: ZipaIcon(widget.icono, color: glifo),
+    );
+    final dibujo = widget.ilustracion == null
+        ? respaldo
+        // `errorBuilder` vuelve al glifo si el archivo falta — una puerta sin
+        // icono en la primera pantalla es peor que un icono monocromo.
+        : Image.asset(
+            widget.ilustracion!,
+            // Con alto: sin él la imagen se queda en su tamaño propio (64).
+            height: grande ? 84 : null,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => respaldo,
+          );
+    if (grande) {
+      return SizedBox(
+        height: 84,
+        width: double.infinity,
+        child: Opacity(
+          opacity: widget.proximamente ? 0.55 : 1,
+          child: Center(child: dibujo),
+        ),
+      );
+    }
     return Container(
       width: 54,
       height: 54,
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        // El cuadro con volumen: el mismo tinte, más denso
-        // arriba. Es lo que lo despega del velo de la tarjeta,
-        // que ahora es del mismo color.
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -245,33 +265,7 @@ class _TarjetaServicioState extends State<TarjetaServicio> {
         borderRadius: BorderRadius.circular(16),
       ),
       alignment: Alignment.center,
-      // Con ilustración: entra casi llenando el cuadro, porque
-      // un dibujo a color reducido a un tercio se convierte en
-      // una mancha. `errorBuilder` vuelve al glifo si el archivo
-      // falta — una puerta sin icono en la primera pantalla es
-      // peor que un icono monocromo.
-      //
-      // Sin ella: el glifo agrandado dentro del cuadro. A 20 px
-      // en un cuadro de 54 ocupaba poco más de un tercio y las
-      // puertas se leían flojas. Se escala desde el tamaño del
-      // catálogo en vez de añadir una medida a `ZipaIconSize`,
-      // que tiene dos y una prueba lo vigila.
-      child: widget.ilustracion != null
-          ? Padding(
-              padding: const EdgeInsets.all(3),
-              child: Image.asset(
-                widget.ilustracion!,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => Transform.scale(
-                  scale: 1.45,
-                  child: ZipaIcon(widget.icono, color: glifo),
-                ),
-              ),
-            )
-          : Transform.scale(
-              scale: 1.45,
-              child: ZipaIcon(widget.icono, color: glifo),
-            ),
+      child: dibujo,
     );
   }
 
