@@ -16,7 +16,7 @@ import 'package:nexum_client/shared/widgets/map_location_picker.dart';
 class AddressAutocompleteField extends ConsumerStatefulWidget {
   const AddressAutocompleteField({
     required this.controller,
-    required this.label,
+    this.label,
     required this.hint,
     required this.requiredField,
     this.onPlaceSelected,
@@ -29,7 +29,9 @@ class AddressAutocompleteField extends ConsumerStatefulWidget {
   });
 
   final TextEditingController controller;
-  final String label;
+  /// Sin ella cuando la pantalla ya lo pregunta en un título encima: repetido, el
+  /// rótulo flota sobre el borde del campo.
+  final String? label;
   final String hint;
   final bool requiredField;
 
@@ -153,7 +155,7 @@ class _AddressAutocompleteFieldState
     final s = widget.sesgo;
     final picked = await MapLocationPicker.show(
       context,
-      title: widget.label,
+      title: widget.label ?? 'Marca el punto',
       // Con sesgo, el mapa abre en ESA ciudad. Abrirlo en Pamplona para
       // marcar un punto en Bucaramanga obliga a arrastrar medio país.
       initial: _puntoActual,

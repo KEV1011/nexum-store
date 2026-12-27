@@ -79,6 +79,7 @@ class DriverInfoCard extends StatelessWidget {
     this.esEntrega = false,
     this.subtitle,
     this.actions = const [],
+    this.contacto,
     this.palette,
     this.onTap,
   });
@@ -138,6 +139,10 @@ class DriverInfoCard extends StatelessWidget {
 
   /// Botones a la derecha del nombre: chat, contacto seguro, llamar…
   final List<Widget> actions;
+
+  /// El renglón de escribir y llamar, a todo lo ancho y al final de la ficha.
+  /// Como botones a la derecha del nombre, lo cortaban.
+  final Widget? contacto;
 
   bool get _hasVehicle => plate != null || vehicleDescription != null;
 
@@ -222,6 +227,10 @@ class DriverInfoCard extends StatelessWidget {
               esEntrega: esEntrega,
               palette: p,
             ),
+          ],
+          if (contacto != null) ...[
+            const SizedBox(height: 14),
+            contacto!,
           ],
         ],
       ),

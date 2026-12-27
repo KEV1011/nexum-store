@@ -20,11 +20,16 @@ class TripChatScreen extends StatefulWidget {
     required this.tripId,
     required this.peerName,
     this.passengerId,
+    this.onLlamar,
     super.key,
   });
 
   final String tripId;
   final String peerName;
+
+  /// Llamar desde el propio chat. Nulo donde no hay a quién llamar (el chat de
+  /// grupo del viaje por puestos).
+  final VoidCallback? onLlamar;
 
   /// Sin id de pasajero la hoja de reporte no ofrece bloquear: bloquear «a
   /// nadie» no evitaría nada, y una casilla que no hace nada es peor que no
@@ -232,6 +237,12 @@ class _TripChatScreenState extends State<TripChatScreen> {
         elevation: 0,
         title: Text(widget.peerName),
         actions: [
+          if (widget.onLlamar != null)
+            IconButton(
+              icon: const Icon(Icons.call_rounded),
+              tooltip: 'Llamar',
+              onPressed: widget.onLlamar,
+            ),
           // El botón va donde está el contenido. Un ajuste escondido en el
           // perfil no lo encuentra quien acaba de recibir algo que no debería,
           // y tampoco lo encuentra la revisión de la tienda.

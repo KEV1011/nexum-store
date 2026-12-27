@@ -44,6 +44,8 @@ import 'package:nexum_driver/shared/services/location_service.dart';
 import 'package:nexum_driver/shared/services/proof_upload.dart';
 import 'package:nexum_driver/shared/services/route_service.dart';
 import 'package:nexum_driver/shared/services/trip_completion.dart';
+import 'package:nexum_driver/features/active_trip/presentation/widgets/acciones_servicio.dart';
+import 'package:nexum_driver/shared/widgets/barra_contacto.dart';
 import 'package:nexum_driver/shared/widgets/llamar_en_servicio.dart';
 import 'package:nexum_driver/features/profile_verification/presentation/providers/driver_profile_provider.dart';
 import 'package:nexum_driver/shared/widgets/custody_pin_dialog.dart';
@@ -690,7 +692,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
 
   /// Sin GPS se dice que falta la señal, no un número de relleno: un «0 min»
   /// o un «--» se leen como que la app se rompió.
-  String get _etaLabel => _etaMin == null ? 'Buscando señal' : '$_etaMin min';
+  String get _etaLabel => _etaMin == null ? 'Sin GPS' : '$_etaMin min';
 
   /// Rojo cuando está al llegar, ámbar cuando falta poco, y el color del
   /// servicio el resto del tiempo. Sin posición se queda en el del servicio:
@@ -811,19 +813,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
           children: [
             _buildMap(trip, serviceType),
             _buildTopBar(trip, serviceType),
-            _buildNavegarPill(trip, serviceType),
             if (_otros.isNotEmpty) _buildPedidosEnCursoPill(),
-            if (trip.request.errand != null)
-              _buildVerEncargoPill(
-                trip.request,
-                top: _otros.isNotEmpty ? 162 : 112,
-              ),
-            _buildLlamarPill(
-              trip.request,
-              top: 112.0 +
-                  (_otros.isNotEmpty ? 50 : 0) +
-                  (trip.request.errand != null ? 50 : 0),
-            ),
             if (!_origenRealDeRuta) const _BuscandoSenalGps(),
             if (_ofertaSiguiente != null)
               SiguienteViajeCard(
@@ -1038,9 +1028,8 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
 
   // ── Navegar: traspaso a Waze / Google Maps ───────────────────────────────
   //
-  // Va flotando sobre el mapa y no dentro de la tarjeta de abajo porque tiene
-  // que estar a un toque en CUALQUIER fase: quien lo busca va conduciendo.
-  // Antes no existía y el conductor copiaba la dirección a mano.
+  // Va en la fila de acciones del panel, que está a la vista en CUALQUIER fase:
+  // quien lo busca va conduciendo.
 
   /// A dónde toca ir AHORA. Mismo criterio que usa el trazado de la ruta: con
   /// el pasajero a bordo, el destino; antes, la recogida.
@@ -1055,12 +1044,13 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     );
   }
 
-  /// «Tus encargos (N)»: debajo de la de navegar, en la misma franja libre.
+  /// «Tus encargos (N)»: lo único que flota sobre el mapa, y solo si lleva más
+  /// de uno. No va en el panel porque no es de ESTE servicio.
   /// Cuenta el que está en pantalla y los demás que lleva.
   Widget _buildPedidosEnCursoPill() {
     final n = _otros.length + 1;
     return Positioned(
-      top: MediaQuery.of(context).padding.top + 112,
+      top: MediaQuery.of(context).padding.top + 62,
       left: AppConstants.spacingM,
       child: Material(
         color: AppColors.primary,
@@ -1092,140 +1082,74 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     );
   }
 
-  /// «Llamar»: con palabra y no solo un icono, porque se busca de afán —en la
-  /// puerta, sin que nadie baje—. Va en la franja libre, en cualquier fase.
-  Widget _buildLlamarPill(TripRequestEntity request, {required double top}) {
-    return Positioned(
-      top: MediaQuery.of(context).padding.top + top,
-      left: AppConstants.spacingM,
-      child: Material(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(24),
-        elevation: 4,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(24),
-          onTap: () => llamarEnServicio(context, request),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.call_rounded, size: 18, color: textoSobreMarca),
-                SizedBox(width: 6),
-                Text(
-                  'Llamar',
-                  style: TextStyle(
-                    color: textoSobreMarca,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// «Ver pedido» / «Lista de compra»: lo que hay que recoger o comprar.
-  ///
-  /// Antes solo se veía en la oferta; al aceptar desaparecía y el repartidor
-  /// llegaba al mostrador sin poder consultar qué pedir. Flota sobre el mapa,
-  /// en la misma franja que «Navegar», para estar a un toque en cualquier
-  /// fase y no alargar la tarjeta de abajo con una lista que puede ser larga.
-  Widget _buildVerEncargoPill(
-    TripRequestEntity request, {
-    required double top,
-  }) {
-    final errand = request.errand!;
-    return Positioned(
-      top: MediaQuery.of(context).padding.top + top,
-      left: AppConstants.spacingM,
-      child: Material(
-        color: AppColors.textPrimary,
-        borderRadius: BorderRadius.circular(24),
-        elevation: 4,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(24),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            mostrarDetalleEncargo(context, errand);
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  request.isOrder
-                      ? Icons.receipt_long_rounded
-                      : Icons.shopping_cart_rounded,
-                  size: 18,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  request.isOrder ? 'Ver pedido' : 'Lista de compra',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavegarPill(ActiveTripEntity trip, ServiceType serviceType) {
-    final destino = _destinoActual(trip);
-    // Sin coordenadas no se ofrece el botón, en vez de ofrecerlo y fallar.
-    if (!destino.esValido) return const SizedBox.shrink();
+  /// El contacto y lo que se puede hacer en este servicio, para el panel.
+  Widget _acciones(ActiveTripEntity trip) {
+    final r = trip.request;
+    final errand = r.errand;
+    // Sin coordenadas no se ofrece navegar, en vez de ofrecerlo y fallar.
     // Tampoco hacia una recogida sin punto: llevaría a un sitio inventado.
-    if (!trip.isInProgress && trip.request.recogidaSinPunto) {
-      return const SizedBox.shrink();
-    }
-    final aRecoger = !trip.isInProgress;
-
-    // A la IZQUIERDA, no a la derecha.
-    //
-    // A la derecha caía justo debajo del chat y del SOS, y encima del propio
-    // vehículo del conductor — que en el mapa vive cerca del borde superior
-    // mientras sube por la ruta. Tapaba lo único que él necesita ver y además
-    // el texto llegaba pegado al borde de la pantalla. La franja de la
-    // izquierda, bajo el avatar, está libre en todos los estados.
-    return Positioned(
-      top: MediaQuery.of(context).padding.top + 62,
-      left: AppConstants.spacingM,
-      child: Material(
-        color: AppColors.textPrimary,
-        borderRadius: BorderRadius.circular(24),
-        elevation: 4,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(24),
-          onTap: () => _navegar(trip),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.navigation_rounded, size: 18, color: serviceType.color),
-                const SizedBox(width: 6),
-                Text(
-                  aRecoger ? 'Navegar a recogida' : 'Navegar al destino',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
+    // Y ya en el sitio, navegar a donde se está no sirve de nada.
+    final navegable = _destinoActual(trip).esValido &&
+        (trip.isInProgress || (trip.isToPickup && !r.recogidaSinPunto));
+    final aDonde = trip.isInProgress ? 'al destino' : 'a la recogida';
+    return AccionesServicio(
+      contacto: BarraContacto(
+        // En un PEDIDO `passenger` es el negocio (así lo arma la oferta), pero
+        // el chat es con quien recibe: ahí va «al cliente».
+        texto: r.isOrder || r.isErrand
+            ? 'Escríbele al cliente'
+            : 'Escríbele a ${r.passenger.firstName}',
+        noLeidos: _unreadChat,
+        onEscribir: () => _abrirChat(r),
+        onLlamar: () => llamarEnServicio(context, r),
+      ),
+      acciones: [
+        if (navegable)
+          AccionServicio(
+            icono: Icons.navigation_rounded,
+            // Sola en la fila sobra sitio para decir a dónde.
+            texto: errand == null ? 'Navegar $aDonde' : 'Navegar',
+            detalle: 'Navegar $aDonde',
+            onTap: () => _navegar(trip),
           ),
+        if (errand != null) ...[
+          // Lo que hay que recoger o comprar: solo se veía en la oferta, y el
+          // repartidor llegaba al mostrador sin poder consultarlo.
+          AccionServicio(
+            icono: r.isOrder
+                ? Icons.receipt_long_rounded
+                : Icons.shopping_cart_rounded,
+            texto: r.isOrder ? 'Pedido' : 'Lista',
+            detalle: r.isOrder ? 'Ver pedido' : 'Ver lista de compra',
+            onTap: () {
+              HapticFeedback.selectionClick();
+              mostrarDetalleEncargo(context, errand);
+            },
+          ),
+          // «Entrego en X minutos». En una compra a un local que no está
+          // conectado, el único que sabe cuánto falta es quien ve la fila.
+          AccionServicio(
+            icono: Icons.schedule_rounded,
+            texto: 'Tiempo',
+            detalle: 'Avisar en cuánto entregas',
+            onTap: () => _preguntarEta(trip),
+          ),
+        ],
+      ],
+    );
+  }
+
+  void _abrirChat(TripRequestEntity r) {
+    setState(() => _unreadChat = 0);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TripChatScreen(
+          // El id del SERVICIO: en un pedido es el del pedido, en un viaje y en
+          // un mandado el de la solicitud.
+          tripId: r.orderId ?? r.id,
+          peerName: r.isOrder ? 'Cliente' : r.passenger.name,
+          passengerId: r.passenger.id,
+          onLlamar: () => llamarEnServicio(context, r),
         ),
       ),
     );
@@ -1244,7 +1168,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
   Widget? _buildRecentFab(ActiveTripEntity trip, ServiceType serviceType) {
     if (_autoFollow) return null;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 220),
+      padding: const EdgeInsets.only(bottom: 72),
       child: FloatingActionButton.small(
         onPressed: () => _recenter(trip),
         backgroundColor: Colors.white,
@@ -1307,7 +1231,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
               Expanded(
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: AppConstants.spacingM,
+                    horizontal: 10,
                     vertical: AppConstants.spacingS,
                   ),
                   decoration: BoxDecoration(
@@ -1400,86 +1324,6 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
 
               const SizedBox(width: AppConstants.spacingS),
 
-              // Chat — visible durante todo el servicio, sea viaje, pedido o
-              // mandado.
-              //
-              // Antes estaba cerrado a pedidos y mandados con un comentario que
-              // decía que «no usan el chat de viaje». Dejó de ser cierto cuando
-              // `_assertParticipant` del backend pasó a autorizar Trip, Errand
-              // U Order: el historial, el texto y la foto funcionan con
-              // cualquiera de los tres ids. Era una capacidad construida sin
-              // puerta.
-              ...[
-                Badge(
-                  isLabelVisible: _unreadChat > 0,
-                  label: Text('$_unreadChat'),
-                  child: Material(
-                    color: AppColors.primary,
-                    elevation: 4,
-                    shadowColor: AppColors.shadow,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      onTap: () {
-                        setState(() => _unreadChat = 0);
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => TripChatScreen(
-                              // El id del SERVICIO: en un pedido es el del
-                              // pedido, en un viaje y en un mandado el de la
-                              // solicitud. Es el mismo que el backend resuelve
-                              // contra Trip, Errand u Order.
-                              tripId: trip.request.orderId ?? trip.request.id,
-                              // En un PEDIDO `passenger` es el negocio (así lo
-                              // arma la oferta), pero el chat es con quien
-                              // recibe: poner ahí el nombre del local sería un
-                              // dato falso, no uno que falta.
-                              peerName: trip.request.isOrder
-                                  ? 'Cliente'
-                                  : trip.request.passenger.name,
-                              passengerId: trip.request.passenger.id,
-                            ),
-                          ),
-                        );
-                      },
-                      customBorder: const CircleBorder(),
-                      child: const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: Icon(Icons.chat_bubble_rounded,
-                            size: 24, color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppConstants.spacingS),
-              ],
-
-              // «Entrego en X minutos», en mandados y pedidos (la oferta de un
-              // pedido también lleva `errand`, así que `isErrand` es cierto en
-              // los dos; la ruta se elige al enviar).
-              //
-              // En una compra a un local que no está conectado no hay cocina
-              // que declare un tiempo ni ruta que medir hasta que la compra
-              // empiece: el cliente no tenía NINGUNA forma de saber cuánto
-              // falta. El único que lo sabe es quien está viendo la fila.
-              if (trip.request.isErrand) ...[
-                Material(
-                  color: AppColors.warning,
-                  elevation: 4,
-                  shadowColor: AppColors.shadow,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    onTap: () => _preguntarEta(trip),
-                    customBorder: const CircleBorder(),
-                    child: const Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Icon(Icons.schedule_rounded,
-                          size: 24, color: Colors.white),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppConstants.spacingS),
-              ],
-
               // SOS — emergency, accessible throughout the active trip.
               Material(
                 color: AppColors.error,
@@ -1566,25 +1410,29 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
   }
 
   String _statusLabel(ActiveTripEntity trip) {
-    final workMode = _deliveryWorkMode(trip.request);
+    // Un pedido también trae `errand`: aquí se mira PRIMERO si es pedido, o la
+    // píldora decía «mandado» llevando un pedido.
+    final workMode = trip.request.isOrder
+        ? WorkMode.pedido
+        : _deliveryWorkMode(trip.request);
     return switch (trip.state) {
       ActiveTripState.toPickup => switch (workMode) {
-          WorkMode.pedido => 'Yendo al restaurante',
-          WorkMode.paquete => 'Yendo a recoger el paquete',
-          WorkMode.mandado => 'Yendo a realizar el mandado',
-          WorkMode.pasajero => 'Yendo al pasajero',
+          WorkMode.pedido => 'Vas al local',
+          WorkMode.paquete => 'Vas por el paquete',
+          WorkMode.mandado => 'Vas por el mandado',
+          WorkMode.pasajero => 'Vas por el pasajero',
         },
       ActiveTripState.waiting => switch (workMode) {
-          WorkMode.pedido => 'En el local · recoge el pedido',
-          WorkMode.paquete => 'Recogiendo el paquete',
-          WorkMode.mandado => 'Realizando el mandado',
+          WorkMode.pedido => 'Recoge el pedido',
+          WorkMode.paquete => 'Recoge el paquete',
+          WorkMode.mandado => 'Haciendo el mandado',
           WorkMode.pasajero => 'Esperando pasajero',
         },
       ActiveTripState.inProgress => switch (workMode) {
-          WorkMode.pedido => 'Entregando el pedido',
-          WorkMode.paquete => 'Entregando el paquete',
-          WorkMode.mandado => 'Entregando el mandado',
-          WorkMode.pasajero => 'En camino al destino',
+          WorkMode.pedido => 'Llevando el pedido',
+          WorkMode.paquete => 'Llevando el paquete',
+          WorkMode.mandado => 'Llevando el mandado',
+          WorkMode.pasajero => 'Camino al destino',
         },
     };
   }
@@ -1601,19 +1449,22 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
           trip: trip,
           routeProgress: _routeProgress,
           isEnvios: isDelivery,
+          acciones: _acciones(trip),
           onArrived: _isLoading ? null : _handleArrived,
           onCancelled: _handleCancelled,
         ),
       ActiveTripState.waiting => WaitingPassengerCard(
           trip: trip,
           isEnvios: isDelivery,
-          isMandado: trip.request.isErrand,
+          isMandado: trip.request.isErrand && !trip.request.isOrder,
+          acciones: _acciones(trip),
           onStartTrip: isDelivery || _isLoading ? null : _handleStartTrip,
           onPickupConfirm: isDelivery && !_isLoading ? _handlePickupConfirm : null,
         ),
       ActiveTripState.inProgress => TripInProgressCard(
           trip: trip,
           routeProgress: _routeProgress,
+          acciones: _acciones(trip),
           onFinishTrip: _isLoading ? null : _handleFinishTrip,
         ),
     };

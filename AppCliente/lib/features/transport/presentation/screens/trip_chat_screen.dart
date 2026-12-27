@@ -20,11 +20,16 @@ class TripChatScreen extends ConsumerStatefulWidget {
     required this.tripId,
     required this.peerName,
     this.miId,
+    this.onLlamar,
     super.key,
   });
 
   final String tripId;
   final String peerName;
+
+  /// Llamar desde el propio chat. Nulo donde no hay a quién llamar (el chat de
+  /// grupo del viaje por puestos).
+  final VoidCallback? onLlamar;
 
   /// Su propio id, SOLO en el chat de grupo del viaje por puestos: ahí varios
   /// pasajeros escriben con el rol «client», y sin el id se pintarían como
@@ -244,6 +249,12 @@ class _TripChatScreenState extends ConsumerState<TripChatScreen> {
         elevation: 0,
         title: Text(widget.peerName),
         actions: [
+          if (widget.onLlamar != null)
+            IconButton(
+              icon: const Icon(Icons.call_rounded),
+              tooltip: 'Llamar',
+              onPressed: widget.onLlamar,
+            ),
           // El botón va AQUÍ, en la pantalla del chat, y no escondido en los
           // ajustes de la cuenta: es donde está el contenido y donde lo busca
           // quien acaba de recibir algo que no debería.

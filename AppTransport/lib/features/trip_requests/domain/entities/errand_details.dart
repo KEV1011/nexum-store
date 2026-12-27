@@ -75,5 +75,13 @@ class ErrandDetails {
   /// «Otro», que no le dice nada al repartidor.
   final String? titulo;
 
+  static final _compraEn = RegExp(r'^Compra en (.+?):?$');
+
+  /// A dónde va: el local de una compra («Compra en BETO:») o de qué es el
+  /// mandado. La tarjeta decía «Cliente» con el icono de una tienda.
+  String get tituloDeRecogida =>
+      _compraEn.firstMatch(description.split('\n').first.trim())?.group(1) ??
+      'Mandado · ${category.label}';
+
   bool get hasBudget => purchaseBudget != null && purchaseBudget! > 0;
 }

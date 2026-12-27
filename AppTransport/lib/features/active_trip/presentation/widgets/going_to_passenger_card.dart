@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:nexum_driver/shared/widgets/llamar_en_servicio.dart';
 import 'package:nexum_driver/shared/widgets/nota_del_pasajero.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nexum_driver/app/theme/app_colors.dart';
 import 'package:nexum_driver/app/theme/adaptive_colors.dart';
 import 'package:nexum_driver/core/constants/app_constants.dart';
 import 'package:nexum_driver/features/active_trip/domain/entities/active_trip_entity.dart';
-import 'package:nexum_driver/features/active_trip/presentation/screens/trip_chat_screen.dart';
 import 'package:nexum_driver/features/trip_requests/domain/entities/passenger_entity.dart';
 import 'package:nexum_driver/app/theme/contraste.dart';
 
@@ -18,6 +16,7 @@ class GoingToPassengerCard extends ConsumerWidget {
   const GoingToPassengerCard({
     super.key,
     required this.trip,
+    required this.acciones,
     this.routeProgress = 0.0,
     this.isEnvios = false,
     this.onArrived,
@@ -25,10 +24,15 @@ class GoingToPassengerCard extends ConsumerWidget {
   });
 
   final ActiveTripEntity trip;
+
+  /// Contacto y acciones del servicio (ver `acciones_servicio.dart`).
+  final Widget acciones;
   final double routeProgress;
   final bool isEnvios;
   final VoidCallback? onArrived;
   final VoidCallback? onCancelled;
+
+  String get _que => isEnvios ? 'entrega' : 'viaje';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -59,50 +63,23 @@ class GoingToPassengerCard extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Drag handle ──────────────────────────────────────────────────
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: AppConstants.spacingM),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-
           // ── Route progress bar ───────────────────────────────────────────
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.0, end: routeProgress),
             duration: const Duration(milliseconds: 700),
             curve: Curves.easeOut,
-            builder: (_, value, __) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: value,
-                    backgroundColor: context.outlineColor,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      isEnvios
-                          ? AppColors.serviceEnvios
-                          : AppColors.pickupMarker,
-                    ),
-                    minHeight: 5,
-                  ),
+            builder: (_, value, __) => ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: value,
+                semanticsLabel:
+                    isEnvios ? 'Avance hacia el local' : 'Avance hacia el pasajero',
+                backgroundColor: context.outlineColor,
+                valueColor: const AlwaysStoppedAnimation<Color>(
+                  AppColors.primary,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '${(value * 100).round()}% hacia '
-                  '${isEnvios ? 'el local' : 'el pasajero'}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: context.textSecondaryColor,
-                  ),
-                ),
-              ],
+                minHeight: 4,
+              ),
             ),
           ),
 
@@ -115,20 +92,10 @@ class GoingToPassengerCard extends ConsumerWidget {
             _PassengerInfo(
               passenger: passenger,
               theme: theme,
-              onCall: () => llamarEnServicio(context, trip.request),
-              onMessage: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => TripChatScreen(
-                    tripId: trip.request.id,
-                    peerName: passenger.name,
-                    passengerId: passenger.id,
-                  ),
-                ),
-              ),
             ),
 
           const SizedBox(height: AppConstants.spacingM),
-          const Divider(color: AppColors.divider, height: 1),
+          acciones,
           const SizedBox(height: AppConstants.spacingM),
 
           // Lo que el pasajero escribió para encontrarlo. Va encima de la
@@ -140,16 +107,13 @@ class GoingToPassengerCard extends ConsumerWidget {
           ],
 
           // ── Pickup address ───────────────────────────────────────────────
+          if (!isEnvios) ...[
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                isEnvios
-                    ? Icons.storefront_rounded
-                    : Icons.radio_button_checked,
-                color: isEnvios
-                    ? AppColors.serviceEnvios
-                    : AppColors.primary,
+              const Icon(
+                Icons.radio_button_checked,
+                color: AppColors.primary,
                 size: 20,
               ),
               const SizedBox(width: AppConstants.spacingS),
@@ -158,9 +122,7 @@ class GoingToPassengerCard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isEnvios
-                          ? 'Dirección del local'
-                          : 'Punto de recogida',
+                      'Punto de recogida',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: context.textSecondaryColor,
                         letterSpacing: 0.5,
@@ -188,8 +150,8 @@ class GoingToPassengerCard extends ConsumerWidget {
               ),
             ],
           ),
-
-          const SizedBox(height: AppConstants.spacingM),
+          const SizedBox(height: AppConstants.spacingS),
+          ],
 
           // ── Cancel button (text) ─────────────────────────────────────────
           Center(
@@ -198,9 +160,9 @@ class GoingToPassengerCard extends ConsumerWidget {
               style: TextButton.styleFrom(
                 foregroundColor: AppColors.error,
               ),
-              child: const Text(
-                'Cancelar viaje',
-                style: TextStyle(
+              child: Text(
+                'Cancelar $_que',
+                style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: 14,
                 ),
@@ -213,7 +175,7 @@ class GoingToPassengerCard extends ConsumerWidget {
           // ── CTA ──────────────────────────────────────────────────────────
           SizedBox(
             width: double.infinity,
-            height: 56,
+            height: 52,
             child: ElevatedButton.icon(
               onPressed: onArrived,
               icon: Icon(
@@ -223,12 +185,8 @@ class GoingToPassengerCard extends ConsumerWidget {
                 size: 20,
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: isEnvios
-                    ? AppColors.serviceEnvios
-                    : AppColors.primary,
-                foregroundColor: colorDeTextoSobre(isEnvios
-                    ? AppColors.serviceEnvios
-                    : AppColors.primary),
+                backgroundColor: AppColors.primary,
+                foregroundColor: colorDeTextoSobre(AppColors.primary),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(
                     AppConstants.radiusMedium,
@@ -257,7 +215,7 @@ class GoingToPassengerCard extends ConsumerWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('¿Cancelar viaje?'),
+        title: Text('¿Cancelar $_que?'),
         content: const Text(
           'Si cancelas, la solicitud será devuelta y podrías recibir una penalización.',
         ),
@@ -287,8 +245,6 @@ class _PassengerInfo extends StatelessWidget {
   const _PassengerInfo({
     required this.passenger,
     required this.theme,
-    required this.onCall,
-    required this.onMessage,
   });
 
   /// Tipado de verdad: era `dynamic`, y por eso el compilador no pudo
@@ -297,15 +253,13 @@ class _PassengerInfo extends StatelessWidget {
   /// `PassengerEntity` (name, firstName, rating).
   final PassengerEntity passenger;
   final ThemeData theme;
-  final VoidCallback onCall;
-  final VoidCallback onMessage;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
         CircleAvatar(
-          radius: 24,
+          radius: 20,
           backgroundColor:
               AppColors.primary.withValues(alpha: 0.15),
           child: Text(
@@ -315,7 +269,7 @@ class _PassengerInfo extends StatelessWidget {
                 : 'P',
             style: const TextStyle(
               color: AppColors.primary,
-              fontSize: 20,
+              fontSize: 16,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -355,19 +309,6 @@ class _PassengerInfo extends StatelessWidget {
             ],
           ),
         ),
-        _ActionButton(
-          icon: Icons.phone_outlined,
-          color: AppColors.primary,
-          tooltip: 'Llamar',
-          onTap: onCall,
-        ),
-        const SizedBox(width: AppConstants.spacingS),
-        _ActionButton(
-          icon: Icons.chat_bubble_outline_rounded,
-          color: AppColors.info,
-          tooltip: 'Mensajes',
-          onTap: onMessage,
-        ),
       ],
     );
   }
@@ -386,12 +327,13 @@ class _EnviosPickupInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const accent = AppColors.serviceEnvios;
+    const accent = AppColors.primary;
+    final origen = trip.request.origin;
     return Row(
       children: [
         Container(
-          width: 48,
-          height: 48,
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
             color: accent.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(12),
@@ -399,7 +341,7 @@ class _EnviosPickupInfo extends StatelessWidget {
           child: const Icon(
             Icons.storefront_rounded,
             color: accent,
-            size: 24,
+            size: 20,
           ),
         ),
         const SizedBox(width: AppConstants.spacingM),
@@ -408,7 +350,10 @@ class _EnviosPickupInfo extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                trip.request.passenger.name,
+                // En un pedido `passenger` ya es el negocio.
+                trip.request.isErrand && !trip.request.isOrder
+                    ? trip.request.errand!.tituloDeRecogida
+                    : trip.request.passenger.name,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: context.textPrimaryColor,
@@ -417,66 +362,23 @@ class _EnviosPickupInfo extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 2),
-              Row(
-                children: [
-                  Icon(
-                    Icons.inventory_2_outlined,
-                    size: 13,
-                    color: context.textSecondaryColor,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Al llegar: fotografía el pedido',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      // El verde de envíos es casi negro: sobre la tarjeta
-                      // oscura la instrucción no se leía.
-                      color: context.textPrimaryColor,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 11.5,
-                    ),
-                  ),
-                ],
+              // La dirección aquí y no en un bloque aparte: es una sola cosa,
+              // «a dónde voy».
+              Text(
+                origen.reference == null
+                    ? origen.address
+                    : '${origen.address} · ${origen.reference}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: context.textSecondaryColor,
+                  fontSize: 13,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
         ),
       ],
-    );
-  }
-}
-
-// ── _ActionButton ─────────────────────────────────────────────────────────────
-
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
-    required this.icon,
-    required this.color,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppConstants.radiusCircular),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, color: color, size: 22),
-        ),
-      ),
     );
   }
 }
