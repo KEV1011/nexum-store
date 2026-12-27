@@ -1,6 +1,8 @@
 import { prisma } from '../lib/prisma';
 import { INTERCITY_CITY_COORDS, registerMunicipalityCoords } from '../config/constants';
 import { saneaTasa } from '../lib/comision';
+import { registrarTarifasDeCiudades, sanearTarifas, type TarifasCiudad } from '../lib/tarifas-ciudad';
+import { leerSectores, leerTramos, TRAMOS_POR_DEFECTO } from '../lib/tarifa-domicilio-distancia';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Municipios a los que se puede viajar.
@@ -20,6 +22,8 @@ export interface MunicipalityDTO {
   zone: string | null;
   /** Comisión de la plataforma en ese municipio, o null para la global. */
   commissionRate: number | null;
+  /** Ciudad abierta: opera con sus propios locales y tarifas. */
+  open: boolean;
 }
 
 /**
@@ -30,6 +34,21 @@ export interface MunicipalityDTO {
  * Se refresca sola cada 10 minutos y al agregar o cambiar un municipio.
  */
 const CACHE_TTL_MS = 10 * 60_000;
+/**
+ * La ciudad donde nació la operación. Sus tarifas son las variables de Render y
+ * a ella pertenece todo lo que no sea de otra ciudad ABIERTA.
+ */
+export const CIUDAD_BASE = (process.env['CIUDAD_BASE'] ?? 'pamplona').trim().toLowerCase();
+
+function _tarifasGuardadas(v: unknown): TarifasCiudad {
+  try {
+    return sanearTarifas(v);
+  } catch (e) {
+    console.error('[Ciudades] tarifas ilegibles, se usan las generales:', (e as Error).message);
+    return {};
+  }
+}
+
 let _cache: Map<string, MunicipalityDTO> | null = null;
 let _cacheAt = 0;
 
@@ -50,9 +69,16 @@ async function _cargar(): Promise<Map<string, MunicipalityDTO>> {
         lng: m.lng,
         zone: m.zone,
         commissionRate: m.commissionRate,
+        open: m.openedAt != null || m.slug === CIUDAD_BASE,
       },
     ]),
   );
+  registrarTarifasDeCiudades(new Map(
+    filas
+      // La base cobra con las variables de Render, como siempre.
+      .filter((m) => m.openedAt != null && m.slug !== CIUDAD_BASE)
+      .map((m) => [m.slug, _tarifasGuardadas(m.tariffs)]),
+  ));
   _cacheAt = Date.now();
   return _cache;
 }
@@ -185,7 +211,99 @@ export async function upsertMunicipality(dto: {
     lng: m.lng,
     zone: m.zone,
     commissionRate: m.commissionRate,
+    open: m.openedAt != null || m.slug === CIUDAD_BASE,
   };
+}
+
+// ─── Ciudades abiertas ───────────────────────────────────────────────────────
+
+/** Las ciudades donde ZIPA opera, la base primero. */
+export async function ciudadesAbiertas(): Promise<MunicipalityDTO[]> {
+  return [...(await _cargar()).values()]
+    .filter((m) => m.open)
+    .sort((a, b) => Number(b.slug === CIUDAD_BASE) - Number(a.slug === CIUDAD_BASE)
+      || a.name.localeCompare(b.name, 'es'));
+}
+
+/**
+ * La ciudad que OPERA en ese punto: la abierta más cercana, o null.
+ *
+ * No es `plazaDeCoordenadas`, que dice en qué municipio estás: desde un pueblo
+ * vecino sin abrir se pide a la ciudad abierta de al lado, con sus tarifas.
+ * NUNCA lanza: sin ciudad se calcula como siempre.
+ */
+export async function ciudadQueOpera(
+  lat: number | null | undefined,
+  lng: number | null | undefined,
+): Promise<string | null> {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return null;
+  try {
+    let mejor: string | null = null;
+    let mejorKm = ZONA_MAX_KM;
+    for (const m of await ciudadesAbiertas()) {
+      const km = _kmEntre(lat, lng, m.lat, m.lng);
+      if (km <= mejorKm) { mejorKm = km; mejor = m.slug; }
+    }
+    return mejor;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ¿Ese comercio se enseña a quien está en `ciudad`? Un local cuya ciudad no
+ * esté abierta (o no se sepa) es de la base: así ninguno desaparece por tener
+ * el punto mal puesto en el mapa.
+ */
+export async function filtroDeCiudad(ciudad: string): Promise<(citySlug: string | null) => boolean> {
+  const abiertas = new Set((await ciudadesAbiertas()).map((m) => m.slug));
+  return (citySlug) => (citySlug && abiertas.has(citySlug) ? citySlug : CIUDAD_BASE) === ciudad;
+}
+
+export async function tarifasDeCiudad(slug: string): Promise<{ open: boolean; tariffs: TarifasCiudad }> {
+  const m = await prisma.municipality.findUnique({
+    where: { slug }, select: { openedAt: true, tariffs: true },
+  });
+  if (!m) throw new Error('Municipio no encontrado');
+  return { open: m.openedAt != null || slug === CIUDAD_BASE, tariffs: _tarifasGuardadas(m.tariffs) };
+}
+
+/** Abre o cierra una ciudad y guarda sus tarifas. */
+export async function configurarCiudad(
+  slug: string,
+  dto: { open?: unknown; tariffs?: unknown },
+): Promise<{ open: boolean; tariffs: TarifasCiudad }> {
+  if (slug === CIUDAD_BASE) {
+    throw new Error('Esta es la ciudad principal: sus tarifas se cambian en las variables de Render.');
+  }
+  const actual = await prisma.municipality.findUnique({ where: { slug }, select: { openedAt: true } });
+  if (!actual) throw new Error('Municipio no encontrado');
+  let tarifas: TarifasCiudad | undefined;
+  if (dto.tariffs !== undefined) {
+    tarifas = sanearTarifas(dto.tariffs);
+    // Los lectores caen a su valor por defecto si no entienden algo. Aquí se
+    // avisa antes: quien escribió la tabla cree que la guardó.
+    if (tarifas['DOMICILIO_TRAMOS'] && leerTramos(tarifas['DOMICILIO_TRAMOS']) === TRAMOS_POR_DEFECTO) {
+      throw new Error('Precios del domicilio: escríbelos así: 3:5000,4:6000,*:8000');
+    }
+    for (const k of ['TAXI_SECTORES', 'DOMICILIO_SECTORES']) {
+      if (tarifas[k] && leerSectores(tarifas[k]).length === 0) {
+        throw new Error('No se entendieron los sectores. Revisa nombre, lat, lng, radioM y precio.');
+      }
+    }
+  }
+  await prisma.municipality.update({
+    where: { slug },
+    data: {
+      ...(typeof dto.open === 'boolean' && {
+        openedAt: dto.open ? (actual.openedAt ?? new Date()) : null,
+      }),
+      ...(tarifas !== undefined && { tariffs: tarifas }),
+    },
+  });
+  invalidarCacheMunicipios();
+  await _cargar();
+  return tarifasDeCiudad(slug);
 }
 
 /**

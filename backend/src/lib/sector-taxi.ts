@@ -11,6 +11,7 @@
 // Si las dos puntas caen en sectores, manda el más caro (es la casilla del
 // trayecto más largo). Fuera de todo sector, se estima como antes.
 
+import { valorTarifa } from './tarifas-ciudad';
 import { leerSectores, sectorDe, type Sector } from './tarifa-domicilio-distancia';
 
 type Punto = { lat: number; lng: number };
@@ -20,7 +21,7 @@ export interface CarreraDeSector {
   sector: string;
 }
 
-export function sectoresTaxi(valor = process.env['TAXI_SECTORES']): Sector[] {
+export function sectoresTaxi(valor = valorTarifa('TAXI_SECTORES')): Sector[] {
   return leerSectores(valor);
 }
 

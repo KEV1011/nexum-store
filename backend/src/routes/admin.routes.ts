@@ -5,6 +5,7 @@ import {
 } from '../services/cobro-comision.service';
 import { domicilioPorDistancia, fijarLluvia, lluviaHastaCuando } from '../services/domicilio-distancia.service';
 import { leerTramos, leerSectores } from '../lib/tarifa-domicilio-distancia';
+import { conCiudad, valorTarifa } from '../lib/tarifas-ciudad';
 import {
   CampanaError,
   actualizarCampana,
@@ -103,7 +104,7 @@ import { adminCreatePromo, adminListPromos, adminTogglePromo, PromoError } from 
 import { listPayoutsForAdmin, adminUpdatePayout } from '../services/payout.service';
 import { updateBusinessSettings } from '../services/business.service';
 import { fijarReglaAlcohol, listarReglasAlcohol } from '../services/alcohol.service';
-import { listMunicipalities, setMunicipalityCommission } from '../services/municipality.service';
+import { configurarCiudad, listMunicipalities, setMunicipalityCommission, tarifasDeCiudad } from '../services/municipality.service';
 import { metricasACsv } from '../lib/piloto-csv';
 
 import { restablecerClavesPorTelefono } from '../services/clave-personal.service';
@@ -199,6 +200,11 @@ router.use((req: Request, res: Response, next: NextFunction): void => {
   if (RUTAS_PUBLICAS.has(req.path)) { next(); return; }
   requireAdmin(req, res, next);
 });
+
+/** Al aliado (externo) no se le manda la foto de la cara de nadie. */
+function _paraAliado<T extends object>(req: Request, filas: T[]): T[] {
+  return req.adminAliado ? filas.map((f) => ({ ...f, selfieUrl: null, hasSelfie: false })) : filas;
+}
 
 // GET /admin/matching/diagnose?lat=&lng=&tipo=trip|errand|order — radiografía
 // del despacho: por conductor, qué filtro del matching pasa/falla contra ese
@@ -398,7 +404,7 @@ router.post('/clients/:id/push-prueba', async (req: Request, res: Response): Pro
 
 router.get('/drivers', async (req: Request, res: Response): Promise<void> => {
   try {
-    res.json({ success: true, data: await listDriversForAdmin(plazaDeLaPeticion(req)) });
+    res.json({ success: true, data: _paraAliado(req, await listDriversForAdmin(plazaDeLaPeticion(req))) });
   } catch (err) {
     res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
   }
@@ -837,7 +843,7 @@ router.post('/clients/:id/kyc', async (req: Request, res: Response): Promise<voi
 router.get('/businesses', async (req: Request, res: Response): Promise<void> => {
   try {
     const q = typeof req.query['q'] === 'string' ? (req.query['q'] as string) : undefined;
-    res.json({ success: true, data: await listBusinessesForAdmin(q) });
+    res.json({ success: true, data: await listBusinessesForAdmin(q, plazaDeLaPeticion(req)) });
   } catch (err) {
     res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
   }
@@ -906,7 +912,10 @@ router.post('/businesses/listado', async (req: Request, res: Response): Promise<
       address: String(b['address'] ?? ''),
       category: String(b['category'] ?? ''),
       ...(typeof b['phone'] === 'string' ? { phone: b['phone'] } : {}),
-      ...(typeof b['city'] === 'string' ? { city: b['city'] } : {}),
+      // Quien está atado a una ciudad solo abre fichas en la suya.
+      ...(req.adminCity
+        ? { city: req.adminCity }
+        : typeof b['city'] === 'string' ? { city: b['city'] } : {}),
     });
     res.status(201).json({ success: true, data: ficha });
   } catch (err) {
@@ -1004,7 +1013,24 @@ router.post('/operators/:id/commission', async (req: Request, res: Response): Pr
 // sino en `plazaDeLaPeticion` — esto solo evita ofrecerle un desplegable que
 // el servidor le va a ignorar.
 router.get('/me', (req: Request, res: Response): void => {
-  res.json({ success: true, data: { phone: req.adminPhone ?? null, city: req.adminCity ?? null } });
+  res.json({ success: true, data: { phone: req.adminPhone ?? null, city: req.adminCity ?? null, aliado: req.adminAliado === true } });
+});
+
+// GET/POST /admin/municipalities/:slug/config { open?, tariffs? } — abrir una
+// ciudad y ponerle sus tarifas. Mientras no se abra, nada cambia allí.
+router.get('/municipalities/:slug/config', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ success: true, data: await tarifasDeCiudad(req.params['slug']!) });
+  } catch (err) {
+    res.status(404).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
+});
+router.post('/municipalities/:slug/config', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ success: true, data: await configurarCiudad(req.params['slug']!, req.body ?? {}) });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
 });
 
 // GET /admin/municipalities — las plazas y su comisión.
@@ -1058,19 +1084,20 @@ function _errorDeCampana(res: Response, err: unknown): void {
 }
 
 // GET /admin/domicilio/tarifa — tramos, sectores, recargos y modo lluvia.
-router.get('/domicilio/tarifa', (_req: Request, res: Response): void => {
+router.get('/domicilio/tarifa', (req: Request, res: Response): void => {
+  const plaza = plazaDeLaPeticion(req);
   res.json({
     success: true,
     data: {
       porDistancia: domicilioPorDistancia(),
-      tramos: leerTramos(process.env['DOMICILIO_TRAMOS']),
-      sectores: leerSectores(process.env['DOMICILIO_SECTORES']),
+      tramos: conCiudad(plaza, () => leerTramos(valorTarifa('DOMICILIO_TRAMOS'))),
+      sectores: conCiudad(plaza, () => leerSectores(valorTarifa('DOMICILIO_SECTORES'))),
       recargos: {
-        noche: Number(process.env['DOMICILIO_RECARGO_NOCHE_COP'] ?? 1000),
-        domingo: Number(process.env['DOMICILIO_RECARGO_DOMINGO_COP'] ?? 1000),
-        lluvia: Number(process.env['DOMICILIO_RECARGO_LLUVIA_COP'] ?? 1500),
+        noche: conCiudad(plaza, () => Number(valorTarifa('DOMICILIO_RECARGO_NOCHE_COP') ?? 1000)),
+        domingo: conCiudad(plaza, () => Number(valorTarifa('DOMICILIO_RECARGO_DOMINGO_COP') ?? 1000)),
+        lluvia: conCiudad(plaza, () => Number(valorTarifa('DOMICILIO_RECARGO_LLUVIA_COP') ?? 1500)),
       },
-      lluviaHasta: lluviaHastaCuando()?.toISOString() ?? null,
+      lluviaHasta: lluviaHastaCuando(plaza)?.toISOString() ?? null,
     },
   });
 });
@@ -1079,7 +1106,7 @@ router.get('/domicilio/tarifa', (_req: Request, res: Response): void => {
 // recargo por lluvia; se apaga solo pasadas las horas (2 por defecto).
 router.post('/domicilio/lluvia', (req: Request, res: Response): void => {
   const b = (req.body ?? {}) as { activa?: unknown; horas?: unknown };
-  const hasta = fijarLluvia(b.activa === true, Number(b.horas ?? 2));
+  const hasta = fijarLluvia(b.activa === true, Number(b.horas ?? 2), new Date(), plazaDeLaPeticion(req));
   res.json({ success: true, data: { lluviaHasta: hasta?.toISOString() ?? null } });
 });
 
@@ -1443,6 +1470,8 @@ const PANEL_HTML = `<!DOCTYPE html>
     form.inline label, .inline label { font-size: .72rem; color: var(--suave); display: block; margin-bottom: 4px; }
     form.inline input, form.inline select, .inline select { margin-bottom: 0; }
     .panel { margin-top: 18px; padding: 16px; background: #fafbfd; border: 1px solid var(--borde); border-radius: var(--radio); }
+    .campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+    body.aliado .solo-equipo, body.aliado td button { display: none !important; }
     .panel-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
     /* Avisos sobre fondo CLARO: los cajones café y vino oscuros se leían como
        un fallo del panel, no como una alerta. */
@@ -1521,18 +1550,19 @@ const PANEL_HTML = `<!DOCTYPE html>
     <div id="msg"></div>
     <nav class="tabs">
       <button data-tab="metrics" class="active" onclick="show('metrics')">Métricas</button>
-      <button data-tab="encurso" onclick="show('encurso')">En curso</button>
-      <button data-tab="registrados" onclick="show('registrados')">Registrados</button>
-      <button data-tab="docs" onclick="show('docs')">Verificaciones</button>
+      <button class="solo-equipo" data-tab="encurso" onclick="show('encurso')">En curso</button>
+      <button class="solo-equipo" data-tab="registrados" onclick="show('registrados')">Registrados</button>
+      <button class="solo-equipo" data-tab="docs" onclick="show('docs')">Verificaciones</button>
       <button data-tab="drivers" onclick="show('drivers')">Conductores</button>
-      <button data-tab="clients" onclick="show('clients')">Clientes</button>
-      <button data-tab="operators" onclick="show('operators')">Empresas</button>
+      <button class="solo-equipo" data-tab="clients" onclick="show('clients')">Clientes</button>
+      <button class="solo-equipo" data-tab="operators" onclick="show('operators')">Empresas</button>
       <button data-tab="businesses" onclick="show('businesses')">Negocios</button>
-      <button data-tab="sos" onclick="show('sos')">SOS</button>
-      <button data-tab="promos" onclick="show('promos')">Promos</button>
-      <button data-tab="payouts" onclick="show('payouts')">Retiros y comisiones</button>
-      <button data-tab="reports" onclick="show('reports')">Moderación</button>
-      <button data-tab="support" onclick="show('support')">Soporte</button>
+      <button class="solo-equipo" data-tab="ciudades" onclick="show('ciudades')">Ciudades</button>
+      <button class="solo-equipo" data-tab="sos" onclick="show('sos')">SOS</button>
+      <button class="solo-equipo" data-tab="promos" onclick="show('promos')">Promos</button>
+      <button class="solo-equipo" data-tab="payouts" onclick="show('payouts')">Retiros y comisiones</button>
+      <button class="solo-equipo" data-tab="reports" onclick="show('reports')">Moderación</button>
+      <button class="solo-equipo" data-tab="support" onclick="show('support')">Soporte</button>
     </nav>
 
     <section id="tab-metrics">
@@ -1571,6 +1601,7 @@ const PANEL_HTML = `<!DOCTYPE html>
       <h3 style="margin-top:1.2rem">Tablero de reservas</h3>
       <div id="reservas-metricas"><div class="empty">Cargando…</div></div>
 
+      <div class="solo-equipo">
       <h3 style="margin:22px 0 10px">Estado de las integraciones</h3>
       <p style="color:#94a3b8;font-size:13px;margin:0 0 10px">
         Comprobación REAL: escribe y lee un archivo de prueba en el bucket y consulta Twilio
@@ -1578,6 +1609,7 @@ const PANEL_HTML = `<!DOCTYPE html>
       </p>
       <button class="btn-sm" onclick="loadDiagnostics()">Probar ahora</button>
       <div id="diagnostics" style="margin-top:12px"></div>
+      </div>
     </section>
 
     <section id="tab-encurso" style="display:none">
@@ -1609,7 +1641,7 @@ const PANEL_HTML = `<!DOCTYPE html>
     </section>
 
     <section id="tab-drivers" style="display:none">
-      <form class="inline" onsubmit="runDiag(event)">
+      <form class="inline solo-equipo" onsubmit="runDiag(event)">
         <div><label>Código de pedido (opcional)</label><input id="diag-pedido" placeholder="NX-7754" /></div>
         <div><label>o de mandado / compra</label><input id="diag-mandado" placeholder="MD-1234" /></div>
         <div><label>o Lat del punto de recogida</label><input id="diag-lat" value="7.3754" /></div>
@@ -1623,11 +1655,11 @@ const PANEL_HTML = `<!DOCTYPE html>
         <table><thead><tr><th>Conductor</th><th>Estado</th><th>Verif.</th><th>GPS hace</th><th>Distancia</th><th>Radio 5 km</th><th>GPS fresco</th><th>¿Recibiría oferta?</th></tr></thead>
         <tbody id="diag-body"></tbody></table>
       </div>
-      <form class="inline" onsubmit="resetClave(event)" style="margin-bottom:16px">
+      <form class="inline solo-equipo" onsubmit="resetClave(event)" style="margin-bottom:16px">
         <div><label>Teléfono de la cuenta</label><input id="clave-phone" placeholder="+573001112233" /></div>
         <div><button type="submit" style="width:auto">Restablecer clave personal</button></div>
       </form>
-      <p style="font-size:.72rem;color:#64748b;margin:-8px 0 14px">Borra la clave de toda cuenta con ese teléfono (conductor, empresa, negocio). Úsalo cuando alguien la olvidó o denuncia que otra persona entró primero y se la puso. Al volver a entrar, la app le pide crear una nueva.</p>
+      <p class="solo-equipo" style="font-size:.72rem;color:#64748b;margin:-8px 0 14px">Borra la clave de toda cuenta con ese teléfono (conductor, empresa, negocio). Úsalo cuando alguien la olvidó o denuncia que otra persona entró primero y se la puso. Al volver a entrar, la app le pide crear una nueva.</p>
       <table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Vehículo</th><th>¿Puede trabajar?</th><th>Estado</th><th>Verificado</th><th>Intercity</th><th>KYC</th><th>Docs</th><th>Fraude</th><th>Rating</th><th>Viajes</th><th title="Reservas que apartó y no cumplió">Incumple</th><th>Última conexión</th><th>Acciones</th></tr></thead>
       <tbody id="drivers-body"><tr><td colspan="14" class="empty">Cargando…</td></tr></tbody></table>
       <div id="vehiculos-panel" class="panel" style="display:none">
@@ -1716,7 +1748,7 @@ const PANEL_HTML = `<!DOCTYPE html>
         <div id="ficha-resultado" style="margin-top:10px;font-size:.82rem"></div>
       </div>
 
-      <div style="margin-top:22px;padding:16px;background:#fafafe;border:1px solid #e4e4ef;border-radius:12px">
+      <div class="solo-equipo" style="margin-top:22px;padding:16px;background:#fafafe;border:1px solid #e4e4ef;border-radius:12px">
         <h3 style="margin:0 0 6px;font-size:.95rem">Venta de licor</h3>
         <p style="font-size:.78rem;color:#64748b;margin:0 0 12px">
           Con ley seca, el licor desaparece de la app en esa ciudad y las licoreras salen cerradas
@@ -1735,7 +1767,7 @@ const PANEL_HTML = `<!DOCTYPE html>
         <tbody id="licor-body"><tr><td colspan="4" class="empty">Cargando…</td></tr></tbody></table>
       </div>
 
-      <div style="margin-top:22px;padding:16px;background:#fffaf0;border:1px solid #f5d9a8;border-radius:12px">
+      <div class="solo-equipo" style="margin-top:22px;padding:16px;background:#fffaf0;border:1px solid #f5d9a8;border-radius:12px">
         <h3 style="margin:0 0 6px;font-size:.95rem">Ubicación dudosa</h3>
         <p style="font-size:.78rem;color:#64748b;margin:0 0 10px">
           Comercios sin punto en el mapa, sin ciudad, o con el punto lejos de su ciudad. Mientras
@@ -1746,7 +1778,7 @@ const PANEL_HTML = `<!DOCTYPE html>
         <tbody id="ubicacion-body"><tr><td colspan="4" class="empty">Cargando…</td></tr></tbody></table>
       </div>
 
-      <div style="margin-top:22px;padding:16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px">
+      <div class="solo-equipo" style="margin-top:22px;padding:16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px">
         <h3 style="margin:0 0 6px;font-size:.95rem">Cartas que se leyeron mal</h3>
         <p style="font-size:.78rem;color:#64748b;margin:0 0 10px">
           Lo que un dueño marcó con «Se leyó mal» al subir su carta. «Descargar prueba» trae la
@@ -1803,6 +1835,45 @@ const PANEL_HTML = `<!DOCTYPE html>
         </div>
         <table><thead><tr><th>Ciudad</th><th>Departamento</th><th>Comisión</th><th></th></tr></thead>
         <tbody id="city-com-body"><tr><td colspan="4" class="empty">Cargando…</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <section id="tab-ciudades" style="display:none">
+      <div class="panel">
+        <h2>Ciudades</h2>
+        <p class="muted" style="margin:0 0 8px">Al abrir una ciudad, la app muestra allí solo sus locales y cobra estos precios. Mientras esté cerrada, nada cambia. La ciudad principal cobra con las variables de Render.</p>
+        <p>Abiertas: <span id="ciudades-abiertas">Cargando…</span></p>
+        <select id="ciudad-slug" aria-label="Ciudad" onchange="verCiudad()"></select>
+        <div id="ciudad-form" style="display:none;margin-top:14px">
+          <p><strong id="ciudad-estado"></strong></p>
+          <h3>Taxi (decreto de la ciudad)</h3>
+          <div class="campos">
+          <div><label for="c-TAXI_CARRERA_MINIMA_COP">Carrera mínima</label><input id="c-TAXI_CARRERA_MINIMA_COP" placeholder="6000" /></div>
+          <div><label for="c-TAXI_CARRERA_MAXIMA_COP">Carrera máxima</label><input id="c-TAXI_CARRERA_MAXIMA_COP" placeholder="12000" /></div>
+          <div><label for="c-TAXI_TARIFAS_SECTOR_COP">Precios de la tabla</label><input id="c-TAXI_TARIFAS_SECTOR_COP" placeholder="6000,7000,8000" /></div>
+          <div><label for="c-TAXI_KM_CARRERA_MAXIMA">Km de la carrera más larga</label><input id="c-TAXI_KM_CARRERA_MAXIMA" placeholder="7" /></div>
+          <div><label for="c-TAXI_RECARGO_NOCTURNO_COP">Recargo nocturno</label><input id="c-TAXI_RECARGO_NOCTURNO_COP" placeholder="1000" /></div>
+          <div><label for="c-TAXI_RECARGO_DOMINICAL_COP">Recargo domingo y festivo</label><input id="c-TAXI_RECARGO_DOMINICAL_COP" placeholder="1000" /></div>
+          </div>
+          <h3>Domicilios y mandados</h3>
+          <div class="campos">
+          <div><label for="c-DOMICILIO_TRAMOS">Precio por kilómetros</label><input id="c-DOMICILIO_TRAMOS" placeholder="3:5000,4:6000,*:8000" /></div>
+          <div><label for="c-DOMICILIO_MAXIMO_COP">Domicilio máximo</label><input id="c-DOMICILIO_MAXIMO_COP" placeholder="8000" /></div>
+          <div><label for="c-DOMICILIO_RECARGO_NOCHE_COP">Recargo nocturno</label><input id="c-DOMICILIO_RECARGO_NOCHE_COP" placeholder="1000" /></div>
+          <div><label for="c-DOMICILIO_RECARGO_DOMINGO_COP">Recargo domingo y festivo</label><input id="c-DOMICILIO_RECARGO_DOMINGO_COP" placeholder="1000" /></div>
+          <div><label for="c-DOMICILIO_RECARGO_LLUVIA_COP">Recargo por lluvia</label><input id="c-DOMICILIO_RECARGO_LLUVIA_COP" placeholder="1500" /></div>
+          </div>
+          <details style="margin:10px 0"><summary>Sectores con precio propio (opcional)</summary>
+            <label for="c-TAXI_SECTORES">Sectores del taxi</label>
+            <textarea id="c-TAXI_SECTORES" rows="3" placeholder='[{"nombre":"El Bambo","lat":8.24,"lng":-73.35,"radioM":500,"precio":9000}]'></textarea>
+            <label for="c-DOMICILIO_SECTORES">Sectores del domicilio</label>
+            <textarea id="c-DOMICILIO_SECTORES" rows="3"></textarea>
+          </details>
+          <div class="row-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-sm btn-approve" onclick="guardarCiudad(false)">Guardar precios</button>
+            <button class="btn-sm" id="ciudad-abrir" onclick="guardarCiudad(true)">Abrir ciudad</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -2021,7 +2092,11 @@ function boot() {
   // El alcance se pregunta al servidor en cada arranque, no se guarda: si a
   // alguien le cambian la ciudad, su panel lo refleja al recargar.
   api('/admin/me')
-    .then((yo) => { ADMIN_CITY = (yo && yo.city) || ''; })
+    .then((yo) => {
+      ADMIN_CITY = (yo && yo.city) || '';
+      ALIADO = !!(yo && yo.aliado);
+      document.body.classList.toggle('aliado', ALIADO);
+    })
     .catch(() => { ADMIN_CITY = ''; })
     .then(cargarPlazas)
     .then(() => show('metrics'));
@@ -2032,7 +2107,7 @@ function show(tab) {
   const sec = document.getElementById('tab-' + tab);
   if (sec) sec.style.display = 'block';
   for (const b of document.querySelectorAll('nav.tabs button')) b.classList.toggle('active', b.dataset.tab === tab);
-  const cargar = ({ metrics: loadMetrics, encurso: loadEnCurso, registrados: loadRegistrados, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
+  const cargar = ({ metrics: loadMetrics, encurso: loadEnCurso, registrados: loadRegistrados, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, ciudades: loadCiudades, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
   // Sin la guarda, añadir una pestaña y olvidar su cargador reventaba show()
   // ENTERO: no se abría ninguna sección y no aparecía ningún mensaje. Ahora
   // la pestaña se abre y dice qué falta.
@@ -2051,6 +2126,8 @@ const oGuion = (v, fmt) => (v === null || v === undefined) ? '—' : (fmt ? fmt(
 // ciudad, el servidor la impone: aquí solo se refleja.
 let PLAZA = '';
 let ADMIN_CITY = '';
+// Aliado: ve las cifras, conductores y locales de su ciudad, sin acciones.
+let ALIADO = false;
 const qPlaza = (sep) => PLAZA ? sep + 'ciudad=' + encodeURIComponent(PLAZA) : '';
 
 function cambiarPlaza() {
@@ -2979,17 +3056,21 @@ function cargarCiudadesFicha() {
   api('/admin/municipalities').then((rows) => {
     sel.innerHTML = '<option value="">Elige la ciudad</option>' + rows.map((m) =>
       '<option value="' + esc(m.slug) + '">' + esc(m.name) + '</option>').join('');
+    // Quien lleva una sola ciudad solo abre fichas en ella.
+    if (ADMIN_CITY) { sel.value = ADMIN_CITY; sel.disabled = true; }
     sel.dataset.listo = '1';
   }).catch(() => { sel.innerHTML = '<option value="">No se pudieron cargar</option>'; });
 }
 
 function loadBusinesses() {
-  loadUbicacionDudosa();
-  loadCartaReportes();
   cargarCiudadesFicha();
-  loadAlcohol();
+  if (!ALIADO) {
+    loadUbicacionDudosa();
+    loadCartaReportes();
+    loadAlcohol();
+  }
   var q = (document.getElementById('biz-q') || {}).value || '';
-  api('/admin/businesses' + (q ? '?q=' + encodeURIComponent(q) : '')).then((rows) => {
+  api('/admin/businesses' + (q ? '?q=' + encodeURIComponent(q) + qPlaza('&') : qPlaza('?'))).then((rows) => {
     const tb = document.getElementById('businesses-body');
     if (!rows.length) { tb.innerHTML = '<tr><td colspan="9" class="empty">' + (q ? 'Ningún negocio coincide.' : 'Aún no hay negocios registrados.') + '</td></tr>'; return; }
     tb.innerHTML = rows.map((b) => '<tr><td><strong>' + esc(b.name) + '</strong>' +
@@ -3170,6 +3251,62 @@ function askOperatorCommission(id, encName, actual) {
         : nombre + ' vuelve a la comisión heredada.', false);
       loadOperators();
     })
+    .catch((e) => showMsg(e.message, true));
+}
+
+// ── Ciudades: abrir una plaza y ponerle sus precios ─────────────────────────
+const CAMPOS_CIUDAD = ['TAXI_CARRERA_MINIMA_COP', 'TAXI_CARRERA_MAXIMA_COP', 'TAXI_TARIFAS_SECTOR_COP',
+  'TAXI_KM_CARRERA_MAXIMA', 'TAXI_RECARGO_NOCTURNO_COP', 'TAXI_RECARGO_DOMINICAL_COP', 'TAXI_SECTORES',
+  'DOMICILIO_TRAMOS', 'DOMICILIO_MAXIMO_COP', 'DOMICILIO_RECARGO_NOCHE_COP',
+  'DOMICILIO_RECARGO_DOMINGO_COP', 'DOMICILIO_RECARGO_LLUVIA_COP', 'DOMICILIO_SECTORES'];
+// Lo que llegó del servidor: las claves sin campo en el formulario se
+// reenvían tal cual, o guardar las borraría.
+let CIUDAD_TARIFAS = {};
+
+function loadCiudades() {
+  api('/admin/municipalities').then((rows) => {
+    const abiertas = rows.filter((m) => m.open);
+    document.getElementById('ciudades-abiertas').innerHTML = abiertas
+      .map((m) => '<span class="badge badge-ok">' + esc(m.name) + '</span>').join(' ');
+    const sel = document.getElementById('ciudad-slug');
+    const previo = sel.value;
+    sel.innerHTML = '<option value="">Elige la ciudad</option>' + rows.map((m) =>
+      '<option value="' + esc(m.slug) + '">' + esc(m.name) + ' · ' + esc(m.department) + (m.open ? ' (abierta)' : '') + '</option>').join('');
+    sel.value = previo;
+    if (previo) verCiudad();
+  }).catch((e) => showMsg(e.message, true));
+}
+
+function verCiudad() {
+  const slug = document.getElementById('ciudad-slug').value;
+  const caja = document.getElementById('ciudad-form');
+  if (!slug) { caja.style.display = 'none'; return; }
+  api('/admin/municipalities/' + slug + '/config').then((c) => {
+    CIUDAD_TARIFAS = c.tariffs || {};
+    for (const k of CAMPOS_CIUDAD) document.getElementById('c-' + k).value = CIUDAD_TARIFAS[k] || '';
+    document.getElementById('ciudad-estado').textContent = c.open
+      ? 'Abierta: muestra sus propios locales y cobra estos precios.'
+      : 'Cerrada: todavía funciona como si fuera la ciudad principal.';
+    document.getElementById('ciudad-abrir').textContent = c.open ? 'Cerrar ciudad' : 'Abrir ciudad';
+    document.getElementById('ciudad-abrir').dataset.abrir = c.open ? '' : '1';
+    caja.style.display = 'block';
+  }).catch((e) => showMsg(e.message, true));
+}
+
+function guardarCiudad(conEstado) {
+  const slug = document.getElementById('ciudad-slug').value;
+  if (!slug) { showMsg('Elige una ciudad.', true); return; }
+  const tariffs = Object.assign({}, CIUDAD_TARIFAS);
+  for (const k of CAMPOS_CIUDAD) tariffs[k] = document.getElementById('c-' + k).value.trim();
+  const cuerpo = { tariffs };
+  if (conEstado) {
+    cuerpo.open = document.getElementById('ciudad-abrir').dataset.abrir === '1';
+    const faltaTaxi = !tariffs.TAXI_CARRERA_MINIMA_COP || !tariffs.TAXI_CARRERA_MAXIMA_COP;
+    if (cuerpo.open && faltaTaxi && !confirm('No has puesto la tarifa del taxi de esta ciudad. Se cobrará una tarifa general, no la del decreto. ¿Abrir así?')) return;
+    if (!cuerpo.open && !confirm('Sus locales volverán a mezclarse con los de la ciudad principal. ¿Cerrar?')) return;
+  }
+  api('/admin/municipalities/' + slug + '/config', { method: 'POST', body: JSON.stringify(cuerpo) })
+    .then((c) => { showMsg(c.open ? 'Guardado. La ciudad está abierta.' : 'Guardado. La ciudad sigue cerrada.', false); loadCiudades(); })
     .catch((e) => showMsg(e.message, true));
 }
 
@@ -3505,7 +3642,7 @@ function loadTarifaDomicilio() {
 }
 
 function setLluvia(activa) {
-  api('/admin/domicilio/lluvia', { method: 'POST', body: JSON.stringify({ activa: activa, horas: 2 }) })
+  api('/admin/domicilio/lluvia' + qPlaza('?'), { method: 'POST', body: JSON.stringify({ activa: activa, horas: 2 }) })
     .then(() => { showMsg(activa ? 'Recargo por lluvia activo por 2 horas.' : 'Recargo por lluvia apagado.'); loadTarifaDomicilio(); })
     .catch((e) => showMsg(e.message, true));
 }

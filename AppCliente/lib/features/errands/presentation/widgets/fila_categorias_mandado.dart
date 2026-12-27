@@ -86,21 +86,42 @@ class _Categoria extends StatelessWidget {
   final ErrandCategory categoria;
 
   @override
+  Widget build(BuildContext context) => FichaMandado(
+        categoria: categoria,
+        onTap: () => context.push(AppRoutes.errandBooking, extra: categoria),
+      );
+}
+
+/// La ficha de una categoría: la misma en el inicio y dentro del mandado, donde
+/// además se ve cuál está elegida.
+class FichaMandado extends StatelessWidget {
+  const FichaMandado({
+    required this.categoria,
+    required this.onTap,
+    this.elegida = false,
+    super.key,
+  });
+
+  final ErrandCategory categoria;
+  final VoidCallback onTap;
+  final bool elegida;
+
+  @override
   Widget build(BuildContext context) {
-    final nombre = _etiqueta(categoria);
+    final nombre = categoria == ErrandCategory.pharmacy
+        // «Farmacia» es como se llama el negocio; «Droguería» es como lo llama
+        // la gente en Colombia, y es la palabra que busca.
+        ? 'Droguería'
+        : categoria.label;
     return FichaIlustrada(
       ilustracion: _ilustraciones[categoria] ?? '',
       nombre: nombre,
       etiqueta: nombre,
+      elegida: elegida,
       // Si el archivo faltara, el glifo de siempre: un cuadro vacío se lee
       // como app rota.
       respaldo: Icon(categoria.icon, color: categoria.color, size: 30),
-      onTap: () => context.push(AppRoutes.errandBooking, extra: categoria),
+      onTap: onTap,
     );
   }
-
-  /// «Farmacia» es como se llama el negocio; «Droguería» es como lo llama la
-  /// gente en Colombia, y es la palabra que busca.
-  static String _etiqueta(ErrandCategory c) =>
-      c == ErrandCategory.pharmacy ? 'Droguería' : c.label;
 }

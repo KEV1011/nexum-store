@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nexum_client/shared/widgets/pedir_celular.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
@@ -282,6 +283,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       AppSnackbar.showError(context, motivo);
       return;
     }
+
+    if (!await asegurarCelular(context, ref) || !mounted) return;
 
     if (_porMandado) {
       await _comprarPorMandado(cart, entrega);

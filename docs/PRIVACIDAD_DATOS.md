@@ -9,7 +9,7 @@
 
 | Dato | ¿Se recolecta? | Propósito | ¿Vinculado a identidad? | ¿Tracking publicitario? |
 |---|---|---|---|---|
-| Teléfono | Sí | Cuenta y login OTP | Sí | No |
+| Teléfono | Sí | Cuenta, login OTP y que el conductor o repartidor llame durante el servicio | Sí | No |
 | Nombre / correo | Sí (opcional el correo) | Perfil, facturación | Sí | No |
 | Ubicación precisa | Sí (en uso) | Origen/destino, conductores cercanos, seguimiento en vivo | Sí | No |
 | Fotos / cámara | Sí (bajo demanda) | Adjuntos de soporte/chat, selfie KYC | Sí | No |

@@ -29,6 +29,8 @@ import {
 import { getSurgeMultiplier } from './surge.service';
 import { disponibilidadPorTipoVehiculo } from './matching.service';
 import { directions } from './geo.service';
+import { conCiudad } from '../lib/tarifas-ciudad';
+import { ciudadQueOpera } from './municipality.service';
 import { recargosDeCarrera, type LineaRecargo } from '../lib/tarifa-decreto';
 
 /**
@@ -164,23 +166,25 @@ export async function getTripOptions(
   // «1 taxi cerca» y la búsqueda termine en «no encontramos conductor».
   userId: string | null = null,
 ): Promise<OpcionesViaje> {
-  const [trayecto, disponibilidad, surge] = await Promise.all([
+  const [trayecto, disponibilidad, surge, ciudad] = await Promise.all([
     medirConParadas(originLat, originLng, destLat, destLng, paradas),
     disponibilidadPorTipoVehiculo(originLat, originLng, undefined, undefined, userId),
     getSurgeMultiplier(originLat, originLng),
+    ciudadQueOpera(originLat, originLng),
   ]);
 
-  const tabla = tablaTarifas();
+  const tabla = conCiudad(ciudad, () => tablaTarifas());
   // Una sola vez para las tres categorías: el reloj no puede cambiar entre
   // una tarjeta y otra del mismo selector.
-  const recargos = recargosDeCarrera(new Date());
+  const recargos = conCiudad(ciudad, () => recargosDeCarrera(new Date()));
 
   const crudas = CATEGORIAS.map((cat) => {
     const tarifa = tabla[cat];
     const aplicables = tarifa.regulada ? recargos : { total: 0, lineas: [] };
     // El taxi que empieza o termina en un sector marcado cuesta su casilla.
     const sector = tarifa.regulada
-      ? carreraDeSector({ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng })
+      ? conCiudad(ciudad, () =>
+        carreraDeSector({ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng }))
       : null;
     const precio = precioCategoria(
       tarifa, trayecto.distanceKm, trayecto.durationMinutes, surge.multiplier,
@@ -294,17 +298,19 @@ export async function precioServidor(
   originLat: number, originLng: number, destLat: number, destLng: number,
   paradas: Array<{ lat?: number; lng?: number }> = [],
 ): Promise<{ fare: number; distanceKm: number; durationMinutes: number; surge: number }> {
-  const tarifa = tablaTarifas()[categoria];
+  const ciudad = await ciudadQueOpera(originLat, originLng);
+  const tarifa = conCiudad(ciudad, () => tablaTarifas()[categoria]);
   const [trayecto, surge] = await Promise.all([
     medirConParadas(originLat, originLng, destLat, destLng, paradas),
     getSurgeMultiplier(originLat, originLng),
   ]);
   const sector = tarifa.regulada
-    ? carreraDeSector({ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng })
+    ? conCiudad(ciudad, () =>
+      carreraDeSector({ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng }))
     : null;
   const precio = precioCategoria(
     tarifa, trayecto.distanceKm, trayecto.durationMinutes, surge.multiplier,
-    tarifa.regulada ? recargosDeCarrera(new Date()).total : 0,
+    tarifa.regulada ? conCiudad(ciudad, () => recargosDeCarrera(new Date()).total) : 0,
     sector?.precio ?? null,
   );
   return {

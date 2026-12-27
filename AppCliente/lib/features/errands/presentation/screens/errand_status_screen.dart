@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:nexum_client/shared/services/cambio_entrega.dart';
 import 'package:nexum_client/shared/widgets/boton_chat.dart';
+import 'package:nexum_client/shared/widgets/boton_llamar.dart';
 import 'package:nexum_client/core/widgets/app_snackbar.dart';
 import 'package:nexum_client/shared/widgets/vehicle_glyph.dart';
 import 'package:nexum_client/shared/widgets/driver_info_card.dart';
@@ -598,74 +599,12 @@ class _MessengerCard extends StatelessWidget {
           peerName: errand.messengerName ?? 'Mensajero',
           tooltip: 'Chat con el mensajero',
         ),
-        // El número real no se expone, así que este botón explica el contacto
-        // protegido en vez de fingir una llamada.
-        IconButton(
-          style: IconButton.styleFrom(
-            backgroundColor: AppColors.primaryContainer,
-            foregroundColor: AppColors.primary,
-          ),
-          tooltip: 'Contacto seguro',
-          icon: const Icon(Icons.shield_outlined),
-          onPressed: () => _contactoProtegido(context),
+        BotonLlamar(
+          tipo: 'errand',
+          servicioId: errand.id,
+          tooltip: 'Llamar al mensajero',
         ),
       ],
-    );
-  }
-
-  void _contactoProtegido(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => SafeArea(
-        // La barra de navegación del teléfono iba encima del último botón.
-        top: false,
-        child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.lock_outline_rounded,
-                    color: AppColors.primary, size: 22),
-                SizedBox(width: 10),
-                Text(
-                  'Contacto protegido',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Por tu seguridad y la del mensajero, el número real se mantiene '
-              'privado. Si necesitas coordinar algo, escríbenos desde Ayuda y '
-              'soporte y te ponemos en contacto.',
-              style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
-            ),
-            if (errand.messengerPhone != null) ...[
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Icon(Icons.phone_outlined,
-                      size: 18, color: context.textTertiaryColor),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Referencia: ${errand.messengerPhone}',
-                    style: TextStyle(
-                      fontSize: 13, color: context.textTertiaryColor,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-      ),
     );
   }
 }

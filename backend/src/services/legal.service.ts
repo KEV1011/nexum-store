@@ -116,10 +116,11 @@ tarifas y la detección de fraudes y anomalías de seguridad. Puedes solicitar
 revisión humana de decisiones automatizadas a través de soporte.
 
 4. CON QUIÉN COMPARTIMOS TUS DATOS.
- • Las partes de tu servicio: el conductor o el cliente ve tu nombre y una
-   referencia de contacto protegida (el número va enmascarado); la empresa de
-   transporte ve el servicio cuando lo presta su flota, y el comercio ve tu
-   pedido.
+ • Las partes de tu servicio: el conductor o el cliente ve tu nombre. Mientras
+   el servicio está en curso puede ver también tu número de teléfono, solo para
+   llamarte y coordinar la recogida o la entrega; al terminar deja de estar
+   disponible en la app. La empresa de transporte ve el servicio cuando lo
+   presta su flota, y el comercio ve tu pedido.
  • Autoridades, cuando la ley lo exige.
  • Proveedores tecnológicos que tratan datos por cuenta nuestra, nombrados uno
    a uno:
@@ -157,8 +158,8 @@ borrar una cuenta con un servicio en curso o con saldos pendientes: primero
 hay que cerrarlos.
 
 7. SEGURIDAD. Aplicamos medidas técnicas y organizativas razonables:
-comunicación cifrada, números de teléfono enmascarados entre las partes y
-control de acceso interno.
+comunicación cifrada, números de teléfono enmascarados fuera del servicio en
+curso y control de acceso interno.
 
 8. MENORES. La plataforma no está dirigida a menores de edad.
 

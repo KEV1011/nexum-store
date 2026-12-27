@@ -26,6 +26,7 @@ import 'package:nexum_client/shared/widgets/google_map_tiles.dart';
 import 'package:nexum_client/shared/widgets/map_pin.dart';
 import 'package:nexum_client/shared/widgets/vehicle_glyph.dart';
 import 'package:nexum_client/shared/widgets/boton_chat.dart';
+import 'package:nexum_client/shared/widgets/boton_llamar.dart';
 import 'package:nexum_client/shared/widgets/custody_pin_card.dart';
 import 'package:nexum_client/shared/widgets/driver_info_card.dart';
 import 'package:nexum_client/app/theme/contraste.dart';
@@ -665,72 +666,12 @@ class _DriverCard extends StatelessWidget {
           tooltip: 'Chat con el conductor',
         ),
         const SizedBox(width: 8),
-        IconButton(
-          style: IconButton.styleFrom(
-            backgroundColor: AppColors.primaryContainer,
-            foregroundColor: AppColors.primary,
-          ),
-          tooltip: 'Contacto seguro',
-          icon: const Icon(Icons.shield_outlined),
-          onPressed: () => _showSafeContactSheet(context),
+        BotonLlamar(
+          tipo: 'trip',
+          servicioId: request.id,
+          tooltip: 'Llamar al conductor',
         ),
       ],
-    );
-  }
-
-  void _showSafeContactSheet(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => SafeArea(
-        // La barra de navegación del teléfono iba encima del último botón.
-        top: false,
-        child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: const [
-                Icon(Icons.lock_outline_rounded,
-                    color: AppColors.primary, size: 22),
-                SizedBox(width: 10),
-                Text(
-                  'Contacto protegido',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Por tu seguridad y la del conductor, el número real se mantiene '
-              'privado. Comunícate por el chat in-app del viaje.',
-              style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
-            ),
-            if (request.maskedPhone != null) ...[
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Icon(Icons.phone_outlined,
-                      size: 18, color: context.textTertiaryColor),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Referencia: ${request.maskedPhone}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: context.textTertiaryColor,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-      ),
     );
   }
 }

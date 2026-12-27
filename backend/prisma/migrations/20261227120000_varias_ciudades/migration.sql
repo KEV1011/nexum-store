@@ -1,0 +1,80 @@
+-- Varias ciudades: municipios nuevos, qué ciudades están abiertas, sus tarifas
+-- y el teléfono de contacto de quien entró con Google o Apple.
+
+-- `openedAt` null = la ciudad no se ha abierto: nada cambia para ella.
+ALTER TABLE "municipalities" ADD COLUMN "openedAt" TIMESTAMP(3);
+ALTER TABLE "municipalities" ADD COLUMN "tariffs" JSONB;
+
+-- Sin verificar y sin unicidad a propósito: NO sirve para entrar a la cuenta.
+ALTER TABLE "users" ADD COLUMN "contactPhone" TEXT;
+
+-- Arauca y los municipios que superan o rondan los 100.000 habitantes.
+-- Coordenadas de GeoNames (cabecera municipal).
+INSERT INTO "municipalities" ("slug", "name", "department", "lat", "lng") VALUES
+  ('medellin', 'Medellín', 'Antioquia', 6.2450, -75.5715),
+  ('bello', 'Bello', 'Antioquia', 6.3373, -75.5580),
+  ('itagui', 'Itagüí', 'Antioquia', 6.1846, -75.5991),
+  ('envigado', 'Envigado', 'Antioquia', 6.1759, -75.5917),
+  ('rionegro', 'Rionegro', 'Antioquia', 6.1551, -75.3737),
+  ('apartado', 'Apartadó', 'Antioquia', 7.8830, -76.6259),
+  ('turbo', 'Turbo', 'Antioquia', 8.0926, -76.7282),
+  ('cali', 'Cali', 'Valle del Cauca', 3.4305, -76.5199),
+  ('palmira', 'Palmira', 'Valle del Cauca', 3.5394, -76.3036),
+  ('buenaventura', 'Buenaventura', 'Valle del Cauca', 3.8801, -77.0312),
+  ('tulua', 'Tuluá', 'Valle del Cauca', 4.0847, -76.1954),
+  ('cartago', 'Cartago', 'Valle del Cauca', 4.7464, -75.9117),
+  ('buga', 'Buga', 'Valle del Cauca', 3.9009, -76.2978),
+  ('jamundi', 'Jamundí', 'Valle del Cauca', 3.2607, -76.5350),
+  ('yumbo', 'Yumbo', 'Valle del Cauca', 3.5823, -76.4915),
+  ('barranquilla', 'Barranquilla', 'Atlántico', 10.9685, -74.7813),
+  ('soledad', 'Soledad', 'Atlántico', 10.9184, -74.7646),
+  ('malambo', 'Malambo', 'Atlántico', 10.8595, -74.7739),
+  ('sabanalarga', 'Sabanalarga', 'Atlántico', 10.6307, -74.9221),
+  ('cartagena', 'Cartagena', 'Bolívar', 10.3982, -75.4933),
+  ('magangue', 'Magangué', 'Bolívar', 9.2420, -74.7547),
+  ('turbaco', 'Turbaco', 'Bolívar', 10.3294, -75.4114),
+  ('santa-marta', 'Santa Marta', 'Magdalena', 11.2386, -74.1943),
+  ('cienaga', 'Ciénaga', 'Magdalena', 11.0070, -74.2476),
+  ('soacha', 'Soacha', 'Cundinamarca', 4.5794, -74.2168),
+  ('facatativa', 'Facatativá', 'Cundinamarca', 4.8137, -74.3545),
+  ('madrid', 'Madrid', 'Cundinamarca', 4.7325, -74.2642),
+  ('mosquera', 'Mosquera', 'Cundinamarca', 4.7059, -74.2302),
+  ('funza', 'Funza', 'Cundinamarca', 4.7164, -74.2120),
+  ('zipaquira', 'Zipaquirá', 'Cundinamarca', 5.0221, -74.0048),
+  ('chia', 'Chía', 'Cundinamarca', 4.8588, -74.0587),
+  ('fusagasuga', 'Fusagasugá', 'Cundinamarca', 4.3365, -74.3638),
+  ('girardot', 'Girardot', 'Cundinamarca', 4.3008, -74.8075),
+  ('ibague', 'Ibagué', 'Tolima', 4.4357, -75.2029),
+  ('monteria', 'Montería', 'Córdoba', 8.7508, -75.8782),
+  ('cerete', 'Cereté', 'Córdoba', 8.8848, -75.7905),
+  ('lorica', 'Lorica', 'Córdoba', 9.2365, -75.8135),
+  ('sahagun', 'Sahagún', 'Córdoba', 8.9462, -75.4428),
+  ('tierralta', 'Tierralta', 'Córdoba', 8.1736, -76.0592),
+  ('sincelejo', 'Sincelejo', 'Sucre', 9.3045, -75.3905),
+  ('riohacha', 'Riohacha', 'La Guajira', 11.5444, -72.9072),
+  ('maicao', 'Maicao', 'La Guajira', 11.3784, -72.2395),
+  ('uribia', 'Uribia', 'La Guajira', 11.7150, -72.2659),
+  ('pereira', 'Pereira', 'Risaralda', 4.8143, -75.6949),
+  ('dosquebradas', 'Dosquebradas', 'Risaralda', 4.8392, -75.6673),
+  ('manizales', 'Manizales', 'Caldas', 5.0668, -75.5068),
+  ('armenia', 'Armenia', 'Quindío', 4.5366, -75.6726),
+  ('pasto', 'Pasto', 'Nariño', 1.2146, -77.2785),
+  ('tumaco', 'Tumaco', 'Nariño', 1.7911, -78.7927),
+  ('ipiales', 'Ipiales', 'Nariño', 0.8250, -77.6397),
+  ('popayan', 'Popayán', 'Cauca', 2.4382, -76.6132),
+  ('santander-de-quilichao', 'Santander de Quilichao', 'Cauca', 3.0095, -76.4849),
+  ('neiva', 'Neiva', 'Huila', 2.9300, -75.2797),
+  ('pitalito', 'Pitalito', 'Huila', 1.8537, -76.0507),
+  ('villavicencio', 'Villavicencio', 'Meta', 4.1324, -73.6256),
+  ('yopal', 'Yopal', 'Casanare', 5.3357, -72.3939),
+  ('florencia', 'Florencia', 'Caquetá', 1.6155, -75.6041),
+  ('quibdo', 'Quibdó', 'Chocó', 5.6919, -76.6583),
+  ('tunja', 'Tunja', 'Boyacá', 5.5448, -73.3576),
+  ('sogamoso', 'Sogamoso', 'Boyacá', 5.7143, -72.9339),
+  ('duitama', 'Duitama', 'Boyacá', 5.8245, -73.0341),
+  ('floridablanca', 'Floridablanca', 'Santander', 7.0622, -73.0864),
+  ('giron', 'Girón', 'Santander', 7.0682, -73.1698),
+  ('piedecuesta', 'Piedecuesta', 'Santander', 6.9879, -73.0495),
+  ('barrancabermeja', 'Barrancabermeja', 'Santander', 7.0653, -73.8547),
+  ('arauca', 'Arauca', 'Arauca', 7.0847, -70.7591)
+ON CONFLICT ("slug") DO NOTHING;

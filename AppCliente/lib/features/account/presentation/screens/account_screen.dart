@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:nexum_client/shared/widgets/pedir_celular.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
@@ -106,6 +107,16 @@ class AccountScreen extends ConsumerWidget {
                 subtitle: ref.watch(defaultAddressProvider)?.fullAddress ??
                     'Sin dirección guardada',
                 onTap: () => context.push(AppRoutes.addresses),
+              ),
+              _SettingTile(
+                icon: Icons.phone_in_talk_rounded,
+                title: 'Celular para llamarte',
+                subtitle: switch (ref.watch(clientProfileProvider)) {
+                  final p? when (p.contactPhone ?? p.phone).isNotEmpty =>
+                    p.contactPhone ?? p.phone,
+                  _ => 'Tu repartidor lo necesita para avisarte',
+                },
+                onTap: () => pedirCelular(context),
               ),
               _SettingTile(
                 icon: Icons.table_restaurant_rounded,

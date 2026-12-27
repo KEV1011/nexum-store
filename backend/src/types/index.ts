@@ -520,6 +520,10 @@ export interface ClientProfileDTO {
   id: string;
   /** Null en cuentas abiertas con Google o Apple. */
   phone: string | null;
+  /** A dónde lo llama el repartidor, si dejó uno distinto. Sin verificar. */
+  contactPhone?: string;
+  /** No hay a dónde llamarlo: la app se lo pide antes de un servicio. */
+  needsPhone?: boolean;
   /** Para pintar. Cae a un genérico cuando el pasajero aún no lo ha dicho. */
   name: string;
   /**

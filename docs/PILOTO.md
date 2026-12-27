@@ -126,6 +126,18 @@ Un administrador puede quedar **atado a una plaza** con `ADMIN_PHONES`:
 ADMIN_PHONES="+573001112233,+573004445566:cucuta"
 ```
 
+**Abrir una ciudad** (`/admin` → Ciudades): se elige, se ponen los precios de SU
+decreto y de sus domicilios, y se toca «Abrir ciudad». Desde ahí la app enseña
+allí solo sus locales y cobra esos precios. Cerrada, funciona como la principal.
+
+**Aliado externo** (`:ciudad:aliado`): ve solo las cifras, los conductores y los
+locales de su ciudad, y puede abrir fichas en ella. Nada de plata, clientes ni
+acciones sobre personas; una ruta nueva del panel nace cerrada para él.
+
+```
+ADMIN_PHONES="+573001112233,+573007778899:ocana:aliado"
+```
+
 El primero ve toda la plataforma. El segundo queda atado a Cúcuta: su selector
 se bloquea y el servidor ignora cualquier otra ciudad que pida, aunque edite la
 dirección del navegador.

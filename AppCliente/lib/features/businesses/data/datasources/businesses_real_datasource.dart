@@ -7,8 +7,12 @@ class BusinessesRealDataSource {
 
   final Dio _dio;
 
-  Future<List<BusinessEntity>> fetchBusinesses() async {
-    final res = await _dio.get<Map<String, dynamic>>('/client/businesses');
+  /// [ciudad]: solo los locales de esa ciudad. Null cuando ZIPA opera en una.
+  Future<List<BusinessEntity>> fetchBusinesses({String? ciudad}) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/client/businesses',
+      queryParameters: {if (ciudad != null) 'ciudad': ciudad},
+    );
     final data = (res.data!['data'] as List).whereType<Map<String, dynamic>>();
     // COMERCIO A COMERCIO. Con un `map` sobre la lista entera, un solo
     // negocio que no se pudiera leer —un campo que esta versión de la app

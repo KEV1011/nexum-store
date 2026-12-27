@@ -61,7 +61,9 @@ import {
   type DriverCardFields,
 } from '../lib/driver-card';
 import { sendPushToClient, sendPushToDriver } from './push.service';
-import { nombreMunicipioSync, plazaDeCoordenadas } from './municipality.service';
+import { ciudadQueOpera, nombreMunicipioSync, plazaDeCoordenadas } from './municipality.service';
+import { conCiudad } from '../lib/tarifas-ciudad';
+import { celularDeContacto, telefonoUtil } from '../lib/telefono-contacto';
 import {
   destinoPara, esEnvioAOtraCiudad, type DestinoEnvio,
 } from '../lib/destinos-envio';
@@ -229,6 +231,9 @@ export async function getClientProfile(clientId: string): Promise<ClientProfileD
   return {
     id: user.id,
     phone: user.phone,
+    ...(user.contactPhone ? { contactPhone: user.contactPhone } : {}),
+    // Entró con Google o Apple y no ha dejado dónde llamarlo.
+    ...(telefonoUtil(user.contactPhone) || telefonoUtil(user.phone) ? {} : { needsPhone: true }),
     name: user.name ?? 'Pasajero',
     ...(user.name ? {} : { needsName: true }),
     email: user.email ?? undefined,
@@ -239,7 +244,7 @@ export async function getClientProfile(clientId: string): Promise<ClientProfileD
 
 export async function updateClientProfile(
   clientId: string,
-  patch: { name?: string; email?: string; avatarUrl?: string },
+  patch: { name?: string; email?: string; avatarUrl?: string; contactPhone?: string },
 ): Promise<ClientProfileDTO> {
   const name = patch.name?.trim();
   const email = patch.email?.trim();
@@ -250,10 +255,17 @@ export async function updateClientProfile(
   if (name !== undefined && name.length > 0 && name.length < 2) {
     throw new Error('Escribe tu nombre completo.');
   }
+  let contactPhone: string | undefined;
+  if (patch.contactPhone !== undefined) {
+    const cel = celularDeContacto(patch.contactPhone);
+    if (!cel) throw new Error('Escribe un celular colombiano de 10 dígitos.');
+    contactPhone = cel;
+  }
   try {
     await prisma.user.update({
       where: { id: clientId },
       data: {
+        ...(contactPhone !== undefined && { contactPhone }),
         ...(name !== undefined && name.length > 0 && { name }),
         ...(email !== undefined && { email: email.length > 0 ? email : null }),
         ...(patch.avatarUrl !== undefined && { avatarUrl: patch.avatarUrl }),
@@ -1577,10 +1589,9 @@ export async function requestClientTrip(clientId: string, dto: RequestClientTrip
     // Recoger o entregar en una loma (DOMICILIO_SECTORES) cuesta lo mismo que
     // un domicilio allá: un envío es un domicilio de un paquete.
     if (serviceType === 'ENVIOS') {
-      estimatedFare = Math.max(
-        estimatedFare,
-        minimoDeZona([{ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng }]),
-      );
+      const minimo = conCiudad(await ciudadQueOpera(originLat, originLng), () =>
+        minimoDeZona([{ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng }]));
+      estimatedFare = Math.max(estimatedFare, minimo);
     }
   }
 
@@ -1763,7 +1774,8 @@ export async function updateClientTripStatus(
       lat: trip?.originLat,
       lng: trip?.originLng,
     });
-    const { grossFare, commission, netEarning } = liquidarViaje(
+    const ciudad = await ciudadQueOpera(trip?.originLat, trip?.originLng);
+    const { grossFare, commission, netEarning } = conCiudad(ciudad, () => liquidarViaje(
       trip?.serviceType,
       distanceKm,
       minutes,
@@ -1777,7 +1789,7 @@ export async function updateClientTripStatus(
       )?.precio ?? null,
       // Nunca más de lo que el pasajero vio al pedir.
       trip?.estimatedFare ?? null,
-    );
+    ));
 
     // Cierre ATÓMICO. La guarda va en el `where`, no en un `if` previo: entre
     // leer el estado y escribirlo hay una ventana por la que pasan las dos
@@ -2091,7 +2103,8 @@ export async function despacharProgramados(): Promise<number> {
       const min = t.etaMinutes ?? 0;
       if (km > 0) {
         const { multiplier } = await getSurgeMultiplier(t.originLat, t.originLng);
-        const { grossFare } = liquidarViaje(
+        const ciudad = await ciudadQueOpera(t.originLat, t.originLng);
+        const { grossFare } = conCiudad(ciudad, () => liquidarViaje(
           t.serviceType, km, min, multiplier, undefined, new Date(),
           carreraDeSector(
             { lat: t.originLat ?? undefined, lng: t.originLng ?? undefined },
@@ -2100,7 +2113,7 @@ export async function despacharProgramados(): Promise<number> {
           // El precio de la reserva es lo que el pasajero aceptó: puede bajar,
           // no subir.
           t.estimatedFare ?? null,
-        );
+        ));
         await prisma.trip.update({
           where: { id: t.id },
           data: { estimatedFare: grossFare, surgeMultiplier: multiplier },

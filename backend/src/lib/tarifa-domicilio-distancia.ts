@@ -29,6 +29,7 @@
 // La pantalla y la caja llaman a la MISMA función: lo que se muestra es lo que
 // se cobra.
 
+import { tarifasVigentes, valorTarifa } from './tarifas-ciudad';
 import { enHoraColombia, esDomingoOFestivo } from './tarifa-decreto';
 
 export interface Tramo {
@@ -71,7 +72,7 @@ export interface PrecioDomicilio {
 }
 
 /** Tarifa de estudiante UP: precio y hasta dónde vale. Null = apagada. */
-export function tarifaEstudiante(env: NodeJS.ProcessEnv = process.env): { precio: number; hastaKm: number } | null {
+export function tarifaEstudiante(env: Record<string, string | undefined> = tarifasVigentes()): { precio: number; hastaKm: number } | null {
   const crudo = (env['DOMICILIO_ESTUDIANTE_COP'] ?? '').trim();
   const precio = crudo ? Number(crudo.replace(/[$.\s]/g, '')) : 4000;
   if (!precioSano(precio) || precio <= 0) return null;
@@ -90,7 +91,7 @@ export const TRAMOS_POR_DEFECTO: Tramo[] = [
  * Lo más que cuesta el domicilio base (sin recargos). Null = sin tope.
  * Exportada para probarla.
  */
-export function domicilioMaximo(env: NodeJS.ProcessEnv = process.env): number | null {
+export function domicilioMaximo(env: Record<string, string | undefined> = tarifasVigentes()): number | null {
   const crudo = (env['DOMICILIO_MAXIMO_COP'] ?? '').trim().toLowerCase();
   if (crudo === 'sin-tope') return null;
   const n = crudo ? Number(crudo.replace(/[$.\s]/g, '')) : 8000;
@@ -172,7 +173,7 @@ function sectorMasCaro(a: Sector | null, b: Sector | null): Sector | null {
 /** El mínimo de la zona más cara que toque cualquiera de los dos puntos (0 si ninguna). */
 export function minimoDeZona(
   puntos: Array<{ lat: number; lng: number } | null | undefined>,
-  sectores: Sector[] = leerSectores(process.env['DOMICILIO_SECTORES']),
+  sectores: Sector[] = leerSectores(valorTarifa('DOMICILIO_SECTORES')),
 ): number {
   let m = 0;
   for (const p of puntos) {
@@ -209,7 +210,7 @@ export function sectorDe(punto: { lat: number; lng: number }, sectores: Sector[]
 }
 
 function envNum(nombre: string, porDefecto: number): number {
-  const v = (process.env[nombre] ?? '').trim();
+  const v = (valorTarifa(nombre) ?? '').trim();
   if (!v) return porDefecto;
   const n = Number(v.replace(/[$.\s]/g, ''));
   return precioSano(n) ? n : porDefecto;
@@ -258,8 +259,8 @@ export function precioDomicilio(input: {
    */
   recogida?: { lat: number; lng: number } | null;
 }): PrecioDomicilio {
-  const tramos = input.tramos ?? leerTramos(process.env['DOMICILIO_TRAMOS']);
-  const sectores = input.sectores ?? leerSectores(process.env['DOMICILIO_SECTORES']);
+  const tramos = input.tramos ?? leerTramos(valorTarifa('DOMICILIO_TRAMOS'));
+  const sectores = input.sectores ?? leerSectores(valorTarifa('DOMICILIO_SECTORES'));
   const km = Math.max(0, input.distanciaKm);
   const sector = sectorMasCaro(
     input.entrega ? sectorDe(input.entrega, sectores) : null,

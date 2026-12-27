@@ -33,6 +33,7 @@ import 'package:nexum_client/features/errands/presentation/widgets/'
     'hoja_envios.dart';
 import 'package:nexum_client/features/shell/presentation/providers/'
     'shell_provider.dart';
+import 'package:nexum_client/shared/widgets/selector_ciudad.dart';
 import 'package:nexum_client/shared/widgets/estados_zipa.dart';
 
 // ── La home ──────────────────────────────────────────────────────────────────
@@ -174,6 +175,7 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
                     onEscanear: () => context.push(AppRoutes.escanearMesa),
                   ),
                 ),
+                const SliverToBoxAdapter(child: SelectorCiudad()),
                 SliverToBoxAdapter(
                   child: _Buscador(
                     controller: _buscador,
