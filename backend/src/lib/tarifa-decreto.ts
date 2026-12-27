@@ -62,10 +62,11 @@
  */
 
 import { HORAS_UTC_COLOMBIA } from './horario-tienda';
+import { valorTarifa } from './tarifas-ciudad';
 
 /** Lee un número del entorno, o null si no está o es ilegible. */
 export function leerNumeroEnv(nombre: string): number | null {
-  const crudo = process.env[nombre];
+  const crudo = valorTarifa(nombre);
   if (crudo == null || crudo.trim() === '') return null;
   const n = Number(crudo);
   if (!Number.isFinite(n) || n < 0) {
@@ -331,7 +332,7 @@ export function sobreDelDecreto(): SobreDelDecreto | null {
  * definición.
  */
 function escalonesDelDecreto(minimo: number, maximo: number): number[] {
-  const crudo = process.env['TAXI_TARIFAS_SECTOR_COP'] ?? '';
+  const crudo = valorTarifa('TAXI_TARIFAS_SECTOR_COP') ?? '';
   const valores = crudo
     .split(',')
     .map((x) => Number(x.trim()))

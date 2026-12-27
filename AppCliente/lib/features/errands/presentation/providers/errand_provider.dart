@@ -257,6 +257,7 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
     double? pickupLng,
     double? dropoffLat,
     double? dropoffLng,
+    String? paymentMethod,
   }) async {
     state = state.copyWith(active: errand, isLoading: true);
 
@@ -292,6 +293,7 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
           // Esta pantalla enseña el precio exacto antes de pedir: el
           // servidor cobra lo cotizado (a las apps viejas, el mínimo).
           'cotizado': true,
+          if (paymentMethod != null) 'paymentMethod': paymentMethod,
         },
       );
 
@@ -341,7 +343,10 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
       // como ya hacía. El permiso se pide desde la pantalla del mandado,
       // donde la recogida se elige con el selector de punto.
       if (!await Ubicacion.concedido()) return null;
-      final pos = await Geolocator.getCurrentPosition();
+      // Con tope: bajo techo el GPS puede no responder nunca, y la pantalla se
+      // quedaba en «Calculando…» con el botón de pedir apagado.
+      final pos = await Geolocator.getCurrentPosition()
+          .timeout(const Duration(seconds: 6));
       return (pos.latitude, pos.longitude);
     } catch (_) {
       return null;

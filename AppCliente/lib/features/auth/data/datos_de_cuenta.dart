@@ -34,6 +34,7 @@ const clavesDeCuenta = <String>[
 const clavesDelDispositivo = <String>[
   'nexum_theme_dark',
   'onboarding_complete',
+  'zipa_ciudad_elegida', // qué ciudad se está mirando
 ];
 
 /// Quién es el dueño de lo guardado.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nexum_client/shared/widgets/pedir_celular.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
@@ -72,6 +73,7 @@ class _PedidoVariosScreenState extends ConsumerState<PedidoVariosScreen> {
       AppSnackbar.showError(context, kFaltaMayorDeEdad);
       return;
     }
+    if (!await asegurarCelular(context, ref) || !mounted) return;
     setState(() => _enviando = true);
     final fallos = <String>[];
     var hechos = 0;

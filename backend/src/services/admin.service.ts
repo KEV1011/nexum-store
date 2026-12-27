@@ -1057,19 +1057,23 @@ export interface AdminBusinessRow {
   createdAt: string;
 }
 
-export async function listBusinessesForAdmin(query?: string): Promise<AdminBusinessRow[]> {
+/** `plaza`: solo los de esa ciudad (el admin o aliado atado a una). */
+export async function listBusinessesForAdmin(query?: string, plaza: string | null = null): Promise<AdminBusinessRow[]> {
   const q = query?.trim();
   const rows = await prisma.business.findMany({
-    where: q
-      ? {
-          OR: [
-            { name: { contains: q, mode: 'insensitive' } },
-            { ownerName: { contains: q, mode: 'insensitive' } },
-            { phone: { contains: q } },
-            { address: { contains: q, mode: 'insensitive' } },
-          ],
-        }
-      : undefined,
+    where: {
+      ...(plaza ? { citySlug: plaza } : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { ownerName: { contains: q, mode: 'insensitive' } },
+              { phone: { contains: q } },
+              { address: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    },
     orderBy: { createdAt: 'desc' },
     take: 200,
     include: { _count: { select: { products: true, orders: true } } },

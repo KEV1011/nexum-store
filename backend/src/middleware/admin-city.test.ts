@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import type { Request } from 'express';
-import { getAdminPhones, isAdminPhone, adminCityOf, plazaDeLaPeticion } from './admin.middleware';
+import { aliadoPuede, esAliado, getAdminPhones, isAdminPhone, adminCityOf, plazaDeLaPeticion } from './admin.middleware';
 
 /**
  * Un admin atado a una ciudad no es una comodidad de la pantalla: es su
@@ -82,5 +82,26 @@ describe('alcance del administrador', () => {
       // comprobación de tipo acabaría en la consulta como objeto.
       expect(plazaDeLaPeticion(peticion({ ciudad: ['cucuta', 'bogota'] }, null))).toBeNull();
     });
+  });
+});
+
+describe('aliado de una ciudad', () => {
+
+  it('la ciudad se lee aunque lleve el rol detrás', () => {
+    process.env['ADMIN_PHONES'] = '+573001111111,+573002222222:cucuta,+573003333333:ocana:aliado';
+    expect(adminCityOf('+573003333333')).toBe('ocana');
+    expect(esAliado('+573003333333')).toBe(true);
+    expect(esAliado('+573002222222')).toBe(false);
+    expect(esAliado('+573001111111')).toBe(false);
+  });
+
+  it('solo abre su lista: una ruta nueva nace cerrada para él', () => {
+    expect(aliadoPuede('GET', '/metrics')).toBe(true);
+    expect(aliadoPuede('POST', '/businesses/listado')).toBe(true);
+    for (const [m, r] of [
+      ['GET', '/registrados'], ['GET', '/payouts'], ['POST', '/drivers/x/kyc'],
+      ['POST', '/municipalities/ocana/config'], ['POST', '/municipalities/ocana/commission'],
+      ['POST', '/businesses/x/delete'], ['GET', '/businesses/ubicacion-dudosa'], ['GET', '/ruta-nueva'],
+    ] as const) expect(aliadoPuede(m, r)).toBe(false);
   });
 });

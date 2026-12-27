@@ -73,6 +73,7 @@ import { precioCategoria, tablaTarifas } from '../lib/tarifa-categoria';
 import { medirTrayecto } from './trip-options.service';
 import { geocodeAddress } from './geo.service';
 import { getMunicipality, plazaDeCoordenadas } from './municipality.service';
+import { conCiudad } from '../lib/tarifas-ciudad';
 import { recordCompletedTrip } from './earnings.service';
 import {
   recalcularReputacionEmpresa,
@@ -550,7 +551,7 @@ export async function medirCarreraSola(p: {
   origenLat?: number; origenLng?: number;
   destinoLat?: number; destinoLng?: number;
 }): Promise<CarreraSolaMedida> {
-  const taxi = tablaTarifas().TAXI;
+  const taxi = conCiudad(p.ciudad, () => tablaTarifas().TAXI);
   const piso: CarreraSolaMedida = {
     tarifaSolo: taxi.minimo,
     distanceKm: null,

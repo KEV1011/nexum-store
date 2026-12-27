@@ -1,4 +1,7 @@
 import { AlcoholError } from '../lib/alcohol';
+import { metodoDeCompra } from '../lib/comercio-no-reclamado';
+import { ContactoError, contactoParaCliente } from '../services/contacto-servicio.service';
+import { ciudadesAbiertas, ciudadQueOpera } from '../services/municipality.service';
 import { CambioEntregaError, cambiarEntrega, cotizarCambioEntrega } from '../services/cambio-entrega.service';
 import { isSmsConfigured } from '../services/sms.service';
 import { telefonoClienteActivo } from '../lib/acceso-telefono';
@@ -390,9 +393,9 @@ router.get('/profile', clientAuthMiddleware, async (req, res) => {
 });
 
 router.put('/profile', clientAuthMiddleware, async (req, res) => {
-  const { name, email } = req.body as { name?: string; email?: string };
+  const { name, email, contactPhone } = req.body as { name?: string; email?: string; contactPhone?: string };
   try {
-    res.json({ success: true, data: await updateClientProfile(req.clientId!, { name, email }) });
+    res.json({ success: true, data: await updateClientProfile(req.clientId!, { name, email, contactPhone }) });
   } catch (err) {
     res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'No se pudo actualizar el perfil' });
   }
@@ -548,9 +551,52 @@ router.post('/freight/:id/cancel', clientAuthMiddleware, async (req, res) => {
 
 // ─── Businesses ───────────────────────────────────────────────────────────────
 
-router.get('/businesses', async (_req, res) => {
+// GET /client/servicios/:tipo/:id/contacto — a quién llamar, solo con el
+// servicio en marcha. Ver `contacto-servicio.service`.
+router.get('/servicios/:tipo/:id/contacto', clientAuthMiddleware, async (req, res) => {
+  const tipo = req.params['tipo'];
+  if (tipo !== 'trip' && tipo !== 'order' && tipo !== 'errand') {
+    res.status(400).json({ success: false, error: 'Tipo de servicio desconocido.' });
+    return;
+  }
   try {
-    res.json({ success: true, data: await getClientBusinesses() });
+    res.json({ success: true, data: await contactoParaCliente(req.clientId!, tipo, req.params['id']!) });
+  } catch (err) {
+    const e = err instanceof ContactoError ? err : null;
+    if (!e) console.error('[Contacto]', err);
+    res.status(e?.status ?? 500).json({ success: false, error: e?.message ?? 'No pudimos buscar el teléfono.' });
+  }
+});
+
+// GET /client/ciudades?lat&lng — dónde opera ZIPA y en cuál estás. La app solo
+// enseña el selector si hay más de una.
+router.get('/ciudades', async (req, res) => {
+  const [ciudades, aqui] = await Promise.all([
+    ciudadesAbiertas(),
+    ciudadQueOpera(_coordenada(req.query['lat']), _coordenada(req.query['lng'])),
+  ]);
+  res.json({
+    success: true,
+    data: {
+      aqui,
+      ciudades: ciudades.map((m) => ({
+        slug: m.slug, name: m.name, department: m.department, lat: m.lat, lng: m.lng,
+      })),
+    },
+  });
+});
+
+function _coordenada(v: unknown): number | null {
+  const n = typeof v === 'string' && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+// ?ciudad=ocana — solo los locales de esa ciudad. Sin ella (apps instaladas de
+// antes) salen los de la ciudad principal.
+router.get('/businesses', async (req, res) => {
+  try {
+    const pedida = typeof req.query['ciudad'] === 'string' ? req.query['ciudad'].trim().toLowerCase() : '';
+    res.json({ success: true, data: await getClientBusinesses(pedida || null) });
   } catch (err) {
     res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
   }
@@ -1102,6 +1148,8 @@ router.post('/errands/request', clientAuthMiddleware, clientRequestRateLimit, as
     res.status(400).json({ success: false, error: 'category, description, pickupAddress, dropoffAddress are required' });
     return;
   }
+  const pago = metodoDeCompra((req.body as { paymentMethod?: unknown }).paymentMethod);
+  if (pago.motivo) { res.status(400).json({ success: false, error: pago.motivo }); return; }
   try {
     // Las apps hasta la 1.0.3 enseñan «Desde $6.000» y nunca el valor por
     // distancia: a quien pide desde ellas se le cobra lo que vio. La app que
@@ -1114,6 +1162,7 @@ router.post('/errands/request', clientAuthMiddleware, clientRequestRateLimit, as
       dropoffLat: dto.dropoffLat, dropoffLng: dto.dropoffLng,
       clienteLat: dto.clienteLat, clienteLng: dto.clienteLng,
       purchaseBudget: dto.purchaseBudget, notes: dto.notes,
+      ...(pago.metodo ? { paymentMethod: pago.metodo } : {}),
     }, {
       ...(vioElPrecio ? {} : { serviceFee: ERRAND_SERVICE_FEE }),
       mayorDeEdad: (req.body as { mayorDeEdad?: unknown }).mayorDeEdad === true,

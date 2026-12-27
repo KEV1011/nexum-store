@@ -1,8 +1,10 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nexum_client/app/theme/app_theme.dart';
+import 'package:nexum_client/features/account/presentation/providers/client_profile_provider.dart';
 import 'package:nexum_client/features/addresses/domain/entities/address_entity.dart';
 import 'package:nexum_client/features/addresses/presentation/providers/addresses_provider.dart';
 import 'package:nexum_client/features/businesses/domain/entities/business_entity.dart';
@@ -35,6 +37,15 @@ class _Envio implements EnviarPedido {
     enviados.add(id);
     return (id: id, esCompra: false);
   }
+}
+
+class _PerfilConCelular extends ClientProfileNotifier {
+  _PerfilConCelular() : super(Dio(BaseOptions(baseUrl: 'http://nadie'))) {
+    state = const ClientProfile(name: 'Ana', phone: '+573001112233');
+  }
+
+  @override
+  Future<void> refresh() async {}
 }
 
 BusinessEntity _local(String id) => BusinessEntity(
@@ -76,6 +87,8 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
+        // Con celular en la cuenta: aquí se prueba el pedido, no esa pregunta.
+        clientProfileProvider.overrideWith((_) => _PerfilConCelular()),
           cartProvider.overrideWith((_) => carrito),
           enviarPedidoProvider.overrideWithValue(envio),
           defaultAddressProvider.overrideWithValue(

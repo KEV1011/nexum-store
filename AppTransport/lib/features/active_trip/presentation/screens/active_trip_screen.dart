@@ -44,6 +44,7 @@ import 'package:nexum_driver/shared/services/location_service.dart';
 import 'package:nexum_driver/shared/services/proof_upload.dart';
 import 'package:nexum_driver/shared/services/route_service.dart';
 import 'package:nexum_driver/shared/services/trip_completion.dart';
+import 'package:nexum_driver/shared/widgets/llamar_en_servicio.dart';
 import 'package:nexum_driver/features/profile_verification/presentation/providers/driver_profile_provider.dart';
 import 'package:nexum_driver/shared/widgets/custody_pin_dialog.dart';
 import 'package:nexum_driver/shared/widgets/detalle_encargo.dart';
@@ -817,6 +818,12 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
                 trip.request,
                 top: _otros.isNotEmpty ? 162 : 112,
               ),
+            _buildLlamarPill(
+              trip.request,
+              top: 112.0 +
+                  (_otros.isNotEmpty ? 50 : 0) +
+                  (trip.request.errand != null ? 50 : 0),
+            ),
             if (!_origenRealDeRuta) const _BuscandoSenalGps(),
             if (_ofertaSiguiente != null)
               SiguienteViajeCard(
@@ -1072,6 +1079,42 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
                 Text(
                   tituloDeEncargos(n),
                   style: const TextStyle(
+                    color: textoSobreMarca,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// «Llamar»: con palabra y no solo un icono, porque se busca de afán —en la
+  /// puerta, sin que nadie baje—. Va en la franja libre, en cualquier fase.
+  Widget _buildLlamarPill(TripRequestEntity request, {required double top}) {
+    return Positioned(
+      top: MediaQuery.of(context).padding.top + top,
+      left: AppConstants.spacingM,
+      child: Material(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(24),
+        elevation: 4,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: () => llamarEnServicio(context, request),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.call_rounded, size: 18, color: textoSobreMarca),
+                SizedBox(width: 6),
+                Text(
+                  'Llamar',
+                  style: TextStyle(
                     color: textoSobreMarca,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -1365,8 +1408,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
               // `_assertParticipant` del backend pasó a autorizar Trip, Errand
               // U Order: el historial, el texto y la foto funcionan con
               // cualquiera de los tres ids. Era una capacidad construida sin
-              // puerta — y el repartidor que no encuentra el portón llamaba por
-              // teléfono, que es lo que el contacto protegido evita.
+              // puerta.
               ...[
                 Badge(
                   isLabelVisible: _unreadChat > 0,

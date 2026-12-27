@@ -127,6 +127,7 @@ import {
   soltarServicio,
   ServicioAbiertoError,
 } from '../services/servicios-abiertos.service';
+import { ContactoError, contactosParaConductor } from '../services/contacto-servicio.service';
 
 const router = Router();
 
@@ -1467,6 +1468,23 @@ function _responderErrorDeEstado(res: Response, err: unknown, queEs: string): vo
 // lo recuerda, y sin esto el cliente esperaba a alguien que no iba a llegar.
 router.get('/servicios-abiertos', async (req: Request, res: Response): Promise<void> => {
   res.json({ success: true, data: await listarServiciosAbiertos(req.driverId!) });
+});
+
+// GET /driver/servicios/:tipo/:id/contacto — a quién llamar, solo con el
+// servicio en marcha. Ver `contacto-servicio.service`.
+router.get('/servicios/:tipo/:id/contacto', async (req: Request, res: Response): Promise<void> => {
+  const tipo = req.params['tipo'];
+  if (tipo !== 'trip' && tipo !== 'order' && tipo !== 'errand') {
+    res.status(400).json({ success: false, error: 'Tipo de servicio desconocido.' });
+    return;
+  }
+  try {
+    res.json({ success: true, data: await contactosParaConductor(req.driverId!, tipo, req.params['id']!) });
+  } catch (err) {
+    const e = err instanceof ContactoError ? err : null;
+    if (!e) console.error('[Contacto]', err);
+    res.status(e?.status ?? 500).json({ success: false, error: e?.message ?? 'No pudimos buscar el teléfono.' });
+  }
 });
 
 // POST /driver/servicios/:tipo/:id/soltar — devolverlo a la búsqueda.

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:nexum_driver/shared/widgets/llamar_en_servicio.dart';
 import 'package:nexum_driver/shared/widgets/nota_del_pasajero.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nexum_driver/app/theme/app_colors.dart';
 import 'package:nexum_driver/app/theme/adaptive_colors.dart';
 import 'package:nexum_driver/core/constants/app_constants.dart';
-import 'package:nexum_driver/core/widgets/app_snackbar.dart';
 import 'package:nexum_driver/features/active_trip/domain/entities/active_trip_entity.dart';
 import 'package:nexum_driver/features/active_trip/presentation/screens/trip_chat_screen.dart';
 import 'package:nexum_driver/features/trip_requests/domain/entities/passenger_entity.dart';
@@ -115,13 +115,7 @@ class GoingToPassengerCard extends ConsumerWidget {
             _PassengerInfo(
               passenger: passenger,
               theme: theme,
-              // Privacy: the passenger's real number stays hidden. Direct dialing
-              // is disabled until a call-proxy is integrated; chat is the channel.
-              onCall: () => AppSnackbar.showInfo(
-                context,
-                'Por privacidad, el número del pasajero está protegido. '
-                'Comunícate por el chat in-app.',
-              ),
+              onCall: () => llamarEnServicio(context, trip.request),
               onMessage: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => TripChatScreen(

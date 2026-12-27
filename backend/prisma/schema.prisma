@@ -29,6 +29,9 @@ model User {
   /// correo, que cualquiera puede escribir en su perfil (ver acceso-social).
   googleSub String?   @unique
   appleSub  String?   @unique
+  /// A dónde lo llama el repartidor o el conductor. Lo escribe la persona y NO
+  /// está verificado: por eso no es único ni sirve para entrar a la cuenta.
+  contactPhone String?
   email     String?   @unique
   avatarUrl String?
   createdAt DateTime  @default(now())
@@ -2905,6 +2908,12 @@ model Municipality {
   lng            Float
   /// Permite ocultar un municipio sin borrarlo (y sin perder los viajes viejos).
   isActive       Boolean @default(true)
+  /// Desde cuándo opera ZIPA aquí con lo suyo: sus locales y sus tarifas. Null
+  /// = no se ha abierto, y todo funciona como si fuera la ciudad base.
+  openedAt       DateTime?
+  /// Tarifas propias, con los mismos nombres que las variables de Render
+  /// (`lib/tarifas-ciudad.ts`). Solo valen con la ciudad abierta.
+  tariffs        Json?
 
   @@index([department])
   @@index([name])

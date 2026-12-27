@@ -25,7 +25,8 @@ import { codigoEsLlaveMaestra } from './otp.service';
 import { ClaveError, comprobarClave, emitirPaseClave, leerPaseClave } from './clave-personal.service';
 import { ubicarComercio } from './ubicacion-comercio.service';
 import { resolverAccesoPortal } from './personal.service';
-import { plazaDeCoordenadas } from './municipality.service';
+import { CIUDAD_BASE, filtroDeCiudad, plazaDeCoordenadas } from './municipality.service';
+import { conCiudad, valorTarifa } from '../lib/tarifas-ciudad';
 import {
   saneaDestinos, destinosDesdeBD, type DestinoEnvio,
 } from '../lib/destinos-envio';
@@ -1745,8 +1746,10 @@ export function marcaDelLocal(b: {
   };
 }
 
-export async function getAllBusinessesPublic(): Promise<BusinessPublicDTO[]> {
-  const businesses = await prisma.business.findMany({
+/** `ciudad`: solo los locales de esa ciudad abierta. Null = los de la ciudad base. */
+export async function getAllBusinessesPublic(ciudad: string | null = null): Promise<BusinessPublicDTO[]> {
+  const esDeAqui = await filtroDeCiudad(ciudad ?? CIUDAD_BASE);
+  const businesses = (await prisma.business.findMany({
     where: { isOpen: true },
     include: {
       products: {
@@ -1759,7 +1762,7 @@ export async function getAllBusinessesPublic(): Promise<BusinessPublicDTO[]> {
       },
     },
     orderBy: { name: 'asc' },
-  });
+  })).filter((b) => esDeAqui(b.citySlug));
   const motivos = new Map<string | null, string | null>();
   for (const { citySlug } of businesses) {
     if (!motivos.has(citySlug)) motivos.set(citySlug, await motivoSinAlcoholEn(citySlug));
@@ -1773,7 +1776,7 @@ export async function getAllBusinessesPublic(): Promise<BusinessPublicDTO[]> {
     ratingCount: b.ratingCount,
     etaMinutes: b.etaMinutes,
     // El que se cobra, no el que puso el local (ver `_domicilioPublico`).
-    ..._domicilioPublico(b.deliveryFee),
+    ..._domicilioPublico(b.deliveryFee, b.citySlug),
     // "Abierto" para el cliente = la vitrina está recibiendo pedidos.
     ..._estadoVitrina(b),
     imageUrl: b.imageUrl ?? undefined,
@@ -1791,9 +1794,12 @@ export async function getAllBusinessesPublic(): Promise<BusinessPublicDTO[]> {
  * el domicilio fijo de $4.000 y en la caja aparecía otro valor: el cliente
  * veía un precio y le cobraban otro.
  */
-function _domicilioPublico(feeDelComercio: number | null): { deliveryFee: number; domicilioDesde?: true } {
+function _domicilioPublico(feeDelComercio: number | null, citySlug: string | null): { deliveryFee: number; domicilioDesde?: true } {
   if (domicilioPorDistancia()) {
-    return { deliveryFee: precioDelTramo(0, leerTramos(process.env['DOMICILIO_TRAMOS'])), domicilioDesde: true };
+    return {
+      deliveryFee: conCiudad(citySlug, () => precioDelTramo(0, leerTramos(valorTarifa('DOMICILIO_TRAMOS')))),
+      domicilioDesde: true,
+    };
   }
   return { deliveryFee: domicilioDeTienda(feeDelComercio) };
 }
@@ -1826,7 +1832,7 @@ export async function getBusinessPublicById(
     ratingCount: b.ratingCount,
     etaMinutes: b.etaMinutes,
     // El que se cobra, no el que puso el local (ver `_domicilioPublico`).
-    ..._domicilioPublico(b.deliveryFee),
+    ..._domicilioPublico(b.deliveryFee, b.citySlug),
     ..._estadoVitrina(b),
     imageUrl: b.imageUrl ?? undefined,
     citySlug: b.citySlug,

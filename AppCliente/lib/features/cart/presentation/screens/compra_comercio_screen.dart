@@ -12,6 +12,7 @@
 //  · que lo que se aprueba es un PRESUPUESTO, no un total;
 //  · y que lo que se cobra al final es lo que diga el recibo.
 
+import 'package:nexum_client/shared/widgets/pedir_celular.dart';
 import 'package:nexum_client/features/errands/presentation/providers/errand_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,6 +92,7 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
       AppSnackbar.showError(context, kFaltaMayorDeEdad);
       return;
     }
+    if (!await asegurarCelular(context, ref) || !mounted) return;
     setState(() => _enviando = true);
     final PedidoCreado r;
     try {

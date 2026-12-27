@@ -14,6 +14,8 @@ class ClientProfile {
     this.avatarUrl,
     this.memberSince,
     this.needsName = false,
+    this.contactPhone,
+    this.needsPhone = false,
   });
 
   factory ClientProfile.fromJson(Map<String, dynamic> json) {
@@ -24,6 +26,8 @@ class ClientProfile {
       avatarUrl: json['avatarUrl'] as String?,
       memberSince: json['memberSince'] as String?,
       needsName: json['needsName'] == true,
+      contactPhone: json['contactPhone'] as String?,
+      needsPhone: json['needsPhone'] == true,
     );
   }
 
@@ -33,6 +37,12 @@ class ClientProfile {
   /// NO precargar el relleno en el campo de edición — quien pulsa «Guardar»
   /// sin mirar se quedaría llamándose «Pasajero».
   final bool needsName;
+
+  /// A dónde lo llama el repartidor, si dejó uno. No sirve para entrar.
+  final String? contactPhone;
+
+  /// No hay a dónde llamarlo (entró con Google o Apple y no ha dejado celular).
+  final bool needsPhone;
 
   final String name;
   final String phone;
@@ -110,6 +120,22 @@ class ClientProfileNotifier extends StateNotifier<ClientProfile?> {
     } on DioException catch (e) {
       return (e.response?.data as Map?)?['error'] as String? ??
           'No se pudo actualizar el perfil.';
+    }
+  }
+
+  /// Guarda el celular de contacto. Devuelve `null` o el motivo del fallo.
+  Future<String?> updateContactPhone(String telefono) async {
+    try {
+      final res = await _dio.put<Map<String, dynamic>>(
+        '/client/profile',
+        data: {'contactPhone': telefono},
+      );
+      final data = res.data?['data'] as Map<String, dynamic>?;
+      if (data != null && mounted) state = ClientProfile.fromJson(data);
+      return null;
+    } on DioException catch (e) {
+      return (e.response?.data as Map?)?['error'] as String? ??
+          'No pudimos guardarlo. Revisa tu conexión.';
     }
   }
 

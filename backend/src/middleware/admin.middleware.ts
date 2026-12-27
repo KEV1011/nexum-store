@@ -28,7 +28,8 @@ export function getAdminPhones(): Map<string, string | null> {
     .map((entrada): [string, string | null] => {
       const i = entrada.indexOf(':');
       if (i < 0) return [entrada, null];
-      const plaza = entrada.slice(i + 1).trim().toLowerCase();
+      // «:ocana:aliado» — la ciudad es solo el primer tramo.
+      const plaza = entrada.slice(i + 1).split(':')[0]!.trim().toLowerCase();
       return [entrada.slice(0, i).trim(), plaza || null];
     });
 
@@ -47,6 +48,34 @@ export function isAdminPhone(phone: string): boolean {
 /** Plaza a la que está atado ese admin, o null si ve toda la plataforma. */
 export function adminCityOf(phone: string): string | null {
   return getAdminPhones().get(phone.trim()) ?? null;
+}
+
+/**
+ * Aliado de una ciudad: `ADMIN_PHONES="+573001234567:ocana:aliado"`.
+ *
+ * Es alguien EXTERNO que opera una plaza a cambio de parte de la comisión. Un
+ * admin atado a una ciudad sigue pudiendo abrir casi todo el panel; el aliado
+ * solo entra a lo que está en `RUTAS_DE_ALIADO`. Sin ciudad no es aliado de
+ * nada y no entra: mejor fuera que viendo toda la plataforma.
+ */
+export function esAliado(phone: string): boolean {
+  return (process.env['ADMIN_PHONES'] ?? '').split(',').some((e) => {
+    const [tel, , rol] = e.split(':').map((x) => x.trim());
+    return tel === phone.trim() && rol?.toLowerCase() === 'aliado';
+  });
+}
+
+/** Lo ÚNICO que abre un aliado: su ciudad, y sin acciones sobre personas o plata. */
+const RUTAS_DE_ALIADO: ReadonlySet<string> = new Set([
+  'GET /me', 'GET /municipalities',
+  'GET /metrics', 'GET /metrics/negocio', 'GET /metrics/negocio.csv',
+  'GET /metrics/servicios', 'GET /metrics/reservas',
+  'GET /drivers', 'GET /businesses', 'POST /businesses/listado',
+]);
+
+export function aliadoPuede(metodo: string, ruta: string): boolean {
+  const limpia = ruta.length > 1 ? ruta.replace(/\/+$/, '') : ruta;
+  return RUTAS_DE_ALIADO.has(`${metodo.toUpperCase()} ${limpia}`);
 }
 
 const ADMIN_TOKEN_TTL = '12h';
@@ -88,6 +117,13 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
     // La plaza se relee de la configuración, no del token: quitarle o cambiarle
     // la ciudad a alguien tiene efecto ya, sin esperar a que caduque su sesión.
     req.adminCity = adminCityOf(decoded.phone);
+    if (esAliado(decoded.phone)) {
+      if (!req.adminCity || !aliadoPuede(req.method, req.path)) {
+        res.status(403).json({ success: false, error: 'Tu acceso de aliado no incluye esta acción. Pídela al equipo de ZIPA.' });
+        return;
+      }
+      req.adminAliado = true;
+    }
     next();
   } catch {
     res.status(401).json({ success: false, error: 'Sesión expirada. Vuelve a ingresar.' });
@@ -113,6 +149,7 @@ declare global {
     interface Request {
       adminPhone?: string;
       adminCity?: string | null;
+      adminAliado?: boolean;
     }
   }
 }

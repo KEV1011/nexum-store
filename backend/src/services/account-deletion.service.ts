@@ -116,6 +116,7 @@ export async function borrarCuentaCliente(userId: string): Promise<ResumenBorrad
       where: { id: userId },
       data: {
         phone: `${TOMBSTONE_PREFIX}${userId}`,
+        contactPhone: null,
         name: null,
         email: null,
         avatarUrl: null,

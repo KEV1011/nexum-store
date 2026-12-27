@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:nexum_client/shared/services/cambio_entrega.dart';
 import 'package:nexum_client/shared/widgets/boton_chat.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:nexum_client/shared/widgets/boton_llamar.dart';
 import 'package:nexum_client/shared/widgets/driver_info_card.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
@@ -575,45 +576,12 @@ class _DriverCard extends StatelessWidget {
           peerName: order.driverName ?? 'Repartidor',
           tooltip: 'Chat con el repartidor',
         ),
-        _CircleAction(
-          icon: Icons.call_rounded,
-          onTap: () {
-            // Llamada REAL al repartidor (marcador del teléfono).
-            final phone = order.driverPhone;
-            if (phone == null || phone.isEmpty) {
-              AppSnackbar.showInfo(
-                context,
-                'El teléfono estará disponible cuando el repartidor acepte.',
-              );
-              return;
-            }
-            launchUrl(Uri.parse('tel:$phone'));
-          },
+        BotonLlamar(
+          tipo: 'order',
+          servicioId: order.id,
+          tooltip: 'Llamar al repartidor',
         ),
       ],
-    );
-  }
-}
-
-class _CircleAction extends StatelessWidget {
-  const _CircleAction({required this.icon, required this.onTap});
-
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppConstants.radiusCircular),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: const BoxDecoration(
-          color: AppColors.primaryContainer,
-          shape: BoxShape.circle,
-        ),
-        child: Icon(icon, size: 20, color: AppColors.primaryDim),
-      ),
     );
   }
 }

@@ -21,6 +21,7 @@ import { metodoPorValor } from '../lib/metodos-pago';
 import { totalPasajero } from '../lib/descuento-viaje';
 import { avisoSinConductor } from '../lib/avisos-viaje';
 import { plazaDeCoordenadas, nombreMunicipioSync } from './municipality.service';
+import { conCiudad } from '../lib/tarifas-ciudad';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Geospatial matching service (PostGIS).
@@ -851,7 +852,7 @@ export async function buildTripRequestDTO(tripId: string): Promise<TripRequestDT
     serviceType: trip.serviceType,
     // Si esa tarifa la fija el decreto. La app lo deducía de que el servicio
     // fuera TAXI, y eso es cierto solo si el decreto está cargado.
-    tarifaRegulada: tarifaDe(trip.serviceType)?.regulada ?? false,
+    tarifaRegulada: conCiudad(trip.citySlug, () => tarifaDe(trip.serviceType)?.regulada ?? false),
     // Cómo le van a pagar. Va en la OFERTA, no después: quien acepta esperando
     // efectivo y se encuentra con una transferencia no puede dar cambio ni
     // cuadrar su caja, y a esas alturas ya no puede rechazarla.

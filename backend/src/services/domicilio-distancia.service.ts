@@ -6,7 +6,8 @@ import { prisma } from '../lib/prisma';
 import { precioDomicilio, type PrecioDomicilio } from '../lib/tarifa-domicilio-distancia';
 import { anclaDeCompra, kmEntre, COMPRA_MAX_KM } from '../lib/ubicacion-comercio';
 import { INTERCITY_CITY_COORDS } from '../config/constants';
-import { coordsOf, plazaDeCoordenadas } from './municipality.service';
+import { ciudadQueOpera, CIUDAD_BASE, coordsOf, plazaDeCoordenadas } from './municipality.service';
+import { conCiudad } from '../lib/tarifas-ciudad';
 import { geocodeAddress } from './geo.service';
 
 type Punto = { lat: number; lng: number };
@@ -24,24 +25,30 @@ export function domicilioPorDistancia(): boolean {
 // Lo enciende un administrador desde el panel y se apaga solo: un servicio del
 // clima no sabe si está lloviendo en Pamplona ahora, y un recargo que se queda
 // puesto porque nadie se acordó de quitarlo sería un cobro de más. En memoria a
-// propósito: un reinicio lo apaga, que es el lado seguro.
+// propósito: un reinicio lo apaga, que es el lado seguro. Por CIUDAD: que llueva
+// en Pamplona no encarece los domicilios de Ocaña.
 
-let lluviaHasta: Date | null = null;
+const lluviaHasta = new Map<string, Date>();
 
-export function lluviaActiva(ahora = new Date()): boolean {
-  return lluviaHasta != null && lluviaHasta > ahora;
+export function lluviaActiva(ahora = new Date(), ciudad: string | null = null): boolean {
+  const hasta = lluviaHasta.get(ciudad ?? CIUDAD_BASE);
+  return hasta != null && hasta > ahora;
 }
 
-export function lluviaHastaCuando(): Date | null {
-  return lluviaActiva() ? lluviaHasta : null;
+export function lluviaHastaCuando(ciudad: string | null = null): Date | null {
+  return lluviaActiva(new Date(), ciudad) ? lluviaHasta.get(ciudad ?? CIUDAD_BASE)! : null;
 }
 
 /** Enciende (por `horas`, entre 0,5 y 6) o apaga el recargo por lluvia. */
-export function fijarLluvia(activa: boolean, horas = 2, ahora = new Date()): Date | null {
-  if (!activa) { lluviaHasta = null; return null; }
+export function fijarLluvia(
+  activa: boolean, horas = 2, ahora = new Date(), ciudad: string | null = null,
+): Date | null {
+  const donde = ciudad ?? CIUDAD_BASE;
+  if (!activa) { lluviaHasta.delete(donde); return null; }
   const h = Math.min(6, Math.max(0.5, Number.isFinite(horas) ? horas : 2));
-  lluviaHasta = new Date(ahora.getTime() + h * 3_600_000);
-  return lluviaHasta;
+  const hasta = new Date(ahora.getTime() + h * 3_600_000);
+  lluviaHasta.set(donde, hasta);
+  return hasta;
 }
 
 // ─── Distancia ─────────────────────────────────────────────────────────────────
@@ -86,10 +93,12 @@ export async function cotizarDomicilio(
   recogidaCuenta = false,
 ): Promise<PrecioDomicilio> {
   const km = desde ? await medirKm(desde, entrega) : 0;
-  return precioDomicilio({
-    distanciaKm: km, entrega, lluvia: lluviaActiva(), minimo, estudiante,
+  // La ciudad de donde sale, que es la que lo reparte.
+  const ciudad = await ciudadQueOpera((desde ?? entrega).lat, (desde ?? entrega).lng);
+  return conCiudad(ciudad, () => precioDomicilio({
+    distanciaKm: km, entrega, lluvia: lluviaActiva(new Date(), ciudad), minimo, estudiante,
     recogida: recogidaCuenta ? desde : null,
-  });
+  }));
 }
 
 /** Lo que lee el repartidor en la nota: el descuento se sostiene con el carnet. */
