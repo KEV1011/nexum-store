@@ -71,7 +71,7 @@ class FilaCategoriasMandado extends StatelessWidget {
 /// Eran glifos planos de Material —los mismos de cualquier app— en lo primero
 /// que se ve al bajar por el inicio. Las genera
 /// `tools/procesar-ilustraciones-3d.py`; ahí está de qué emoji sale cada una.
-const Map<ErrandCategory, String> _ilustraciones = {
+const Map<ErrandCategory, String> ilustracionesDeMandado = {
   ErrandCategory.pharmacy: 'assets/mandados/drogueria.png',
   ErrandCategory.groceries: 'assets/mandados/mercado.png',
   ErrandCategory.food: 'assets/mandados/comida.png',
@@ -86,42 +86,21 @@ class _Categoria extends StatelessWidget {
   final ErrandCategory categoria;
 
   @override
-  Widget build(BuildContext context) => FichaMandado(
-        categoria: categoria,
-        onTap: () => context.push(AppRoutes.errandBooking, extra: categoria),
-      );
-}
-
-/// La ficha de una categoría: la misma en el inicio y dentro del mandado, donde
-/// además se ve cuál está elegida.
-class FichaMandado extends StatelessWidget {
-  const FichaMandado({
-    required this.categoria,
-    required this.onTap,
-    this.elegida = false,
-    super.key,
-  });
-
-  final ErrandCategory categoria;
-  final VoidCallback onTap;
-  final bool elegida;
-
-  @override
   Widget build(BuildContext context) {
-    final nombre = categoria == ErrandCategory.pharmacy
-        // «Farmacia» es como se llama el negocio; «Droguería» es como lo llama
-        // la gente en Colombia, y es la palabra que busca.
-        ? 'Droguería'
-        : categoria.label;
+    final nombre = nombreDeMandado(categoria);
     return FichaIlustrada(
-      ilustracion: _ilustraciones[categoria] ?? '',
+      ilustracion: ilustracionesDeMandado[categoria] ?? '',
       nombre: nombre,
       etiqueta: nombre,
-      elegida: elegida,
       // Si el archivo faltara, el glifo de siempre: un cuadro vacío se lee
       // como app rota.
       respaldo: Icon(categoria.icon, color: categoria.color, size: 30),
-      onTap: onTap,
+      onTap: () => context.push(AppRoutes.errandBooking, extra: categoria),
     );
   }
 }
+
+/// «Farmacia» es como se llama el negocio; «Droguería» es como lo llama la
+/// gente en Colombia, y es la palabra que busca.
+String nombreDeMandado(ErrandCategory c) =>
+    c == ErrandCategory.pharmacy ? 'Droguería' : c.label;

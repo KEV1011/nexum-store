@@ -14,13 +14,26 @@ class TripInProgressCard extends StatelessWidget {
   const TripInProgressCard({
     super.key,
     required this.trip,
+    required this.acciones,
     this.routeProgress = 0.0,
     this.onFinishTrip,
   });
 
   final ActiveTripEntity trip;
+
+  /// Contacto y acciones del servicio (ver `acciones_servicio.dart`).
+  final Widget acciones;
   final double routeProgress;
   final VoidCallback? onFinishTrip;
+
+  String get _rotuloDePago {
+    final r = trip.request;
+    if (!r.isDelivery) return 'El pasajero paga';
+    // En una compra el cliente paga ADEMÁS lo del recibo: decir solo el
+    // servicio haría que el mensajero cobrara de menos.
+    final compra = !r.isOrder && (r.errand?.category.usuallyBuys ?? false);
+    return compra ? 'Servicio, aparte de la compra' : 'El cliente paga';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,81 +67,21 @@ class TripInProgressCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Drag handle ──────────────────────────────────────────────────
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: AppConstants.spacingM),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-
           // ── Route progress bar ───────────────────────────────────────────
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.0, end: routeProgress),
             duration: const Duration(milliseconds: 700),
             curve: Curves.easeOut,
-            builder: (_, value, __) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: value,
-                    backgroundColor: context.outlineColor,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.primary),
-                    minHeight: 5,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${(value * 100).round()}% del trayecto recorrido',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: context.textSecondaryColor,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: AppConstants.spacingM),
-
-          // ── Status chip ──────────────────────────────────────────────────
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppConstants.spacingS,
-              vertical: 4,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppConstants.radiusSmall),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(
-                    color: AppColors.primary,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: AppConstants.spacingXS),
-                Text(
-                  'En camino al destino',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+            builder: (_, value, __) => ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: value,
+                semanticsLabel: 'Avance del trayecto',
+                backgroundColor: context.outlineColor,
+                valueColor:
+                    const AlwaysStoppedAnimation<Color>(AppColors.primary),
+                minHeight: 4,
+              ),
             ),
           ),
 
@@ -216,7 +169,7 @@ class TripInProgressCard extends StatelessWidget {
           ),
 
           const SizedBox(height: AppConstants.spacingM),
-          const Divider(color: AppColors.divider, height: 1),
+          acciones,
           const SizedBox(height: AppConstants.spacingM),
 
           // ── Lo que paga el pasajero ──────────────────────────────────────
@@ -239,11 +192,12 @@ class TripInProgressCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Column(
+              Expanded(
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'El pasajero paga',
+                    _rotuloDePago,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: context.textSecondaryColor,
                     ),
@@ -252,7 +206,7 @@ class TripInProgressCard extends StatelessWidget {
                   Text(
                     CurrencyFormatter.format(trip.request.estimatedFare),
                     style: TextStyle(
-                      fontSize: 28,
+                      fontSize: 22,
                       fontWeight: FontWeight.w800,
                       color: AppColors.primary,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -266,9 +220,13 @@ class TripInProgressCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                ),
               ),
+              const SizedBox(width: AppConstants.spacingS),
 
-              // Stats
+              // Un mandado no trae distancia: con cero decía «Llegando» y
+              // «0.0 km» recién salido de la tienda.
+              if (distanceKm > 0)
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -290,12 +248,12 @@ class TripInProgressCard extends StatelessWidget {
             ],
           ),
 
-          const SizedBox(height: AppConstants.spacingL),
+          const SizedBox(height: AppConstants.spacingM),
 
           // ── CTA: Finalizar viaje ─────────────────────────────────────────
           SizedBox(
             width: double.infinity,
-            height: 56,
+            height: 52,
             child: ElevatedButton(
               onPressed: () => _confirmFinish(context),
               style: ElevatedButton.styleFrom(
@@ -309,12 +267,14 @@ class TripInProgressCard extends StatelessWidget {
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: const [
-                  Icon(Icons.flag_rounded, size: 22),
-                  SizedBox(width: AppConstants.spacingS),
+                children: [
+                  const Icon(Icons.flag_rounded, size: 20),
+                  const SizedBox(width: AppConstants.spacingS),
                   Text(
-                    'Finalizar viaje',
-                    style: TextStyle(
+                    trip.request.isDelivery
+                        ? 'Finalizar entrega'
+                        : 'Finalizar viaje',
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.5,
@@ -333,7 +293,11 @@ class TripInProgressCard extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('¿Confirmar finalización del viaje?'),
+        title: Text(
+          trip.request.isDelivery
+              ? '¿Finalizar la entrega?'
+              : '¿Finalizar el viaje?',
+        ),
         content: Text(
           '¿Has llegado al destino?\n\n${trip.request.destination.address}',
         ),

@@ -2,9 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:nexum_client/shared/services/cambio_entrega.dart';
-import 'package:nexum_client/shared/widgets/boton_chat.dart';
+import 'package:nexum_client/shared/widgets/contacto_del_servicio.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:nexum_client/shared/widgets/boton_llamar.dart';
 import 'package:nexum_client/shared/widgets/driver_info_card.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -568,20 +567,12 @@ class _DriverCard extends StatelessWidget {
       // dato, una moto se dibuje con el cajón de reparto.
       fallbackGlyph: VehicleGlyphKind.delivery,
       esEntrega: true,
-      actions: [
-        // Chat con el repartidor, con el contador de no leídos. El id del chat
-        // es el del pedido (el servidor autoriza Trip, Errand u Order).
-        BotonChat(
-          chatId: order.id,
-          peerName: order.driverName ?? 'Repartidor',
-          tooltip: 'Chat con el repartidor',
-        ),
-        BotonLlamar(
-          tipo: 'order',
-          servicioId: order.id,
-          tooltip: 'Llamar al repartidor',
-        ),
-      ],
+      contacto: ContactoDelServicio(
+        tipo: 'order',
+        servicioId: order.id,
+        nombre: order.driverName,
+        rol: 'repartidor',
+      ),
     );
   }
 }

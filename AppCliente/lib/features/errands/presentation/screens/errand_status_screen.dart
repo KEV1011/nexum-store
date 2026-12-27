@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:nexum_client/shared/services/cambio_entrega.dart';
-import 'package:nexum_client/shared/widgets/boton_chat.dart';
-import 'package:nexum_client/shared/widgets/boton_llamar.dart';
+import 'package:nexum_client/shared/widgets/contacto_del_servicio.dart';
 import 'package:nexum_client/core/widgets/app_snackbar.dart';
 import 'package:nexum_client/shared/widgets/vehicle_glyph.dart';
 import 'package:nexum_client/shared/widgets/driver_info_card.dart';
@@ -591,20 +590,12 @@ class _MessengerCard extends StatelessWidget {
       // dato, una moto se dibuje con el cajón de reparto.
       fallbackGlyph: VehicleGlyphKind.delivery,
       esEntrega: true,
-      actions: [
-        // Chat con el mensajero, con el contador de no leídos: el que escribe
-        // desde la tienda «no hay de esa marca» necesita que se note.
-        BotonChat(
-          chatId: errand.id,
-          peerName: errand.messengerName ?? 'Mensajero',
-          tooltip: 'Chat con el mensajero',
-        ),
-        BotonLlamar(
-          tipo: 'errand',
-          servicioId: errand.id,
-          tooltip: 'Llamar al mensajero',
-        ),
-      ],
+      contacto: ContactoDelServicio(
+        tipo: 'errand',
+        servicioId: errand.id,
+        nombre: errand.messengerName,
+        rol: 'mensajero',
+      ),
     );
   }
 }

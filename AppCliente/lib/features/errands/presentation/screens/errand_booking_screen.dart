@@ -12,14 +12,13 @@ import 'package:nexum_client/core/utils/currency_formatter.dart';
 import 'package:nexum_client/features/errands/domain/entities/errand_entity.dart';
 import 'package:nexum_client/features/errands/domain/encargo.dart';
 import 'package:nexum_client/features/errands/presentation/providers/errand_provider.dart';
-import 'package:nexum_client/features/errands/presentation/widgets/fila_categorias_mandado.dart';
+import 'package:nexum_client/features/errands/presentation/widgets/selector_categoria.dart';
 import 'package:nexum_client/features/errands/presentation/widgets/lista_de_compra.dart';
 import 'package:nexum_client/features/addresses/presentation/providers/addresses_provider.dart';
 import 'package:nexum_client/features/payments/presentation/providers/payment_method_provider.dart';
 import 'package:nexum_client/features/payments/presentation/widgets/icono_metodo_pago.dart';
 import 'package:nexum_client/features/payments/presentation/widgets/opcion_metodo_pago.dart';
 import 'package:nexum_client/core/constants/app_constants.dart';
-import 'package:nexum_client/shared/widgets/ficha_ilustrada.dart';
 import 'package:nexum_client/shared/widgets/pedir_celular.dart';
 import 'package:nexum_client/app/theme/contraste.dart';
 
@@ -286,15 +285,10 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
               padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
-                FilaFichas(
-                  fichas: [
-                    for (final c in _ordenadas)
-                      FichaMandado(
-                        categoria: c,
-                        elegida: c == _category,
-                        onTap: () => setState(() => _category = c),
-                      ),
-                  ],
+                SelectorCategoria(
+                  categorias: _ordenadas,
+                  elegida: _category,
+                  onElegir: (c) => setState(() => _category = c),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -330,10 +324,26 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                         const _Titulo('¿Y si no hay algo?'),
                         Wrap(
                           spacing: 8,
-                          runSpacing: 4,
+                          runSpacing: 8,
                           children: [
                             for (final o in SiNoHay.values)
                               ChoiceChip(
+                                showCheckmark: false,
+                                shape: const StadiumBorder(),
+                                side: BorderSide(
+                                  color: _siNoHay == o
+                                      ? AppColors.primary
+                                      : context.outlineColor,
+                                  width: _siNoHay == o ? 2 : 1,
+                                ),
+                                selectedColor: context.surfaceVariantColor,
+                                backgroundColor: context.surfaceVariantColor,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 8,
+                                ),
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
                                 label: Text(
                                   o.etiqueta,
                                   style: TextStyle(
@@ -350,7 +360,6 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                       _Titulo(compra ? '¿Dónde lo compramos?' : '¿Dónde es?'),
                       AddressAutocompleteField(
                         controller: _pickupCtrl,
-                        label: compra ? 'Local o dirección' : 'Dirección o lugar',
                         hint: compra
                             ? 'Ej: Droguería Central (opcional)'
                             : 'Dónde se hace el encargo (opcional)',
@@ -373,7 +382,6 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                       const _Titulo('¿A dónde lo llevamos?'),
                       AddressAutocompleteField(
                         controller: _dropoffCtrl,
-                        label: 'Tu dirección',
                         hint: 'Calle, número y barrio',
                         requiredField: true,
                         punto: (lat: _dropoffPlace?.lat, lng: _dropoffPlace?.lng),
@@ -423,6 +431,8 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                           children: [
                             for (final v in const [20000, 50000, 100000])
                               ActionChip(
+                                shape: const StadiumBorder(),
+                                backgroundColor: context.surfaceVariantColor,
                                 label: Text(
                                   CurrencyFormatter.format(v.toDouble()),
                                   style: TextStyle(
@@ -466,18 +476,20 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
           _BarraPedir(
             compacta: conTeclado,
             filas: [
-              _CostRow(
-                label: 'Servicio',
-                value: _textoServicio(_servicioMostrado),
-              ),
-              if (compra && _budget > 0)
+              // Sin compra, «Servicio» y «Total» eran el mismo número dos veces.
+              if (compra && _budget > 0) ...[
+                _CostRow(
+                  label: 'Servicio',
+                  value: _textoServicio(_servicioMostrado),
+                ),
                 _CostRow(
                   label: 'Compra, hasta',
                   value: CurrencyFormatter.format(_budget),
                 ),
+              ],
             ],
             total: _CostRow(
-              label: compra && _budget > 0 ? 'Pagas máximo' : 'Total',
+              label: compra && _budget > 0 ? 'Pagas máximo' : 'Servicio',
               value: _textoServicio(_estimatedTotal),
               isBold: true,
             ),
@@ -619,7 +631,7 @@ class _BarraPedir extends StatelessWidget {
               const SizedBox(height: 10),
               FilledButton(
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 52),
+                  minimumSize: const Size(0, 48),
                   backgroundColor: AppColors.primary,
                   foregroundColor: textoSobreMarca,
                 ),
@@ -656,13 +668,15 @@ class _CostRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: isBold ? 15 : 13,
-            fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
-            color:
-                isBold ? context.textPrimaryColor : context.textSecondaryColor,
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: isBold ? 15 : 13,
+              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+              color:
+                  isBold ? context.textPrimaryColor : context.textSecondaryColor,
+            ),
           ),
         ),
         Text(

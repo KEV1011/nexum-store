@@ -135,7 +135,12 @@ class _HojaContactoState extends State<HojaContacto> {
               Expanded(
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 52),
+                    minimumSize: const Size(0, 44),
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                     backgroundColor: AppColors.primary,
                     foregroundColor: textoSobreMarca,
                   ),
@@ -143,11 +148,8 @@ class _HojaContactoState extends State<HojaContacto> {
                     c.uriLlamada,
                     'No pudimos abrir el teléfono. Marca ${c.telefonoLegible}.',
                   ),
-                  icon: const Icon(Icons.call_rounded),
-                  label: const Text(
-                    'Llamar',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                  icon: const Icon(Icons.call_rounded, size: 18),
+                  label: const Text('Llamar'),
                 ),
               ),
               if (c.uriWhatsapp != null) ...[
@@ -155,13 +157,21 @@ class _HojaContactoState extends State<HojaContacto> {
                 Expanded(
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 52),
+                      minimumSize: const Size(0, 44),
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                      // Neutro: la acción principal es llamar.
+                      foregroundColor: context.textPrimaryColor,
+                      side: BorderSide(color: context.outlineColor),
                     ),
                     onPressed: () => _abrir(
                       c.uriWhatsapp!,
                       'No pudimos abrir WhatsApp. Usa «Llamar».',
                     ),
-                    icon: const Icon(Icons.chat_outlined),
+                    icon: const Icon(Icons.chat_outlined, size: 18),
                     label: const Text('WhatsApp'),
                   ),
                 ),

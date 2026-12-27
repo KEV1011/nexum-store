@@ -25,8 +25,7 @@ import 'package:nexum_client/shared/services/transport_ws_service.dart';
 import 'package:nexum_client/shared/widgets/google_map_tiles.dart';
 import 'package:nexum_client/shared/widgets/map_pin.dart';
 import 'package:nexum_client/shared/widgets/vehicle_glyph.dart';
-import 'package:nexum_client/shared/widgets/boton_chat.dart';
-import 'package:nexum_client/shared/widgets/boton_llamar.dart';
+import 'package:nexum_client/shared/widgets/contacto_del_servicio.dart';
 import 'package:nexum_client/shared/widgets/custody_pin_card.dart';
 import 'package:nexum_client/shared/widgets/driver_info_card.dart';
 import 'package:nexum_client/app/theme/contraste.dart';
@@ -659,19 +658,12 @@ class _DriverCard extends StatelessWidget {
       fallbackGlyph: request.serviceType == TransportServiceType.moto
           ? VehicleGlyphKind.moto
           : VehicleGlyphKind.car,
-      actions: [
-        BotonChat(
-          chatId: request.id,
-          peerName: request.driverName ?? 'Conductor',
-          tooltip: 'Chat con el conductor',
-        ),
-        const SizedBox(width: 8),
-        BotonLlamar(
-          tipo: 'trip',
-          servicioId: request.id,
-          tooltip: 'Llamar al conductor',
-        ),
-      ],
+      contacto: ContactoDelServicio(
+        tipo: 'trip',
+        servicioId: request.id,
+        nombre: request.driverName,
+        rol: 'conductor',
+      ),
     );
   }
 }

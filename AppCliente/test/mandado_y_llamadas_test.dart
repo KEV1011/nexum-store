@@ -142,7 +142,7 @@ void main() {
     await t.enterText(find.byType(TextField).first, 'Leche');
     await t.tap(find.byTooltip('Uno más').first);
     await t.enterText(
-      find.widgetWithText(TextFormField, 'Tu dirección'),
+      find.widgetWithText(TextFormField, 'Calle, número y barrio'),
       'Calle 5 # 3-40',
     );
     await t.pump(const Duration(seconds: 1));

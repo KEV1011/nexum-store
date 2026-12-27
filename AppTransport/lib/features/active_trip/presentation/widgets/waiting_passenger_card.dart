@@ -15,6 +15,7 @@ class WaitingPassengerCard extends StatelessWidget {
   const WaitingPassengerCard({
     super.key,
     required this.trip,
+    required this.acciones,
     this.isEnvios = false,
     this.isMandado = false,
     this.onStartTrip,
@@ -22,6 +23,9 @@ class WaitingPassengerCard extends StatelessWidget {
   });
 
   final ActiveTripEntity trip;
+
+  /// Contacto y acciones del servicio (ver `acciones_servicio.dart`).
+  final Widget acciones;
   final bool isEnvios;
   final bool isMandado;
   final VoidCallback? onStartTrip;
@@ -52,11 +56,13 @@ class WaitingPassengerCard extends StatelessWidget {
             ),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: AppConstants.spacingL),
+          const SizedBox(height: AppConstants.spacingM),
+          acciones,
+          const SizedBox(height: AppConstants.spacingM),
           Container(
             padding: const EdgeInsets.symmetric(
               horizontal: AppConstants.spacingXL,
-              vertical: AppConstants.spacingM,
+              vertical: AppConstants.spacingS,
             ),
             decoration: BoxDecoration(
               color: AppColors.waiting.withValues(alpha: 0.08),
@@ -72,7 +78,7 @@ class WaitingPassengerCard extends StatelessWidget {
                 Text(
                   waitingTime,
                   style: TextStyle(
-                    fontSize: 48,
+                    fontSize: 32,
                     fontWeight: FontWeight.w800,
                     color: AppColors.waiting,
                     fontFeatures: const [
@@ -102,10 +108,12 @@ class WaitingPassengerCard extends StatelessWidget {
                 color: context.textSecondaryColor,
               ),
               const SizedBox(width: AppConstants.spacingXS),
-              Text(
-                'El pasajero fue notificado de tu llegada',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: context.textSecondaryColor,
+              Flexible(
+                child: Text(
+                  'El pasajero fue notificado de tu llegada',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: context.textSecondaryColor,
+                  ),
                 ),
               ),
             ],
@@ -143,7 +151,7 @@ class WaitingPassengerCard extends StatelessWidget {
           const SizedBox(height: AppConstants.spacingL),
           SizedBox(
             width: double.infinity,
-            height: 56,
+            height: 52,
             child: ElevatedButton(
               onPressed: onStartTrip,
               style: ElevatedButton.styleFrom(
@@ -180,12 +188,10 @@ class WaitingPassengerCard extends StatelessWidget {
 
   Widget _buildEnviosCard(BuildContext context) {
     final theme = Theme.of(context);
-    final accent = isMandado ? AppColors.warning : AppColors.serviceEnvios;
+    const accent = AppColors.primary;
     final headerIcon = isMandado ? Icons.run_circle_rounded : Icons.storefront_rounded;
     final headerTitle = isMandado ? 'Realizando el mandado' : 'En el local';
-    final ctaLabel = isMandado
-        ? 'Confirmar mandado · Iniciar entrega'
-        : 'Fotografiar pedido · Iniciar entrega';
+    const ctaLabel = 'Fotografiar e iniciar entrega';
     final stepLabels = isMandado
         ? const [
             'Realiza el mandado / compras',
@@ -227,7 +233,9 @@ class WaitingPassengerCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      trip.request.passenger.name,
+                      trip.request.isErrand && !trip.request.isOrder
+                          ? trip.request.errand!.tituloDeRecogida
+                          : trip.request.passenger.name,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: context.textSecondaryColor,
                       ),
@@ -239,6 +247,10 @@ class WaitingPassengerCard extends StatelessWidget {
               ),
             ],
           ),
+
+          const SizedBox(height: AppConstants.spacingM),
+
+          acciones,
 
           const SizedBox(height: AppConstants.spacingM),
 
@@ -266,7 +278,7 @@ class WaitingPassengerCard extends StatelessWidget {
           // ── CTA ──────────────────────────────────────────────────
           SizedBox(
             width: double.infinity,
-            height: 56,
+            height: 52,
             child: ElevatedButton.icon(
               onPressed: onPickupConfirm,
               icon: const Icon(Icons.camera_alt_rounded, size: 22),
@@ -329,17 +341,6 @@ class _CardShell extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 40,
-            height: 4,
-            margin: const EdgeInsets.only(
-              bottom: AppConstants.spacingM,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade300,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
           child,
         ],
       ),
@@ -387,7 +388,7 @@ class _StepRow extends StatelessWidget {
                 ? const Icon(
                     Icons.check_rounded,
                     size: 13,
-                    color: Colors.white,
+                    color: textoSobreMarca,
                   )
                 : Text(
                     number,
@@ -400,19 +401,16 @@ class _StepRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: AppConstants.spacingS),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: done
-                ? FontWeight.w600
-                : FontWeight.w500,
-            color: color,
-            decoration: done
-                ? TextDecoration.lineThrough
-                : null,
-            decorationColor:
-                accent.withValues(alpha: 0.5),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: done ? FontWeight.w600 : FontWeight.w500,
+              color: color,
+              decoration: done ? TextDecoration.lineThrough : null,
+              decorationColor: accent.withValues(alpha: 0.5),
+            ),
           ),
         ),
       ],
