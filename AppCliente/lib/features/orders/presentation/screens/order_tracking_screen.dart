@@ -21,6 +21,7 @@ import 'package:nexum_client/core/services/geo_service.dart';
 import 'package:nexum_client/shared/widgets/google_map_tiles.dart';
 import 'package:nexum_client/shared/widgets/map_pin.dart';
 import 'package:nexum_client/shared/widgets/vehicle_glyph.dart';
+import 'package:nexum_client/features/orders/presentation/widgets/no_se_cancelo.dart';
 import 'package:nexum_client/features/orders/domain/entities/'
     'customer_order_entity.dart';
 import 'package:nexum_client/features/orders/presentation/providers/'
@@ -195,9 +196,9 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     );
   }
 
-  void _confirmCancel(BuildContext context) {
+  Future<void> _confirmCancel(BuildContext context) async {
     final router = GoRouter.of(context);
-    showDialog<bool>(
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text(
@@ -205,7 +206,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
           style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700),
         ),
         content: const Text(
-          '¿Seguro que deseas cancelar tu pedido?',
+          'Puedes cancelar durante el primer minuto, o mientras el local no lo '
+          'haya aceptado.',
           style: TextStyle(fontFamily: 'Inter'),
         ),
         actions: [
@@ -222,12 +224,16 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
           ),
         ],
       ),
-    ).then((confirmed) {
-      if (confirmed ?? false) {
-        ref.read(ordersProvider.notifier).cancelOrder(widget.orderId);
-        router.go(AppRoutes.home);
-      }
-    });
+    );
+    if (!(confirmed ?? false) || !mounted) return;
+    final motivo =
+        await ref.read(ordersProvider.notifier).cancelOrder(widget.orderId);
+    if (!mounted) return;
+    if (motivo == null) {
+      router.go(AppRoutes.home);
+    } else {
+      await avisarQueNoSeCancelo(this.context, motivo);
+    }
   }
 }
 

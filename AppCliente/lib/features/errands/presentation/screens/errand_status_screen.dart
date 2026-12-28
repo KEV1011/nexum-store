@@ -11,6 +11,7 @@ import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/shared/widgets/custody_pin_card.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
 import 'package:nexum_client/core/utils/currency_formatter.dart';
+import 'package:nexum_client/features/orders/presentation/widgets/no_se_cancelo.dart';
 import 'package:nexum_client/features/errands/domain/entities/errand_entity.dart';
 import 'package:nexum_client/features/errands/presentation/providers/errand_provider.dart';
 import 'package:nexum_client/app/theme/contraste.dart';
@@ -226,7 +227,10 @@ class ErrandStatusScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('¿Cancelar el envío?'),
-        content: const Text('Se cancelará la búsqueda del mensajero.'),
+        content: const Text(
+          'Puedes cancelar durante el primer minuto, o mientras ningún '
+          'repartidor lo haya aceptado.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -247,7 +251,7 @@ class ErrandStatusScreen extends ConsumerWidget {
       final error = await ref.read(errandProvider.notifier).cancelErrand();
       if (!context.mounted) return;
       if (error != null) {
-        AppSnackbar.showError(context, error);
+        await avisarQueNoSeCancelo(context, error);
         return;
       }
       context.go('/home');

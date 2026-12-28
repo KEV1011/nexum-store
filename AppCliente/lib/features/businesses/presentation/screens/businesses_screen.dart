@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nexum_client/features/campanas/presentation/banner_campana.dart';
+import 'package:nexum_client/features/saldo/saldo_pendiente.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/zipa_icon.dart';
 import 'package:nexum_client/app/theme/zipa_tokens.dart';
@@ -158,7 +159,10 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
           bottom: false,
           child: RefreshIndicator(
             color: ZipaTokens.marca,
-            onRefresh: () async => ref.refresh(businessesProvider.future),
+            onRefresh: () async {
+              ref.invalidate(saldoPendienteProvider);
+              return ref.refresh(businessesProvider.future);
+            },
             child: CustomScrollView(
               controller: _scroll,
               slivers: [
@@ -193,6 +197,7 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
                   // La campaña de temporada («Burger Show») va ARRIBA de todo:
                   // dura unos días y es justo lo que el local quiere que se vea.
                   // Sin campaña vigente no ocupa nada.
+                  const SliverToBoxAdapter(child: AvisoSaldoPendiente()),
                   const SliverToBoxAdapter(child: BannersCampana()),
                   SliverToBoxAdapter(
                     child: _RejillaServicios(

@@ -323,12 +323,20 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
         // Sin WS (p. ej. web): seguimiento real por polling del backend.
         _startPolling(serverId);
       }
-    } catch (_) {
-      // El servidor nunca recibió el mandado: se limpia y se informa en la
+    } catch (e) {
+      // El servidor no creó el mandado: se limpia y se informa en la
       // pantalla (nada de mensajeros simulados).
       state = state.copyWith(clearActive: true, isLoading: false);
       _activeServerId = null;
-      throw Exception('No se pudo solicitar el mandado. Revisa tu conexión.');
+      // Si contestó, su motivo; culpar a la conexión manda a revisar el wifi
+      // a quien tiene un saldo pendiente o marcó mal la dirección.
+      final data = e is DioException ? e.response?.data : null;
+      final motivo = data is Map ? data['error'] : null;
+      throw Exception(
+        motivo is String && motivo.isNotEmpty
+            ? motivo
+            : 'No se pudo solicitar el mandado. Revisa tu conexión.',
+      );
     }
   }
 

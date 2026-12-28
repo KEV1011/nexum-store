@@ -17,6 +17,7 @@ class TripInProgressCard extends StatelessWidget {
     required this.acciones,
     this.routeProgress = 0.0,
     this.onFinishTrip,
+    this.onNoRecibe,
   });
 
   final ActiveTripEntity trip;
@@ -25,6 +26,9 @@ class TripInProgressCard extends StatelessWidget {
   final Widget acciones;
   final double routeProgress;
   final VoidCallback? onFinishTrip;
+
+  /// «El cliente no recibe». Solo en pedidos y mandados: null lo esconde.
+  final VoidCallback? onNoRecibe;
 
   String get _rotuloDePago {
     final r = trip.request;
@@ -284,6 +288,19 @@ class TripInProgressCard extends StatelessWidget {
               ),
             ),
           ),
+          if (onNoRecibe != null)
+            Center(
+              child: TextButton(
+                onPressed: onNoRecibe,
+                child: Text(
+                  'El cliente no recibe',
+                  style: TextStyle(
+                    color: context.textSecondaryColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

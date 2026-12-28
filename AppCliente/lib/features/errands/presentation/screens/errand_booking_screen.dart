@@ -201,12 +201,11 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
             dropoffLng: _dropoffPlace?.lng,
             paymentMethod: _pago(ref.read(metodoPagoEfectivoProvider)).valorApi,
           );
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
-      _showError(
-        'No se pudo solicitar el mandado. Revisa tu conexión e inténtalo de nuevo.',
-      );
+      // El motivo del servidor, que ya viene en español y dice qué hacer.
+      _showError(e.toString().replaceFirst('Exception: ', ''));
       return;
     }
     if (!mounted) return;

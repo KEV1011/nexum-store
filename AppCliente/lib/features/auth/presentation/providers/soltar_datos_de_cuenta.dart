@@ -11,6 +11,7 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nexum_client/features/saldo/saldo_pendiente.dart';
 import 'package:nexum_client/features/account/presentation/providers/client_kyc_provider.dart';
 import 'package:nexum_client/features/account/presentation/providers/client_profile_provider.dart';
 import 'package:nexum_client/features/account/presentation/screens/payment_methods_screen.dart';
@@ -34,6 +35,7 @@ void soltarDatosDeCuenta(Ref ref) {
     ..invalidate(transportProvider)
     ..invalidate(tripHistoryProvider)
     ..invalidate(ordersProvider)
+    ..invalidate(saldoPendienteProvider)
     ..invalidate(errandProvider)
     ..invalidate(intercityProvider)
     ..invalidate(pooledProvider)

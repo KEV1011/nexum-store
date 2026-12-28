@@ -16,6 +16,10 @@ import {
 import { listarReportesCarta, reporteCartaCompleto } from '../services/carta-reporte.service';
 import { Router, Request, Response, NextFunction } from 'express';
 import { esTipoAtascado } from '../lib/servicio-atascado';
+import {
+  NoRecibidoError, cerrarSaldo, cobrarAlCliente, contarNoRecibidosPorRevisar, listarNoRecibidos,
+  noReconocerAlRepartidor, reconocerAlRepartidor,
+} from '../services/no-recibido.service';
 import { esTipoEnCurso } from '../lib/servicio-en-curso-admin';
 import {
   AdminServicioError,
@@ -485,6 +489,36 @@ router.post('/servicios-en-curso/:tipo/:id/:accion', async (req: Request, res: R
     // Express 4 no atrapa el rechazo de un manejador async: sin esto la
     // petición se quedaba colgada y el panel sin respuesta.
     console.error(`[Admin] ${accion} ${tipo} ${id} falló:`, e);
+    res.status(500).json({ success: false, error: 'No se pudo completar la acción. Intenta de nuevo.' });
+  }
+});
+
+// GET /admin/no-recibidos?ver=abiertos|todos — pedidos y mandados que el
+// cliente pidió y no recibió. POST …/:id/:accion { monto? }: cobrar (el cliente
+// queda debiendo), pagado, perdonar, reconocer y no-reconocer (al repartidor).
+router.get('/no-recibidos', async (req: Request, res: Response): Promise<void> => {
+  const [casos, porRevisar] = await Promise.all([
+    listarNoRecibidos(req.query['ver'] === 'todos' ? 'todos' : 'abiertos'), contarNoRecibidosPorRevisar(),
+  ]);
+  res.json({ success: true, data: { casos, porRevisar } });
+});
+router.post('/no-recibidos/:id/:accion', async (req: Request, res: Response): Promise<void> => {
+  const id = req.params['id']!;
+  const monto = (req.body as { monto?: unknown } | undefined)?.monto;
+  const admin = req.adminPhone ?? 'admin';
+  try {
+    switch (req.params['accion']) {
+      case 'cobrar': await cobrarAlCliente(id, monto, admin); break;
+      case 'pagado': await cerrarSaldo(id, 'pagado', admin); break;
+      case 'perdonar': await cerrarSaldo(id, 'perdonado', admin); break;
+      case 'reconocer': await reconocerAlRepartidor(id, monto, admin); break;
+      case 'no-reconocer': await noReconocerAlRepartidor(id, admin); break;
+      default: res.status(404).json({ success: false, error: 'Acción desconocida' }); return;
+    }
+    res.json({ success: true });
+  } catch (e) {
+    if (e instanceof NoRecibidoError) { res.status(e.status).json({ success: false, error: e.message }); return; }
+    console.error('[Admin] no-recibidos falló:', e);
     res.status(500).json({ success: false, error: 'No se pudo completar la acción. Intenta de nuevo.' });
   }
 });
@@ -1551,6 +1585,7 @@ const PANEL_HTML = `<!DOCTYPE html>
     <nav class="tabs">
       <button data-tab="metrics" class="active" onclick="show('metrics')">Métricas</button>
       <button class="solo-equipo" data-tab="encurso" onclick="show('encurso')">En curso</button>
+      <button id="btn-norecibidos" class="solo-equipo" data-tab="norecibidos" onclick="show('norecibidos')">No recibidos</button>
       <button class="solo-equipo" data-tab="registrados" onclick="show('registrados')">Registrados</button>
       <button class="solo-equipo" data-tab="docs" onclick="show('docs')">Verificaciones</button>
       <button data-tab="drivers" onclick="show('drivers')">Conductores</button>
@@ -1625,6 +1660,20 @@ const PANEL_HTML = `<!DOCTYPE html>
       </form>
       <table><thead><tr><th>Servicio</th><th>Estado</th><th>Conductor</th><th>Cliente</th><th>Qué es</th><th>Códigos</th><th>Acciones</th></tr></thead>
       <tbody id="encurso-body"><tr><td colspan="7" class="empty">Cargando…</td></tr></tbody></table>
+    </section>
+
+    <section id="tab-norecibidos" style="display:none">
+      <p style="color:#64748b;font-size:13px;margin:0 0 10px">
+        Pedidos y mandados que el cliente pidió y no recibió. <strong>Cobrar al cliente</strong> le deja un
+        saldo y no puede pedir domicilios ni mandados hasta pagarlo. <strong>Reconocerle</strong> al repartidor
+        descuenta lo que puso de su comisión, la de hoy y la que venga.
+        Llama a los dos antes de decidir.
+      </p>
+      <select id="norecibidos-ver" style="width:auto;margin-bottom:12px" onchange="loadNoRecibidos()">
+        <option value="abiertos">Por resolver</option><option value="todos">Todos</option>
+      </select>
+      <table><thead><tr><th>Servicio</th><th>Qué pasó</th><th>Cliente</th><th>Repartidor</th><th>Plata</th><th>Cobro al cliente</th><th>Al repartidor</th></tr></thead>
+      <tbody id="norecibidos-body"><tr><td colspan="7" class="empty">Cargando…</td></tr></tbody></table>
     </section>
 
     <section id="tab-docs" style="display:none">
@@ -2099,7 +2148,8 @@ function boot() {
     })
     .catch(() => { ADMIN_CITY = ''; })
     .then(cargarPlazas)
-    .then(() => show('metrics'));
+    .then(() => show('metrics'))
+    .then(() => ALIADO ? null : api('/admin/no-recibidos').then((r) => marcarNoRecibidos(r && r.porRevisar)).catch(() => undefined));
 }
 
 function show(tab) {
@@ -2107,7 +2157,7 @@ function show(tab) {
   const sec = document.getElementById('tab-' + tab);
   if (sec) sec.style.display = 'block';
   for (const b of document.querySelectorAll('nav.tabs button')) b.classList.toggle('active', b.dataset.tab === tab);
-  const cargar = ({ metrics: loadMetrics, encurso: loadEnCurso, registrados: loadRegistrados, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, ciudades: loadCiudades, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
+  const cargar = ({ metrics: loadMetrics, encurso: loadEnCurso, norecibidos: loadNoRecibidos, registrados: loadRegistrados, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, ciudades: loadCiudades, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
   // Sin la guarda, añadir una pestaña y olvidar su cargador reventaba show()
   // ENTERO: no se abría ninguna sección y no aparecía ningún mensaje. Ahora
   // la pestaña se abre y dice qué falta.
@@ -2683,6 +2733,91 @@ function loadClients() {
     }).join('');
   }).catch((e) => showMsg(e.message, true));
 }
+// ── No recibidos ────────────────────────────────────────────────────────────
+// Cuántos esperan revisión, en la propia pestaña: nadie abre una pestaña para
+// ver si hay algo.
+function marcarNoRecibidos(n) {
+  const b = document.getElementById('btn-norecibidos');
+  if (b) b.textContent = 'No recibidos' + (n > 0 ? ' (' + n + ')' : '');
+}
+function loadNoRecibidos() {
+  const tb = document.getElementById('norecibidos-body');
+  const ver = document.getElementById('norecibidos-ver').value || 'abiertos';
+  api('/admin/no-recibidos?ver=' + encodeURIComponent(ver)).then((r) => {
+    const rows = (r && r.casos) || [];
+    marcarNoRecibidos(r && r.porRevisar);
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="7" class="empty">' +
+        (ver === 'todos' ? 'Todavía no hay casos.' : 'Nada por resolver.') + '</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map((c) => {
+      const boton = (accion, texto, clase, monto) => '<button class="btn-sm ' + clase + '" data-id="' + esc(c.id) +
+        '" data-ref="' + esc(c.ref) + '" data-monto="' + monto + '" data-accion="' + accion +
+        '"' + (clase ? '' : ' style="background:#e2e8f0;color:#1e293b"') + ' onclick="accionNoRecibido(this)">' + texto + '</button> ';
+      const lugar = c.distanciaM === null || c.distanciaM === undefined
+        ? '<span class="muted">Sin distancia a la entrega</span>'
+        : 'Reportó a <strong>' + (c.distanciaM < 1000 ? c.distanciaM + ' m' : (c.distanciaM / 1000).toFixed(1).replace('.', ',') + ' km') + '</strong> de la entrega';
+      const mapa = c.lat !== null && c.lng !== null && c.lat !== undefined
+        ? '<br><a href="https://www.google.com/maps?q=' + Number(c.lat) + ',' + Number(c.lng) + '" target="_blank" rel="noopener">Ver dónde estaba</a>' : '';
+      const antes = c.cliente.casosAnteriores > 0
+        ? '<br><span class="badge badge-REJECTED">Ya le pasó ' + c.cliente.casosAnteriores + (c.cliente.casosAnteriores === 1 ? ' vez' : ' veces') + '</span>' : '';
+      let cobro = '';
+      if (c.estado === 'REPORTED') {
+        cobro = c.pagadoEnLinea
+          ? '<span class="muted">Ya pagó en línea</span><br>' + boton('perdonar', 'Cerrar', '', 0)
+          : boton('cobrar', 'Cobrar al cliente', 'btn-approve', c.cobroSugerido) + boton('perdonar', 'No cobrar', '', 0);
+      } else if (c.estado === 'OWED') {
+        cobro = '<strong>Debe ' + money(c.debe) + '</strong>' +
+          (c.pagoReferencia ? '<br>Dice que pagó: ' + esc(c.pagoReferencia) : '') + '<br>' +
+          boton('pagado', 'Ya pagó', 'btn-approve', c.debe) + boton('perdonar', 'Perdonar', '', c.debe);
+      } else {
+        cobro = c.estado === 'PAID' ? 'Pagó ' + money(c.debe) : '<span class="muted">No se le cobró</span>';
+      }
+      const rep = c.creditoRepartidor === null || c.creditoRepartidor === undefined
+        ? boton('reconocer', 'Reconocerle', 'btn-approve', c.compraDeclarada) + boton('no-reconocer', 'No reconocer', '', 0)
+        : (c.creditoRepartidor > 0 ? 'Se le reconocieron ' + money(c.creditoRepartidor) : '<span class="muted">No se le reconoció</span>');
+      return '<tr><td><strong>' + esc(c.ref) + '</strong><br>' + (c.tipo === 'order' ? 'Pedido' : 'Mandado') + ' · ' + esc(c.origen) +
+        '<br><span class="muted">' + when(c.fecha) + '</span></td>' +
+        '<td><strong>' + esc(c.motivo) + '</strong>' + (c.nota ? '<br>' + esc(c.nota) : '') + '<br>' + lugar + mapa + '</td>' +
+        '<td>' + esc(c.cliente.nombre) + '<br><span class="muted">' + esc(c.cliente.telefono || 'sin teléfono') + '</span>' + antes + '</td>' +
+        '<td>' + esc(c.repartidor.nombre) + '<br><span class="muted">' + esc(c.repartidor.telefono) + '</span></td>' +
+        '<td>Dice que puso <strong>' + money(c.compraDeclarada) + '</strong>' +
+        (c.compraEsperada > 0 ? '<br><span class="muted">' + (c.tipo === 'order' ? 'El pedido valía ' : 'Autorizado o comprado: ') + money(c.compraEsperada) + '</span>' : '') +
+        '<br>Domicilio ' + money(c.domicilio) +
+        '<br>' + (c.reciboUrl ? '<a href="' + esc(c.reciboUrl) + '" target="_blank" rel="noopener">Ver foto</a>' : '<span class="muted">Sin foto del recibo</span>') + '</td>' +
+        '<td>' + cobro + '</td><td>' + rep + '</td></tr>';
+    }).join('');
+  }).catch((e) => {
+    tb.innerHTML = '<tr><td colspan="7" class="empty" style="color:#b91c1c">No se pudo cargar: ' + esc(e.message) + '</td></tr>';
+  });
+}
+function accionNoRecibido(btn) {
+  const accion = btn.dataset.accion;
+  const ref = btn.dataset.ref;
+  let monto = 0;
+  if (accion === 'cobrar' || accion === 'reconocer') {
+    const v = prompt(accion === 'cobrar'
+      ? '¿Cuánto debe pagar el cliente por ' + ref + '? No podrá pedir hasta que pague.'
+      : '¿Cuánto le reconoces al repartidor por ' + ref + '? Se descuenta de su comisión.', btn.dataset.monto);
+    if (v === null) return;
+    monto = Number(String(v).replace(/[^0-9]/g, ''));
+    if (!monto) { showMsg('Escribe el valor.', true); return; }
+  } else if (!confirm(({
+    pagado: '¿Confirmas que ya te llegó el pago de ' + ref + '? El cliente podrá volver a pedir.',
+    perdonar: '¿No cobrarle ' + ref + ' al cliente?',
+    'no-reconocer': '¿No reconocerle nada al repartidor por ' + ref + '?',
+  })[accion])) return;
+  btn.disabled = true;
+  api('/admin/no-recibidos/' + encodeURIComponent(btn.dataset.id) + '/' + accion, { method: 'POST', body: JSON.stringify({ monto: monto }) })
+    .then(() => {
+      showMsg(({ cobrar: 'Listo: el cliente debe ' + money(monto) + ' y ya se le avisó.', pagado: 'Pago registrado. El cliente ya puede pedir.',
+        perdonar: 'Listo: no se le cobra.', reconocer: 'Listo: se le descuentan ' + money(monto) + ' de su comisión.', 'no-reconocer': 'Listo.' })[accion]);
+      loadNoRecibidos();
+    })
+    .catch((e) => { btn.disabled = false; showMsg(e.message, true); });
+}
+
 // ── Servicios en curso ──────────────────────────────────────────────────────
 // Uno a uno, con los códigos. «Liberar conductor» (pestaña Conductores) cancela
 // TODO lo que lleva; aquí se actúa sobre un solo servicio.
@@ -3721,7 +3856,7 @@ function payoutLabel(s) {
 }
 
 const FASE_COBRO = { 'al-dia': 'Al día', 'pendiente': 'Pendiente', 'antes-de-la-ventana': 'Paga hoy 8–10', 'ventana-abierta': 'Pagando (8–10)', 'vencida': 'VENCIDA' };
-const METODO_COBRO = { breb: 'Bre-B', nequi: 'Nequi', efectivo: 'Efectivo', condonado: 'Perdonado' };
+const METODO_COBRO = { breb: 'Bre-B', nequi: 'Nequi', efectivo: 'Efectivo', condonado: 'Perdonado', compensacion: 'ZIPA le reconoció una compra' };
 
 function loadComisiones() {
   api('/admin/comision/pagos').then((rows) => {

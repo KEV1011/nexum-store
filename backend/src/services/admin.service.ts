@@ -1533,8 +1533,8 @@ export async function cancelarServicioAtascado(
   if (tipo === 'mandado') {
     const e = await prisma.errand.findUnique({ where: { id }, select: { userId: true } });
     if (!e?.userId) return { ok: false, motivo: 'El mandado no existe' };
-    const ok = await cancelClientErrand(e.userId, id);
-    if (!ok) return { ok: false, motivo: 'El mandado ya no se puede cancelar' };
+    const motivo = await cancelClientErrand(e.userId, id, { porAdmin: true });
+    if (motivo) return { ok: false, motivo: 'El mandado ya no se puede cancelar' };
     avisar(e.userId);
     return { ok: true };
   }
@@ -1542,8 +1542,8 @@ export async function cancelarServicioAtascado(
   if (tipo === 'pedido') {
     const o = await prisma.order.findUnique({ where: { id }, select: { userId: true } });
     if (!o?.userId) return { ok: false, motivo: 'El pedido no existe' };
-    const ok = await cancelClientOrder(o.userId, id);
-    if (!ok) return { ok: false, motivo: 'El pedido ya no se puede cancelar' };
+    const motivo = await cancelClientOrder(o.userId, id, { porAdmin: true });
+    if (motivo) return { ok: false, motivo: 'El pedido ya no se puede cancelar' };
     avisar(o.userId);
     return { ok: true };
   }

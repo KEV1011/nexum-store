@@ -1088,7 +1088,7 @@ describe('el panel actuando sobre lo que muestra', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios, loadRegistrados, verFicha };`,
+      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadNoRecibidos, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios, loadRegistrados, verFicha };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
     const fn = crear(documentoFalso, {}, fetchFalso, almacen(), almacen(), () => 0);
     return { fn, el, documentoFalso };
@@ -1293,6 +1293,39 @@ describe('el panel actuando sobre lo que muestra', () => {
     expect(html).toContain("encenderCampanaAdmin('camp2', true)");
     expect(html).not.toContain('undefined');
     expect(html).not.toContain('null');
+  });
+
+  it('los no recibidos: cobrar, pagado, perdonar y responderle al repartidor, según el estado', async () => {
+    const base = {
+      tipo: 'order', origen: "Asadero D'Luis", motivo: 'No contesta', nota: null, fecha: '2026-12-28T13:30:00Z',
+      compraDeclarada: 25000, compraEsperada: 25000, domicilio: 5000, pagadoEnLinea: false, reciboUrl: '/uploads/r.png',
+      distanciaM: 40, lat: 7.37, lng: -72.64, cobroSugerido: 30000, tope: 30000, debe: 0, pagoReferencia: null,
+      creditoRepartidor: null, cliente: { nombre: 'Ana', telefono: '+57300', casosAnteriores: 1 },
+      repartidor: { nombre: 'Steve', telefono: '+57301' },
+    };
+    const { fn, el } = montar({
+      '/admin/no-recibidos': { porRevisar: 1, casos: [
+        { ...base, id: 'r1', ref: 'NX-1', estado: 'REPORTED' },
+        { ...base, id: 'r2', ref: 'NX-2', estado: 'OWED', debe: 30000, pagoReferencia: 'Nequi 10:15', creditoRepartidor: 25000 },
+        { ...base, id: 'r3', ref: 'NX-3', estado: 'REPORTED', pagadoEnLinea: true, distanciaM: null, lat: null, lng: null, reciboUrl: null },
+      ] },
+    }, ['norecibidos-body', 'norecibidos-ver']);
+    fn['loadNoRecibidos']!();
+    await esperar();
+    const filas = el['norecibidos-body']!.innerHTML.split('<tr>').slice(1);
+    expect(filas).toHaveLength(3);
+    expect(filas[0]).toContain('data-accion="cobrar"');
+    expect(filas[0]).toContain('data-monto="30000"');
+    expect(filas[0]).toContain('data-accion="reconocer"');
+    expect(filas[0]).toContain('Ya le pasó 1 vez');
+    expect(filas[0]).toContain('Reportó a <strong>40 m</strong>');
+    expect(filas[1]).toContain('data-accion="pagado"');
+    expect(filas[1]).toContain('Dice que pagó: Nequi 10:15');
+    expect(filas[1]).not.toContain('data-accion="reconocer"');
+    // Ya había pagado en línea: no se ofrece cobrarle otra vez.
+    expect(filas[2]).not.toContain('data-accion="cobrar"');
+    expect(filas[2]).toContain('Sin foto del recibo');
+    expect(filas.join('')).not.toMatch(/undefined|NaN/);
   });
 
   it('las comisiones reportadas se pueden aprobar y rechazar; los deudores dicen cuánto toca hoy', async () => {

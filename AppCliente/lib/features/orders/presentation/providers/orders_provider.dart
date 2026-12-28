@@ -390,23 +390,34 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
   // ── cancelOrder ────────────────────────────────────────────────────────────
 
-  void cancelOrder(String id) {
+  /// Cancela el pedido. Devuelve el motivo si el servidor dijo que no —pasó el
+  /// minuto y ya lo aceptaron— y null si quedó cancelado.
+  ///
+  /// Se espera la respuesta: antes se pintaba «cancelado» primero y el «no»
+  /// se tragaba, así que el cliente se iba creyendo que canceló y el
+  /// repartidor llegaba con la comida pagada.
+  Future<String?> cancelOrder(String id) async {
+    try {
+      await _dio.post<Map<String, dynamic>>(
+        '/client/orders/$id/cancel',
+        data: {'esperaRespuesta': true},
+      );
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      final motivo = data is Map ? data['error'] : null;
+      return motivo is String && motivo.isNotEmpty
+          ? motivo
+          : 'No pudimos cancelarlo. Revisa tu conexión: tu pedido sigue en pie.';
+    }
     for (final t in _timers[id] ?? <Timer>[]) {
       t.cancel();
     }
     _timers.remove(id);
     _wsService.unsubscribeOrder(id);
-    _updateOrder(id, (o) => o.copyWith(status: CustomerOrderStatus.cancelled));
-    // Cancela también en el backend: libera y avisa al repartidor asignado.
-    unawaited(_cancelOnServer(id));
-  }
-
-  Future<void> _cancelOnServer(String id) async {
-    try {
-      await _dio.post<Map<String, dynamic>>('/client/orders/$id/cancel');
-    } catch (_) {
-      // Silencioso: la cancelación local ya se reflejó en la UI.
+    if (mounted) {
+      _updateOrder(id, (o) => o.copyWith(status: CustomerOrderStatus.cancelled));
     }
+    return null;
   }
 
   // ── recogerEnTaquilla ──────────────────────────────────────────────────────

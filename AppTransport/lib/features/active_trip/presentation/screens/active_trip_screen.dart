@@ -24,6 +24,8 @@ import 'package:nexum_driver/features/active_trip/domain/entities/active_trip_en
 import 'package:nexum_driver/features/trip_requests/domain/entities/trip_request_entity.dart';
 import 'package:nexum_driver/features/active_trip/presentation/providers/active_trip_provider.dart';
 import 'package:nexum_driver/features/active_trip/presentation/providers/siguiente_viaje_provider.dart';
+import 'package:nexum_driver/features/active_trip/presentation/widgets/no_recibe_sheet.dart';
+import 'package:nexum_driver/shared/services/no_recibido.dart';
 import 'package:nexum_driver/features/active_trip/presentation/widgets/siguiente_viaje_card.dart';
 import 'package:nexum_driver/features/active_trip/presentation/widgets/pedidos_en_curso_sheet.dart';
 import 'package:nexum_driver/shared/models/entrega_vigente.dart';
@@ -1466,6 +1468,11 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
           routeProgress: _routeProgress,
           acciones: _acciones(trip),
           onFinishTrip: _isLoading ? null : _handleFinishTrip,
+          // Un envío o un viaje no llevan plata puesta en un local.
+          onNoRecibe: !_isLoading &&
+                  (trip.request.isOrder || trip.request.isErrand)
+              ? () => _noRecibe(trip.request)
+              : null,
         ),
     };
     return _PanelInferior(child: tarjeta);
@@ -1919,6 +1926,26 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
         return false;
       }
     }
+  }
+
+  /// Llegó con la compra pagada y nadie la recibe: se le dice a ZIPA y el
+  /// servicio se cierra sin liquidar. Solo se sale si el servidor lo registró.
+  Future<void> _noRecibe(TripRequestEntity r) async {
+    final hecho = await NoRecibeSheet.show(
+      context,
+      enviar: (reporte) => reportarNoRecibe(
+        servicioId: r.orderId ?? r.id,
+        esPedido: r.isOrder,
+        reporte: reporte,
+      ),
+    );
+    if (hecho != true || !mounted) return;
+    AppSnackbar.showSuccess(
+      context,
+      'Reportado. Guarda el pedido: ZIPA te dirá qué hacer.',
+    );
+    _finishing = true;
+    _handleCancelled();
   }
 
   void _handleCancelled() {
