@@ -3,14 +3,19 @@
 
 import { prisma } from '../lib/prisma';
 import { datosDePago, type DatosDePago } from '../lib/cobro-comision';
+import {
+  estadoDeCancelacion, mandadoACancelar, pedidoACancelar,
+} from '../lib/cancelacion-cliente';
 import { liberarConductorSiNoTieneMas } from '../lib/liberar-conductor';
 import { metrosEntre } from '../lib/lugares';
 import {
-  MOTIVOS_NO_RECIBIDO, NoRecibidoError, REPORTABLES, cobroSugerido, compraDeclarada, esMotivo,
-  mensajeDeSaldo, montoValido, pesos, topeDelCaso, type MotivoNoRecibido,
+  CANCELO_TARDE, MOTIVOS_NO_RECIBIDO, NoRecibidoError, REPORTABLES, cobroSugerido, compraDeclarada, esMotivo,
+  mensajeDeSaldo, montoValido, pesos, textoDelMotivo, topeDelCaso,
 } from '../lib/no-recibido';
-import { avisarCambioDePedido } from './client.service';
-import { avisarEstadoMandado } from './errand.service';
+import { cancelSearchRetry } from './matching.service';
+import { avisarCambioDePedido, avisarConductor, cancelClientOrder, clearOrderAcceptTimer } from './client.service';
+import { avisarEstadoMandado, cancelClientErrand, localDeLaCompra } from './errand.service';
+import { devolverPedido } from './inventario.service';
 import { registrarEventoPedido } from './pedido-eventos.service';
 import { sendPushToClient, sendPushToDriver } from './push.service';
 
@@ -46,18 +51,17 @@ async function _servicio(tipo: TipoNoRecibido, id: string, driverId: string): Pr
     return {
       ref: o.orderRef, origen: o.business.name, userId: o.userId,
       purchaseExpected: Math.round(Math.max(0, o.subtotal - (o.promoDiscount ?? 0))),
-      deliveryFee: Math.round(o.deliveryFee), paidOnline: pago !== null,
+      deliveryFee: Math.round(o.deliveryFee) - o.couponDiscount, paidOnline: pago !== null,
       lat: o.deliveryLat, lng: o.deliveryLng, fotoRecogida: o.pickupPhotoUrl,
     };
   }
   const e = await prisma.errand.findFirst({ where: { id, driverId } });
   if (!e) return null;
-  // «Compra en BETO:» → BETO. En un mandado cualquiera, la dirección.
-  const local = /^Compra en (.+?):/.exec(e.description)?.[1];
+  const local = localDeLaCompra(e.description);
   return {
     ref: e.requestRef, origen: local ?? e.pickupAddress, userId: e.userId,
     purchaseExpected: Math.round(e.actualCost ?? e.purchaseBudget ?? 0),
-    deliveryFee: Math.round(e.serviceFee), paidOnline: false,
+    deliveryFee: Math.round(e.serviceFee) - e.couponDiscount, paidOnline: false,
     lat: e.dropoffLat, lng: e.dropoffLng, fotoRecogida: e.proofPhotoUrl,
   };
 }
@@ -77,10 +81,23 @@ export async function reportarNoRecibido(
 ): Promise<{ id: string; ref: string }> {
   const previo = await prisma.servicioNoRecibido.findUnique({
     where: { kind_serviceId: { kind: tipo, serviceId } },
-    select: { id: true, ref: true, driverId: true },
+    select: { id: true, ref: true, driverId: true, purchasePending: true },
   });
   if (previo) {
     if (previo.driverId !== driverId) throw new NoRecibidoError('Ese servicio no está asignado a ti.', 404);
+    // El cliente canceló a media compra: aquí el repartidor dice cuánto alcanzó
+    // a poner. El `purchasePending` en el where impide cambiarlo después.
+    if (previo.purchasePending) {
+      const puso = compraDeclarada(body.compra);
+      await prisma.servicioNoRecibido.updateMany({
+        where: { id: previo.id, purchasePending: true },
+        data: {
+          purchasePending: false, purchaseDeclared: puso,
+          ...(receiptUrl ? { receiptUrl } : {}),
+          ...(typeof body.nota === 'string' && body.nota.trim() ? { note: body.nota.trim().slice(0, 300) } : {}),
+        },
+      });
+    }
     return { id: previo.id, ref: previo.ref };
   }
 
@@ -145,6 +162,110 @@ export async function reportarNoRecibido(
 
 // ─── Cliente ──────────────────────────────────────────────────────────────────
 
+/** El cobro cambió mientras decidía: la app vuelve a preguntar con este valor. */
+export class CobroCambioError extends NoRecibidoError {
+  constructor(message: string, readonly cobro: number) { super(message, 409); }
+}
+
+/**
+ * El cliente ya no quiere el servicio y se le pasó el tiempo gratis. Cancela
+ * aceptando pagar lo que ya se hizo: queda un caso que ZIPA revisa antes de
+ * cobrarle, y el repartidor se entera enseguida en vez de viajar en vano.
+ *
+ * [aceptaCobro] es el valor que la app le enseñó. Si entre tanto subió, no se
+ * cancela: nadie queda debiendo más de lo que vio.
+ */
+export async function cancelarConCobro(
+  clientId: string,
+  tipo: TipoNoRecibido,
+  serviceId: string,
+  aceptaCobro: number,
+): Promise<{ cobro: number }> {
+  const o = tipo === 'order'
+    ? await prisma.order.findFirst({
+        where: { id: serviceId, userId: clientId }, include: { business: { select: { name: true } } },
+      })
+    : null;
+  const e = tipo === 'errand'
+    ? await prisma.errand.findFirst({ where: { id: serviceId, userId: clientId } })
+    : null;
+  const s = o ? pedidoACancelar(o) : e ? mandadoACancelar(e) : null;
+  if (!s) throw new NoRecibidoError('Ese servicio no existe.', 404);
+
+  const c = estadoDeCancelacion(s);
+  if (c.modo === 'no') throw new NoRecibidoError(c.motivo, 409);
+  if (c.modo === 'gratis') {
+    // Todavía estaba a tiempo: no se le cobra nada aunque lo haya aceptado.
+    const motivo = tipo === 'order'
+      ? await cancelClientOrder(clientId, serviceId) : await cancelClientErrand(clientId, serviceId);
+    if (motivo) throw new NoRecibidoError(motivo, 409);
+    return { cobro: 0 };
+  }
+  if (c.cobro > aceptaCobro) throw new CobroCambioError(c.motivo, c.cobro);
+
+  const driverId = o?.driverId ?? e?.driverId ?? null;
+  const domicilio = driverId ? Math.max(0, Math.round(s.domicilio)) : 0;
+  const compra = c.cobro - domicilio;
+  const pagado = o ? await prisma.payment.findFirst({
+    where: { orderId: serviceId, status: 'approved' }, select: { id: true },
+  }) : null;
+  // En una compra, solo el repartidor sabe si alcanzó a pagar en la caja.
+  const falta = e !== null && compra > 0 && e.actualCost === null;
+  const ref = o?.orderRef ?? e!.requestRef;
+
+  await prisma.$transaction(async (tx) => {
+    // Solo si sigue como se leyó: si el repartidor avanzó, el cobro es otro.
+    const cerrado = o
+      ? await tx.order.updateMany({
+          where: { id: serviceId, status: o.status, driverId: o.driverId }, data: { status: 'CANCELLED' },
+        })
+      : await tx.errand.updateMany({
+          where: { id: serviceId, status: e!.status, driverId: e!.driverId }, data: { status: 'CANCELLED' },
+        });
+    if (cerrado.count === 0) {
+      throw new NoRecibidoError('Tu pedido acaba de cambiar de estado. Míralo otra vez antes de cancelar.', 409);
+    }
+    await tx.servicioNoRecibido.create({
+      data: {
+        kind: tipo, serviceId, ref,
+        origen: (o?.business.name ?? localDeLaCompra(e!.description) ?? e!.pickupAddress).slice(0, 160),
+        userId: clientId, driverId, reason: CANCELO_TARDE,
+        // En un pedido el repartidor no ha puesto nada hasta que lo recoge.
+        purchaseDeclared: o ? (o.status === 'IN_TRANSIT' ? compra : 0) : (e!.actualCost ?? 0),
+        purchaseExpected: compra, purchasePending: falta, deliveryFee: domicilio,
+        paidOnline: pagado !== null, receiptUrl: o?.pickupPhotoUrl ?? e?.proofPhotoUrl ?? null,
+      },
+    });
+  });
+
+  cancelSearchRetry(`${tipo}:${serviceId}`);
+  if (o) {
+    clearOrderAcceptTimer(serviceId);
+    // La mercancía vuelve al inventario solo si no salió del local. El cupón
+    // no: ya se usó en un servicio que alcanzó a hacerse.
+    if (o.status !== 'IN_TRANSIT') await devolverPedido(serviceId);
+    await registrarEventoPedido(serviceId, 'CANCELLED', { actor: 'cliente', note: 'Canceló fuera de tiempo' });
+    await avisarCambioDePedido(serviceId).catch(() => undefined);
+  } else {
+    await avisarEstadoMandado(serviceId).catch(() => undefined);
+  }
+  if (driverId) {
+    avisarConductor(driverId, o
+      ? { type: 'order_cancelled', orderId: serviceId }
+      : { type: 'errand_cancelled', errandId: serviceId, preguntaCompra: falta });
+    void sendPushToDriver(driverId, {
+      title: 'El cliente canceló',
+      body: falta
+        ? `${ref}: si aún no has pagado, no compres. Abre ZIPA y dinos cuánto alcanzaste a poner.`
+        : `${ref}: ya no lo lleves. ZIPA revisa lo que te corresponde.`,
+      data: { type: o ? 'order_cancelled' : 'errand_cancelled', [o ? 'orderId' : 'errandId']: serviceId },
+    });
+    await liberarConductorSiNoTieneMas(driverId);
+  }
+  console.log(`[NoRecibido] ${ref} cancelado tarde por el cliente: ${c.cobro}`);
+  return { cobro: pagado ? 0 : c.cobro };
+}
+
 export interface SaldoPendienteDTO {
   total: number;
   /** Ya dijo que pagó y lo estamos revisando. */
@@ -207,7 +328,12 @@ export interface CasoNoRecibidoDTO {
   pagoReferencia: string | null;
   creditoRepartidor: number | null;
   cliente: { nombre: string; telefono: string; casosAnteriores: number };
-  repartidor: { nombre: string; telefono: string };
+  /** Null: canceló tarde y todavía no había repartidor. */
+  repartidor: { nombre: string; telefono: string } | null;
+  /** El cliente canceló en la app aceptando el cobro. */
+  canceloTarde: boolean;
+  /** Falta que el repartidor diga cuánto alcanzó a poner. */
+  faltaCompra: boolean;
 }
 
 export async function listarNoRecibidos(filtro: 'abiertos' | 'todos' = 'abiertos'): Promise<CasoNoRecibidoDTO[]> {
@@ -215,7 +341,7 @@ export async function listarNoRecibidos(filtro: 'abiertos' | 'todos' = 'abiertos
     where: filtro === 'abiertos'
       // Queda abierto mientras falte algo: revisar, cobrar, o decidir si se le
       // reconoce al repartidor lo que puso.
-      ? { OR: [{ status: { in: ['REPORTED', 'OWED'] } }, { driverCredit: null, purchaseDeclared: { gt: 0 } }] }
+      ? { OR: [{ status: { in: ['REPORTED', 'OWED'] } }, { driverCredit: null, purchaseDeclared: { gt: 0 } }, { purchasePending: true }] }
       : {},
     orderBy: { createdAt: 'desc' },
     take: 200,
@@ -234,7 +360,8 @@ export async function listarNoRecibidos(filtro: 'abiertos' | 'todos' = 'abiertos
     const c = porId.get(f.userId);
     return {
       id: f.id, tipo: f.kind as TipoNoRecibido, ref: f.ref, origen: f.origen,
-      motivo: MOTIVOS_NO_RECIBIDO[f.reason as MotivoNoRecibido] ?? f.reason, nota: f.note,
+      motivo: textoDelMotivo(f.reason), nota: f.note,
+      canceloTarde: f.reason === CANCELO_TARDE, faltaCompra: f.purchasePending,
       estado: f.status, fecha: f.createdAt.toISOString(),
       compraDeclarada: f.purchaseDeclared, compraEsperada: f.purchaseExpected, domicilio: f.deliveryFee,
       pagadoEnLinea: f.paidOnline, reciboUrl: f.receiptUrl,
@@ -245,7 +372,7 @@ export async function listarNoRecibidos(filtro: 'abiertos' | 'todos' = 'abiertos
         nombre: c?.name ?? 'Pasajero', telefono: c?.phone ?? c?.contactPhone ?? '',
         casosAnteriores: Math.max(0, (veces.get(f.userId) ?? 1) - 1),
       },
-      repartidor: { nombre: f.driver.name, telefono: f.driver.phone },
+      repartidor: f.driver ? { nombre: f.driver.name, telefono: f.driver.phone } : null,
     };
   });
 }
@@ -305,6 +432,8 @@ export async function cerrarSaldo(id: string, como: 'pagado' | 'perdonado', admi
  */
 export async function reconocerAlRepartidor(id: string, monto: unknown, admin: string): Promise<number> {
   const c = await _caso(id);
+  const { driverId } = c;
+  if (!driverId) throw new NoRecibidoError('Este servicio no tenía repartidor.');
   const valor = montoValido(monto, c);
   await prisma.$transaction(async (tx) => {
     const r = await tx.servicioNoRecibido.updateMany({
@@ -314,12 +443,13 @@ export async function reconocerAlRepartidor(id: string, monto: unknown, admin: s
     if (r.count === 0) throw new NoRecibidoError('A este repartidor ya se le respondió por este caso.', 409);
     await tx.commissionPayment.create({
       data: {
-        driverId: c.driverId, amount: valor, method: 'compensacion', reference: `No recibido ${c.ref}`,
+        driverId, amount: valor, method: 'compensacion',
+        reference: `${c.reason === CANCELO_TARDE ? 'Cancelado tarde' : 'No recibido'} ${c.ref}`,
         status: 'APPROVED', reviewedBy: admin, reviewedAt: new Date(),
       },
     });
   });
-  void sendPushToDriver(c.driverId, {
+  void sendPushToDriver(driverId, {
     title: 'ZIPA te reconoció lo que pusiste',
     body: `${pesos(valor)} por ${c.ref}. Se descuentan de tu comisión.`,
     data: { type: 'comision' },

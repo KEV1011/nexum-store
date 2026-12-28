@@ -12,6 +12,8 @@
 //  · que lo que se aprueba es un PRESUPUESTO, no un total;
 //  · y que lo que se cobra al final es lo que diga el recibo.
 
+import 'package:nexum_client/features/payments/presentation/widgets/cupon_de_domicilio.dart';
+import 'package:nexum_client/shared/widgets/cancelar_servicio.dart';
 import 'package:nexum_client/shared/widgets/pedir_celular.dart';
 import 'package:nexum_client/features/errands/presentation/providers/errand_provider.dart';
 import 'package:flutter/material.dart';
@@ -60,6 +62,7 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
   bool _enviando = false;
   bool _mayorDeEdad = false;
   bool _estudiante = false;
+  CuponAplicado? _cupon;
 
   @override
   void initState() {
@@ -103,6 +106,7 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
             estudiante: _estudiante,
             mayorDeEdad: _mayorDeEdad,
             notas: _notas.text,
+            cupon: _cupon?.codigo,
           );
     } catch (e) {
       if (!mounted) return;
@@ -246,13 +250,26 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
                       ),
                 estudiante: _estudiante,
               );
-              return CartSummary(
-                subtotal: cart.subtotal,
-                deliveryFee: domicilio.valor,
-                deliveryNota: domicilio.nota,
-                total: domicilio.valor == null
-                    ? null
-                    : cart.subtotal + domicilio.valor!,
+              final total = cart.subtotal + (domicilio.valor ?? 0);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  CartSummary(
+                    subtotal: cart.subtotal,
+                    deliveryFee: domicilio.valor,
+                    deliveryNota: domicilio.nota,
+                    cupon: _cupon?.descuento ?? 0,
+                    total: domicilio.valor == null
+                        ? null
+                        : total - (_cupon?.descuento ?? 0),
+                  ),
+                  const SizedBox(height: AppConstants.spacingS),
+                  CuponDeDomicilio(
+                    domicilio: domicilio.valor,
+                    total: total,
+                    onCambio: (c) => setState(() => _cupon = c),
+                  ),
+                ],
               );
             },
           ),
@@ -358,7 +375,9 @@ class _CompraComercioScreenState extends ConsumerState<CompraComercioScreen> {
                   ref.read(metodoPagoProvider.notifier).elegir(metodo);
                 },
               ),
-          const SizedBox(height: AppConstants.spacingXL),
+          const SizedBox(height: AppConstants.spacingM),
+          const AvisoCancelarAntes(),
+          const SizedBox(height: AppConstants.spacingL),
         ],
       ),
       bottomNavigationBar: SafeArea(

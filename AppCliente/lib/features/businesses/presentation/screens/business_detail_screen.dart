@@ -671,13 +671,11 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Sin votos no hay estrella ni número: «Nuevo». La nota de fábrica que
-    // enseñaba un 5,0 a todo el mundo se retiró a propósito.
-    final nota = business.rating == null
-        ? 'Nuevo'
-        : business.ratingCount > 0
-            ? '${business.rating!.toStringAsFixed(1)} (${business.ratingCount})'
-            : business.rating!.toStringAsFixed(1);
+    // Sin votos no se dice nada (ni «Nuevo»: con casi todos sin calificar, la
+    // etiqueta se repetía en cada local y no ayudaba a elegir).
+    final nota = business.rating == null || business.ratingCount == 0
+        ? null
+        : '${business.rating!.toStringAsFixed(1).replaceAll('.', ',')} (${business.ratingCount})';
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppConstants.spacingM, AppConstants.spacingM, AppConstants.spacingM, 0,
@@ -688,13 +686,12 @@ class _InfoRow extends StatelessWidget {
         spacing: 8,
         runSpacing: 8,
         children: [
-          _Pastilla(
-            icono: Icons.star_rounded,
-            colorIcono: business.rating == null
-                ? context.textSecondaryColor
-                : AppColors.star,
-            texto: nota,
-          ),
+          if (nota != null)
+            _Pastilla(
+              icono: Icons.star_rounded,
+              colorIcono: AppColors.star,
+              texto: nota,
+            ),
           _Pastilla(
             icono: Icons.schedule_rounded,
             texto: '${business.etaMinutes} min',

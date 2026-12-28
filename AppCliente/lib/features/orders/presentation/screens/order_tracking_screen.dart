@@ -21,7 +21,8 @@ import 'package:nexum_client/core/services/geo_service.dart';
 import 'package:nexum_client/shared/widgets/google_map_tiles.dart';
 import 'package:nexum_client/shared/widgets/map_pin.dart';
 import 'package:nexum_client/shared/widgets/vehicle_glyph.dart';
-import 'package:nexum_client/features/orders/presentation/widgets/no_se_cancelo.dart';
+import 'package:nexum_client/shared/models/cancelacion_info.dart';
+import 'package:nexum_client/shared/widgets/cancelar_servicio.dart';
 import 'package:nexum_client/features/orders/domain/entities/'
     'customer_order_entity.dart';
 import 'package:nexum_client/features/orders/presentation/providers/'
@@ -114,7 +115,17 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
         padding: const EdgeInsets.all(AppConstants.spacingM),
         children: [
           _StatusHeader(order: order),
-          const SizedBox(height: AppConstants.spacingL),
+          const SizedBox(height: AppConstants.spacingM),
+          // Arriba y con el reloj corriendo: abajo del todo nadie se enteraba
+          // de que el tiempo para cancelar se acababa.
+          if (order.isActive && order.cancelacion != null) ...[
+            CancelarServicio(
+              info: order.cancelacion!,
+              cosa: 'pedido',
+              onCancelar: () => _confirmCancel(order.cancelacion),
+            ),
+            const SizedBox(height: AppConstants.spacingL),
+          ],
           if (order.driverName != null) ...[
             _DriverCard(order: order),
             const SizedBox(height: AppConstants.spacingM),
@@ -185,55 +196,22 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
               label: const Text('Cambiar dirección de entrega'),
             ),
           ],
-          // Se puede cancelar mientras el repartidor no haya recogido el pedido.
-          if (order.isActive &&
-              order.status != CustomerOrderStatus.inTransit) ...[
-            const SizedBox(height: AppConstants.spacingM),
-            _CancelButton(onCancel: () => _confirmCancel(context)),
-          ],
         ],
       ),
     );
   }
 
-  Future<void> _confirmCancel(BuildContext context) async {
+  Future<void> _confirmCancel(CancelacionInfo? info) async {
     final router = GoRouter.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(
-          'Cancelar pedido',
-          style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700),
-        ),
-        content: const Text(
-          'Puedes cancelar durante el primer minuto, o mientras el local no lo '
-          'haya aceptado.',
-          style: TextStyle(fontFamily: 'Inter'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('No, mantener'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text(
-              'Sí, cancelar',
-              style: TextStyle(color: AppColors.error),
-            ),
-          ),
-        ],
-      ),
+    final cancelado = await confirmarCancelacion(
+      context,
+      info: info,
+      cosa: 'pedido',
+      cancelar: (cobro) => ref
+          .read(ordersProvider.notifier)
+          .cancelOrder(widget.orderId, aceptaCobro: cobro),
     );
-    if (!(confirmed ?? false) || !mounted) return;
-    final motivo =
-        await ref.read(ordersProvider.notifier).cancelOrder(widget.orderId);
-    if (!mounted) return;
-    if (motivo == null) {
-      router.go(AppRoutes.home);
-    } else {
-      await avisarQueNoSeCancelo(this.context, motivo);
-    }
+    if (cancelado && mounted) router.go(AppRoutes.home);
   }
 }
 
@@ -678,6 +656,14 @@ class _OrderSummary extends StatelessWidget {
           ],
           const SizedBox(height: 4),
           _SummaryRow(label: 'Domicilio', value: order.deliveryFee),
+          if (order.couponDiscount > 0) ...[
+            const SizedBox(height: 4),
+            _SummaryRow(
+              label: 'Cupón ${order.couponCode ?? ''}'.trim(),
+              value: order.couponDiscount,
+              negativo: true,
+            ),
+          ],
           if (order.intercityFee > 0) ...[
             const SizedBox(height: 4),
             _SummaryRow(label: 'Envío a otra ciudad', value: order.intercityFee),
@@ -953,35 +939,6 @@ class _TrackingMapState extends ConsumerState<_TrackingMap>
                 ),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CancelButton extends StatelessWidget {
-  const _CancelButton({required this.onCancel});
-
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: AppConstants.minTouchTarget + 8,
-      child: OutlinedButton.icon(
-        onPressed: onCancel,
-        icon: const Icon(Icons.cancel_outlined, color: AppColors.error),
-        label: const Text(
-          'Cancelar pedido',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontWeight: FontWeight.w600,
-            color: AppColors.error,
-          ),
-        ),
-        style: OutlinedButton.styleFrom(
-          side: const BorderSide(color: AppColors.error),
         ),
       ),
     );

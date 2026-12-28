@@ -499,7 +499,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.errandStatus,
         pageBuilder: (context, state) => AppTransitions.slideUp(
           pageKey: state.pageKey,
-          child: const ErrandStatusScreen(),
+          child: switch (state.uri.queryParameters['id']) {
+            final String id when id.isNotEmpty => AbrirMandadoScreen(id: id),
+            _ => const ErrandStatusScreen(),
+          },
         ),
       ),
     ],

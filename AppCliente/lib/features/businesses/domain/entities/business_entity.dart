@@ -125,7 +125,7 @@ class BusinessEntity {
   /// Calificación promedio (1.0 – 5.0), o **null si nadie lo ha calificado**.
   ///
   /// Nulo, no 5,0: durante mucho tiempo todos los locales enseñaron un cinco
-  /// de fábrica que nadie les había dado. Sin nota se muestra «Nuevo», que es
+  /// de fábrica que nadie les había dado. Sin nota no se muestra nada, que es
   /// la verdad y además ayuda al cliente a entender por qué no hay número.
   final double? rating;
 

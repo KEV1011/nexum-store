@@ -1,3 +1,4 @@
+import 'package:nexum_client/shared/models/cancelacion_info.dart';
 import 'package:nexum_client/shared/models/driver_card_info.dart';
 /// Estado de un pedido desde la perspectiva del cliente.
 ///
@@ -197,6 +198,9 @@ class CustomerOrderEntity {
     this.cobraElRepartidor = false,
     this.promisedAt,
     this.sinRepartidor = false,
+    this.couponCode,
+    this.couponDiscount = 0,
+    this.cancelacion,
   });
 
   factory CustomerOrderEntity.fromJson(Map<String, dynamic> j) =>
@@ -238,6 +242,9 @@ class CustomerOrderEntity {
         promisedAt:
             DateTime.tryParse(j['promisedAt'] as String? ?? '')?.toLocal(),
         sinRepartidor: j['sinRepartidor'] as bool? ?? false,
+        couponCode: j['couponCode'] as String?,
+        couponDiscount: (j['couponDiscount'] as num?)?.toDouble() ?? 0,
+        cancelacion: CancelacionInfo.fromJson(j['cancelacion']),
         etaMinutes: j['etaMinutes'] as int?,
         prepMinutes: j['prepMinutes'] as int?,
         acceptedAt: j['acceptedAt'] != null
@@ -313,6 +320,9 @@ class CustomerOrderEntity {
         promisedAt:
             DateTime.tryParse(j['promisedAt'] as String? ?? '')?.toLocal(),
         sinRepartidor: j['sinRepartidor'] as bool? ?? false,
+        couponCode: j['couponCode'] as String?,
+        couponDiscount: (j['couponDiscount'] as num?)?.toDouble() ?? 0,
+        cancelacion: CancelacionInfo.fromJson(j['cancelacion']),
         etaMinutes: (j['etaMinutes'] as num?)?.toInt(),
         prepMinutes: (j['prepMinutes'] as num?)?.toInt(),
         acceptedAt: j['acceptedAt'] != null
@@ -448,6 +458,14 @@ class CustomerOrderEntity {
   /// Sellado al crearlo: cambiar la promoción mañana no reescribe lo de hoy.
   final double promoDiscount;
 
+  /// Cupón de ZIPA: baja solo el domicilio y ya está restado en el total.
+  final String? couponCode;
+  final double couponDiscount;
+
+  /// Hasta cuándo se cancela gratis. No se guarda en disco: es un reloj, y uno
+  /// viejo diría «gratis» cuando ya no lo es.
+  final CancelacionInfo? cancelacion;
+
   /// Flete de la encomienda a otra ciudad. Aparte del domicilio porque son
   /// de dos bolsillos: el domicilio lo cobra el repartidor urbano y el flete
   /// la transportadora.
@@ -465,7 +483,8 @@ class CustomerOrderEntity {
   // ── Derived ────────────────────────────────────────────────────────────────
 
   double get total =>
-      totalCobrado ?? (subtotal - promoDiscount + deliveryFee + intercityFee);
+      totalCobrado ??
+      (subtotal - promoDiscount + deliveryFee + intercityFee - couponDiscount);
 
   bool get isRated => rating != null;
   bool get hasPickupProof => pickupPhotoPath != null;
@@ -545,6 +564,7 @@ class CustomerOrderEntity {
     String? deliveryAddress,
     double? deliveryFee,
     double? totalCobrado,
+    CancelacionInfo? cancelacion,
     /// Borra la ficha del conductor. Para cuando el servicio vuelve a buscar
     /// porque el conductor lo soltó: con el `??` de siempre, la ficha del que
     /// se fue seguiría en pantalla debajo de «Buscando conductor».
@@ -605,6 +625,9 @@ class CustomerOrderEntity {
       cobraElRepartidor: cobraElRepartidor ?? this.cobraElRepartidor,
       promisedAt: promisedAt ?? this.promisedAt,
       sinRepartidor: sinRepartidor ?? this.sinRepartidor,
+      couponCode: couponCode,
+      couponDiscount: couponDiscount,
+      cancelacion: cancelacion ?? this.cancelacion,
     );
   }
 
@@ -620,6 +643,8 @@ class CustomerOrderEntity {
         'deliveryFee': deliveryFee,
         'promoDiscount': promoDiscount,
         'intercityFee': intercityFee,
+        if (couponCode != null) 'couponCode': couponCode,
+        'couponDiscount': couponDiscount,
         // Con la MISMA clave del backend: `fromJson` reconstruye igual venga
         // de la API o del disco. Sin guardarlo, un pedido con promoción o con
         // flete enseñaría un total distinto después de cerrar la app.

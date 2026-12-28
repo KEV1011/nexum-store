@@ -1,8 +1,8 @@
 /**
  * E2E por HTTP: el cliente pide y no recibe.
  *
- *  1. Cancelar: el primer minuto sí; aceptado y pasado el minuto, no, y un
- *     intento rechazado deja el pedido VIVO.
+ *  1. Cancelar gratis: hasta 5 min después de aceptado; pasado ese tiempo no, y
+ *     un intento rechazado deja el pedido VIVO.
  *  2. El repartidor reporta: se cierra sin pagarle el servicio, queda libre y
  *     nadie le debe nada a nadie todavía.
  *  3. ZIPA confirma: el cliente debe y no puede pedir domicilio, compra ni
@@ -96,7 +96,7 @@ async function main(): Promise<void> {
     } as never,
   });
   const estado = async (id: string) => (await prisma.order.findUnique({ where: { id } }))?.status;
-  const viejo = new Date(Date.now() - 5 * 60_000);
+  const viejo = new Date(Date.now() - 6 * 60_000);
 
   const servidor = await levantar();
   try {
@@ -106,14 +106,14 @@ async function main(): Promise<void> {
     const ta = await entrar('/admin', ADMIN);
     check('entran cliente, repartidores y admin', !!(tc && tr && to && ta), { tc: !!tc, tr: !!tr, to: !!to, ta: !!ta });
 
-    console.log('\n[1] El minuto para cancelar');
+    console.log('\n[1] Los 5 minutos para cancelar gratis');
     const reciente = await orden({ status: 'PREPARING' });
     check('recién pedido, aunque el local ya aceptó: se cancela', (await pedir(tc, 'POST', `/client/orders/${reciente.id}/cancel`)).status === 200 && await estado(reciente.id) === 'CANCELLED');
     const sinAceptar = await orden({ status: 'PENDING', createdAt: viejo });
-    check('a los 5 min sin que nadie acepte: se cancela', (await pedir(tc, 'POST', `/client/orders/${sinAceptar.id}/cancel`)).status === 200);
+    check('a los 6 min sin que nadie acepte: se cancela', (await pedir(tc, 'POST', `/client/orders/${sinAceptar.id}/cancel`)).status === 200);
     const preparando = await orden({ status: 'PREPARING', createdAt: viejo });
     const no = await pedir(tc, 'POST', `/client/orders/${preparando.id}/cancel`, { esperaRespuesta: true });
-    check('a los 5 min y aceptado: no, y dice por qué', no.status === 400 && /minuto/.test(no.body.error ?? ''), no.body);
+    check('a los 6 min y aceptado: no, y dice por qué', no.status === 400 && /pasó el tiempo.*25\.000/.test(no.body.error ?? ''), no.body);
     check('y el pedido sigue vivo', await estado(preparando.id) === 'PREPARING');
     const mand = (extra: Record<string, unknown>) => prisma.errand.create({
       data: {
@@ -123,7 +123,7 @@ async function main(): Promise<void> {
     });
     const m1 = await mand({ status: 'ACCEPTED', driverId: rep.id, createdAt: viejo });
     const nm = await pedir(tc, 'POST', `/client/errands/${m1.id}/cancel`);
-    check('el mandado con repartidor tampoco', nm.status === 400 && /repartidor ya lo está atendiendo/.test(nm.body.error ?? ''), nm.body);
+    check('el mandado con repartidor tampoco', nm.status === 400 && /repartidor ya va en camino.*5\.000/.test(nm.body.error ?? ''), nm.body);
     const { cancelClientErrand } = await import('../src/services/errand.service');
     check('el admin sí puede desatascarlo', (await cancelClientErrand(cliente.id, m1.id, { porAdmin: true })) === null);
     const ajeno = await orden({ status: 'PENDING', userId: (await prisma.user.create({ data: { phone: tel('35') } })).id });

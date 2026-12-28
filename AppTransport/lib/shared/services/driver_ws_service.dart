@@ -129,6 +129,10 @@ class DriverWsService {
   /// Emits the `tripId` from every `trip_cancelled` server message.
   Stream<String> get tripCancellations => _tripCancelCtrl.stream;
 
+  /// Mandados que el cliente canceló cuando el repartidor quizá ya estaba
+  /// pagando en la caja: hay que preguntarle cuánto alcanzó a poner.
+  final Set<String> comprasPorDecir = {};
+
   /// Emits the `errandId` from every `errand_cancelled` server message.
   Stream<String> get errandCancellations => _errandCancelCtrl.stream;
 
@@ -686,7 +690,13 @@ class DriverWsService {
 
         case 'errand_cancelled':
           final errandId = msg['errandId'] as String?;
-          if (errandId != null) _errandCancelCtrl.add(errandId);
+          if (errandId != null) {
+            // Antes de avisar: quien escucha lo consulta enseguida.
+            if (msg['preguntaCompra'] == true) {
+              comprasPorDecir.add(errandId);
+            }
+            _errandCancelCtrl.add(errandId);
+          }
 
         case 'order_cancelled':
           final orderId = msg['orderId'] as String?;

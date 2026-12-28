@@ -7,6 +7,9 @@
 //    domicilio y no puede pedir domicilios ni mandados hasta pagar.
 //  - ZIPA decide caso por caso si le reconoce al repartidor lo que puso; ese
 //    valor se descuenta de lo que él debe de comisión.
+//
+// El que cancela fuera de tiempo entra por el mismo camino (`cancelo_tarde`):
+// ya aceptó pagar en la app, y ZIPA confirma antes de cobrarle.
 
 import { datosDePago } from './cobro-comision';
 
@@ -15,6 +18,12 @@ export const MOTIVOS_NO_RECIBIDO = {
   no_lo_quiso: 'No lo quiso recibir',
   direccion: 'La dirección está mal y no aparece',
 } as const;
+export const CANCELO_TARDE = 'cancelo_tarde';
+/** El motivo de un caso, con el que no elige el repartidor. */
+export function textoDelMotivo(reason: string): string {
+  if (reason === CANCELO_TARDE) return 'El cliente canceló fuera de tiempo';
+  return MOTIVOS_NO_RECIBIDO[reason as MotivoNoRecibido] ?? reason;
+}
 export type MotivoNoRecibido = keyof typeof MOTIVOS_NO_RECIBIDO;
 
 export function esMotivo(v: unknown): v is MotivoNoRecibido {
@@ -60,15 +69,20 @@ export interface ValoresDelCaso {
   purchaseExpected: number;
   deliveryFee: number;
   paidOnline: boolean;
+  reason?: string;
 }
 
 /** Lo que propone el panel cobrarle al cliente: la compra más el domicilio. */
 export function cobroSugerido(c: ValoresDelCaso): number {
-  return c.paidOnline ? 0 : c.purchaseDeclared + c.deliveryFee;
+  if (c.paidOnline) return 0;
+  // Al que canceló se le dijo un valor antes de confirmar: ese es.
+  return (c.reason === CANCELO_TARDE ? c.purchaseExpected : c.purchaseDeclared) + c.deliveryFee;
 }
 
 /** Tope de lo que se cobra o se reconoce: frena el cero de más. */
 export function topeDelCaso(c: ValoresDelCaso): number {
+  // Ni un peso más de lo que aceptó en la pantalla al cancelar.
+  if (c.reason === CANCELO_TARDE) return c.purchaseExpected + c.deliveryFee;
   return Math.max(c.purchaseDeclared, c.purchaseExpected) + c.deliveryFee;
 }
 
@@ -84,8 +98,8 @@ export function montoValido(v: unknown, c: ValoresDelCaso): number {
 export function mensajeDeSaldo(total: number, refs: readonly string[], env: NodeJS.ProcessEnv = process.env): string {
   const { llaveBreb, nequi } = datosDePago(env);
   const de = refs.length === 1
-    ? `del servicio ${refs[0]}, que no se recibió`
-    : `de ${refs.length} servicios que no se recibieron`;
+    ? `del servicio ${refs[0]}, que no se recibió o se canceló tarde`
+    : `de ${refs.length} servicios que no se recibieron o se cancelaron tarde`;
   return `Tienes un saldo pendiente de ${pesos(total)} ${de}. ` +
     `Págalo a la llave Bre-B ${llaveBreb} o al Nequi ${nequi} para volver a pedir.`;
 }

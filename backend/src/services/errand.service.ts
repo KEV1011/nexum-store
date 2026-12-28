@@ -11,7 +11,12 @@ import { motivoSinAlcoholEn } from './alcohol.service';
 import { fichaPorConductor, fichasPorConductores, type DriverCardFields } from '../lib/driver-card';
 import { ERRAND_SERVICE_FEE, INTERCITY_CITY_COORDS } from '../config/constants';
 import { prisma } from '../lib/prisma';
-import { motivoParaNoCancelarCliente } from '../lib/cancelacion-cliente';
+import {
+  CANCELABLES_POR_ADMIN, cancelacionDTO, estadoDeCancelacion, mandadoACancelar,
+} from '../lib/cancelacion-cliente';
+import { notaDeCupon } from '../lib/cupon-domicilio';
+import { canjearEnDomicilio, devolverCupon, ligarCupon, soltarCanje } from './promo.service';
+import { saneaComentario, saneaEstrellas } from '../lib/reputacion';
 import {
   ETA_MAXIMO_MIN, ETA_MINIMO_MIN, saneaEtaDeclarada, textoEtaDeclarada,
 } from '../lib/eta-declarada';
@@ -83,6 +88,8 @@ type DbErrand = {
   // no vengan, el DTO simplemente no los lleva.
   etaMinutes?: number | null; etaSetAt?: Date | null;
   noDriverNotifiedAt?: Date | null;
+  couponCode?: string | null; couponDiscount?: number | null;
+  businessId?: string | null; rating?: number | null;
 };
 
 function _toDTO(e: DbErrand, ficha: DriverCardFields = {}): ClientErrandDTO {
@@ -96,6 +103,11 @@ function _toDTO(e: DbErrand, ficha: DriverCardFields = {}): ClientErrandDTO {
     ...(e.dropoffLat != null && e.dropoffLng != null
       ? { dropoffLat: e.dropoffLat, dropoffLng: e.dropoffLng } : {}),
     serviceFee: e.serviceFee,
+    couponCode: e.couponCode ?? undefined,
+    couponDiscount: e.couponDiscount || undefined,
+    cancelacion: cancelacionDTO(mandadoACancelar(e)),
+    businessId: e.businessId ?? undefined,
+    rating: e.rating ?? undefined,
     purchaseBudget: e.purchaseBudget ?? undefined,
     actualPurchaseCost: e.actualCost ?? undefined,
     notes: e.notes ?? undefined,
@@ -230,7 +242,11 @@ export async function requestClientErrand(
   // domicilio de los comercios, no el del mandado. NO va en el DTO a
   // propósito: el DTO lo arma la ruta con lo que manda la app, y el precio no
   // puede decidirlo el teléfono.
-  opciones: { serviceFee?: number; studentRate?: boolean; hasAlcohol?: boolean; mayorDeEdad?: boolean } = {},
+  opciones: {
+    serviceFee?: number; studentRate?: boolean; hasAlcohol?: boolean; mayorDeEdad?: boolean;
+    /** El local de donde sale la compra, para que la nota le llegue. */
+    businessId?: string;
+  } = {},
 ): Promise<ClientErrandWithPinsDTO> {
   const requestRef = nuevaReferencia('NXE');
   const puntos = await _resolverPuntos(dto);
@@ -245,7 +261,14 @@ export async function requestClientErrand(
   // Una compra a un comercio trae su propio precio, ya calculado; el mandado
   // se cobra con la MISMA cuenta que la app enseñó antes de pedir.
   const servicio = opciones.serviceFee ?? (await _precioDelMandado(puntos)).total;
-  const errand = await prisma.errand.create({
+  // Si el cupón no sirve, el mandado no sale y se dice por qué: crearlo sin el
+  // descuento que el cliente vio sería cobrarle más de lo que aceptó.
+  const cupon = dto.promoCode?.trim()
+    ? await canjearEnDomicilio(clientId, dto.promoCode, {
+        total: servicio + (dto.purchaseBudget ?? 0), domicilio: servicio,
+      })
+    : null;
+  const crear = async () => prisma.errand.create({
     data: {
       requestRef,
       userId: clientId,
@@ -262,6 +285,9 @@ export async function requestClientErrand(
       dropoffLat: puntos.entrega?.lat ?? null,
       dropoffLng: puntos.entrega?.lng ?? null,
       serviceFee: servicio,
+      couponCode: cupon?.code ?? null,
+      couponDiscount: cupon?.descuento ?? 0,
+      businessId: opciones.businessId ?? null,
       purchaseBudget: dto.purchaseBudget ?? null,
       notes: dto.notes ?? null,
       paymentMethod: dto.paymentMethod ?? null,
@@ -274,6 +300,11 @@ export async function requestClientErrand(
       deliveryPin: generatePin(),
     },
   });
+  const errand = await crear().catch(async (err: unknown) => {
+    if (cupon) await soltarCanje(cupon.redemptionId);
+    throw err;
+  });
+  if (cupon) await ligarCupon(cupon.redemptionId, errand.id);
   return { ..._toDTO(errand), deliveryPin: errand.deliveryPin ?? undefined };
 }
 
@@ -400,11 +431,16 @@ export async function updateErrandStatus(
         },
         existing.driverId,
         existing.paymentMethod,
+        existing.couponDiscount,
       );
     }
+    // De un local: se le pide la nota, que es lo que le arma sus estrellas.
+    const local = existing.businessId ? localDeLaCompra(existing.description) : null;
     void sendPushToClient(existing.userId, {
-      title: 'Mandado entregado',
-      body: 'Tu mandado fue entregado. ¡Gracias por usar ZIPA!',
+      title: local ? '¡Ya llegó tu pedido!' : 'Mandado entregado',
+      body: local
+        ? `¿Cómo estuvo ${local}? Califícalo en un toque.`
+        : 'Tu mandado fue entregado. ¡Gracias por usar ZIPA!',
       data: { type: 'errand_delivered', errandId },
     });
   }
@@ -463,6 +499,35 @@ export async function declararEtaDeMandado(
   return { ok: true, minutos: eta };
 }
 
+/** «Compra en BETO:» → BETO. Null si no es una compra de una carta. */
+export function localDeLaCompra(description: string): string | null {
+  return /^Compra en (.+?):/.exec(description)?.[1] ?? null;
+}
+
+/**
+ * El cliente califica la compra, y la nota le llega al LOCAL. Mismas reglas que
+ * `rateClientOrder`: solo el dueño, solo entregada, y se puede corregir.
+ *
+ * Antes las estrellas de un mandado se quedaban en el teléfono, así que un
+ * local que vende por compra no podía tener ninguna.
+ */
+export async function rateClientErrand(
+  clientId: string,
+  errandId: string,
+  estrellas: unknown,
+  comentario: unknown,
+): Promise<{ rating: number; businessId: string | null }> {
+  const stars = saneaEstrellas(estrellas);
+  const comment = saneaComentario(comentario);
+  const e = await prisma.errand.findFirst({
+    where: { id: errandId, userId: clientId }, select: { status: true, businessId: true },
+  });
+  if (!e) throw new Error('El pedido no existe.');
+  if (e.status !== 'DELIVERED') throw new Error('Solo puedes calificar un pedido que ya te entregaron.');
+  await prisma.errand.update({ where: { id: errandId }, data: { rating: stars, ratingComment: comment } });
+  return { rating: stars, businessId: e.businessId };
+}
+
 /** Como `cancelClientOrder`: devuelve el motivo si no se pudo, o null. */
 export async function cancelClientErrand(
   clientId: string,
@@ -471,11 +536,9 @@ export async function cancelClientErrand(
 ): Promise<string | null> {
   const errand = await prisma.errand.findUnique({ where: { id: errandId } });
   if (!errand || errand.userId !== clientId) return 'Ese mandado no existe.';
-  const motivo = motivoParaNoCancelarCliente({
-    tipo: 'errand', status: errand.status, tieneRepartidor: errand.driverId !== null,
-    createdAt: opts.porAdmin ? new Date() : errand.createdAt,
-  });
-  if (motivo) return motivo;
+  const c = estadoDeCancelacion(mandadoACancelar(errand));
+  const pasa = opts.porAdmin ? CANCELABLES_POR_ADMIN.errand.includes(errand.status) : c.modo === 'gratis';
+  if (!pasa) return c.modo === 'gratis' ? 'Ese mandado ya no se puede cancelar.' : c.motivo;
 
   // Guard atómico: solo si sigue como se leyó. Si un repartidor lo aceptó o
   // avanzó entre la lectura y el update, la cancelación no aplica.
@@ -487,6 +550,7 @@ export async function cancelClientErrand(
   // Después de cancelar de verdad: un intento rechazado no puede dejar el
   // mandado vivo y sin nadie buscándole repartidor.
   cancelSearchRetry(`errand:${errandId}`);
+  await devolverCupon(errandId);
 
   const updated = await prisma.errand.findUniqueOrThrow({ where: { id: errandId } });
   _notify(errandId, _toDTO(updated, await fichaPorConductor(updated.driverId)));
@@ -524,6 +588,7 @@ export async function cancelErrandByAdmin(errandId: string): Promise<boolean> {
     data: { status: 'CANCELLED' },
   });
   if (res.count === 0) return false;
+  await devolverCupon(errandId);
 
   const updated = await prisma.errand.findUniqueOrThrow({ where: { id: errandId } });
   _notify(errandId, _toDTO(updated, await fichaPorConductor(updated.driverId)));
@@ -678,8 +743,10 @@ export function toErrandRequestDTO(errand: {
   dropoffLat?: number | null; dropoffLng?: number | null;
   paymentMethod?: string | null;
   hasAlcohol?: boolean;
+  couponDiscount?: number | null;
 }): ErrandRequestDTO {
   const metodo = metodoPorValor(errand.paymentMethod ?? null);
+  const cupon = notaDeCupon(errand.serviceFee, errand.couponDiscount ?? 0);
   return {
     id: errand.id,
     category: (CATEGORY_FROM_PRISMA[errand.category] ?? 'other') as ErrandCategory,
@@ -699,10 +766,10 @@ export function toErrandRequestDTO(errand: {
     ...(errand.hasAlcohol ? { pideCedula: true } : {}),
     // Con qué le pagan al entregar: el mismo texto que la oferta de un pedido,
     // redactado desde el catálogo. Sin método no se dice nada.
-    ...(metodo
+    ...(metodo || cupon
       ? {
-          paymentNote: metodo.avisoAlConductor ?? 'Te paga en efectivo',
-          cobraElRepartidor: metodo.quienCobra === 'conductor',
+          paymentNote: [metodo?.avisoAlConductor ?? 'Te paga en efectivo', cupon].filter(Boolean).join(' · '),
+          cobraElRepartidor: metodo ? metodo.quienCobra === 'conductor' : true,
         }
       : {}),
   };

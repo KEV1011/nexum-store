@@ -55,6 +55,35 @@ void main() {
     await t.pumpAndSettle(const Duration(seconds: 6));
     expect(cierre, isTrue);
     expect(enviados.last.compra, 25000);
-    expect(enviados.last.motivo.clave, 'no_contesta');
+    expect(enviados.last.motivo?.clave, 'no_contesta');
+  });
+
+  testWidgets('si canceló el cliente, solo se pregunta cuánto puso', (t) async {
+    t.view.physicalSize = const Size(800, 2000);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    ReporteNoRecibe? enviado;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NoRecibeSheet(
+            canceloElCliente: true,
+            enviar: (r) async {
+              enviado = r;
+              return 'sin red';
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.text('El cliente canceló'), findsOneWidget);
+    expect(find.text('No contesta'), findsNothing);
+    await t.enterText(find.byType(TextField).first, '0');
+    await t.pump();
+    await t.tap(find.text('Enviar'));
+    await t.pump();
+    expect(enviado?.compra, 0);
+    expect(enviado?.motivo, isNull);
+    await t.pump(const Duration(seconds: 6));
   });
 }

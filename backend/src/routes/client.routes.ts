@@ -31,6 +31,7 @@ import {
   getClientOrderById,
   cancelClientOrder,
   rateClientOrder,
+  recalcularReputacionNegocio,
   rateClientTrip,
   requestClientTrip,
   getActiveClientTrip,
@@ -98,10 +99,13 @@ import {
   getClientErrandById,
   listClientErrands,
   cancelClientErrand,
+  rateClientErrand,
   reabrirBusquedaMandado,
   anclaDeMandadoNuevo,
 } from '../services/errand.service';
-import { NoRecibidoError, reportarPagoDeSaldo, saldoPendiente } from '../services/no-recibido.service';
+import {
+  CobroCambioError, NoRecibidoError, cancelarConCobro, reportarPagoDeSaldo, saldoPendiente,
+} from '../services/no-recibido.service';
 import { sendPushToClient } from '../services/push.service';
 import { clienteSinDeuda } from '../middleware/saldo-pendiente.middleware';
 import { puntoValido } from '../lib/punto-mandado';
@@ -137,6 +141,7 @@ import {
   getClientPromoOverview,
   validatePromo,
   redeemPromo,
+  canjearEnPedidoReciente,
   redeemReferral,
   PromoError,
 } from '../services/promo.service';
@@ -729,6 +734,7 @@ router.post('/orders', clientAuthMiddleware, clienteSinDeuda, clientRequestRateL
     // Con qué paga. Se sanea contra el catálogo compartido dentro del
     // servicio: aquí solo se transporta.
     paymentMethod?: string;
+    promoCode?: string;
   };
 
   if (!dto.businessId || !dto.deliveryAddress || !Array.isArray(dto.items) || dto.items.length === 0) {
@@ -748,6 +754,7 @@ router.post('/orders', clientAuthMiddleware, clienteSinDeuda, clientRequestRateL
       ...(typeof dto.paymentMethod === 'string'
         ? { paymentMethod: dto.paymentMethod }
         : {}),
+      ...(typeof dto.promoCode === 'string' ? { promoCode: dto.promoCode } : {}),
       // `optionIds` y `notes` viajan hasta el servicio: con los ids se
       // recalcula el precio contra el catálogo y se compone la comanda.
       items: dto.items as Array<{
@@ -791,22 +798,46 @@ router.get('/orders/:id', clientAuthMiddleware, async (req, res) => {
 });
 
 // Cancela un pedido: el primer minuto, o mientras nadie lo haya aceptado.
-router.post('/orders/:id/cancel', clientAuthMiddleware, async (req, res) => {
-  const motivo = await cancelClientOrder(req.clientId!, req.params['id']!);
-  if (motivo) {
-    // Las apps hasta la 1.0.6 pintan «cancelado» sin mirar la respuesta. A
-    // ellas se les avisa por notificación que el pedido SIGUE; la nueva manda
-    // `esperaRespuesta` y enseña el motivo en pantalla.
-    if ((req.body as { esperaRespuesta?: unknown } | undefined)?.esperaRespuesta !== true) {
-      void sendPushToClient(req.clientId!, {
-        title: 'Tu pedido NO se canceló', body: motivo,
-        data: { type: 'order_no_cancelado', orderId: req.params['id']! },
-      });
+// `aceptaCobro`: lo que la app le enseñó que debería pagar por cancelar fuera de
+// tiempo. Sin él, solo se cancela gratis.
+async function _cancelar(
+  tipo: 'order' | 'errand', clientId: string, id: string, body: unknown,
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  const b = (body ?? {}) as { aceptaCobro?: unknown };
+  try {
+    if (typeof b.aceptaCobro === 'number' && Number.isFinite(b.aceptaCobro)) {
+      const r = await cancelarConCobro(clientId, tipo, id, b.aceptaCobro);
+      return { status: 200, json: { success: true, data: r } };
     }
-    res.status(400).json({ success: false, error: motivo });
-    return;
+    const motivo = tipo === 'order' ? await cancelClientOrder(clientId, id) : await cancelClientErrand(clientId, id);
+    return motivo
+      ? { status: 400, json: { success: false, error: motivo } }
+      : { status: 200, json: { success: true, data: { cobro: 0 } } };
+  } catch (err) {
+    if (err instanceof NoRecibidoError) {
+      return {
+        status: err.status,
+        json: { success: false, error: err.message, ...(err instanceof CobroCambioError ? { cobro: err.cobro } : {}) },
+      };
+    }
+    console.error('[Cancelar]', err);
+    return { status: 500, json: { success: false, error: 'No pudimos cancelarlo. Inténtalo de nuevo.' } };
   }
-  res.json({ success: true });
+}
+
+router.post('/orders/:id/cancel', clientAuthMiddleware, async (req, res) => {
+  const id = req.params['id']!;
+  const r = await _cancelar('order', req.clientId!, id, req.body);
+  // Las apps hasta la 1.0.6 pintan «cancelado» sin mirar la respuesta. A ellas
+  // se les avisa por notificación que el pedido SIGUE; la nueva manda
+  // `esperaRespuesta` y enseña el motivo en pantalla.
+  if (r.status !== 200 && (req.body as { esperaRespuesta?: unknown } | undefined)?.esperaRespuesta !== true) {
+    void sendPushToClient(req.clientId!, {
+      title: 'Tu pedido NO se canceló', body: String(r.json['error']),
+      data: { type: 'order_no_cancelado', orderId: id },
+    });
+  }
+  res.status(r.status).json(r.json);
 });
 
 // GET /client/saldo-pendiente — lo que debe por servicios que pidió y no
@@ -1106,7 +1137,7 @@ router.post(
     const body = req.body as {
       items?: unknown; dropoffAddress?: unknown;
       dropoffLat?: unknown; dropoffLng?: unknown; notes?: unknown;
-      paymentMethod?: unknown; estudianteUP?: unknown; mayorDeEdad?: unknown;
+      paymentMethod?: unknown; estudianteUP?: unknown; mayorDeEdad?: unknown; promoCode?: unknown;
     };
     try {
       const r = await comprarEnComercio(req.clientId!, {
@@ -1119,6 +1150,7 @@ router.post(
         ...(typeof body.paymentMethod === 'string' ? { paymentMethod: body.paymentMethod } : {}),
         ...(body.estudianteUP === true ? { estudianteUP: true } : {}),
         ...(body.mayorDeEdad === true ? { mayorDeEdad: true } : {}),
+        ...(typeof body.promoCode === 'string' ? { promoCode: body.promoCode } : {}),
       });
       res.status(201).json({
         success: true,
@@ -1134,11 +1166,11 @@ router.post(
       // punto del local no es de fiar, a su ciudad (`anclaDeCompra`).
       void startErrandMatchingCycle(r.errand.id, r.ancla.lat, r.ancla.lng);
     } catch (err) {
-      const esperado = err instanceof CompraError || err instanceof AlcoholError;
+      const esperado = err instanceof CompraError || err instanceof AlcoholError || err instanceof PromoError;
       res.status(esperado ? 400 : 500).json({
         success: false,
         error: err instanceof Error ? err.message : 'No pudimos crear la compra.',
-        ...(esperado && err.code ? { code: err.code } : {}),
+        ...(esperado && 'code' in err && err.code ? { code: err.code } : {}),
       });
     }
   },
@@ -1192,6 +1224,7 @@ router.post('/errands/request', clientAuthMiddleware, clienteSinDeuda, clientReq
       clienteLat: dto.clienteLat, clienteLng: dto.clienteLng,
       purchaseBudget: dto.purchaseBudget, notes: dto.notes,
       ...(pago.metodo ? { paymentMethod: pago.metodo } : {}),
+      ...(typeof dto.promoCode === 'string' ? { promoCode: dto.promoCode } : {}),
     }, {
       ...(vioElPrecio ? {} : { serviceFee: ERRAND_SERVICE_FEE }),
       mayorDeEdad: (req.body as { mayorDeEdad?: unknown }).mayorDeEdad === true,
@@ -1266,9 +1299,21 @@ router.post('/errands/:id/reintentar', clientAuthMiddleware, async (req, res) =>
 });
 
 router.post('/errands/:id/cancel', clientAuthMiddleware, async (req, res) => {
-  const motivo = await cancelClientErrand(req.clientId!, req.params['id']!);
-  if (motivo) { res.status(400).json({ success: false, error: motivo }); return; }
-  res.json({ success: true });
+  const r = await _cancelar('errand', req.clientId!, req.params['id']!, req.body);
+  res.status(r.status).json(r.json);
+});
+
+// POST /client/errands/:id/rate { stars, comment } — califica la compra. La
+// nota le llega al local.
+router.post('/errands/:id/rate', clientAuthMiddleware, async (req, res) => {
+  const b = (req.body ?? {}) as { stars?: unknown; comment?: unknown };
+  try {
+    const r = await rateClientErrand(req.clientId!, req.params['id']!, b.stars, b.comment);
+    if (r.businessId) await recalcularReputacionNegocio(r.businessId);
+    res.json({ success: true, data: { rating: r.rating } });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'No se pudo calificar' });
+  }
 });
 
 // ─── Intercity ────────────────────────────────────────────────────────────────
@@ -1753,14 +1798,18 @@ router.get('/promos', clientAuthMiddleware, async (req, res) => {
 
 // POST /client/promos/validate { code, amount, context } — previsualiza el descuento.
 router.post('/promos/validate', clientAuthMiddleware, async (req, res) => {
-  const { code, amount, context } = req.body as { code?: string; amount?: number; context?: string };
+  const { code, amount, context, domicilio } = req.body as {
+    code?: string; amount?: number; context?: string; domicilio?: number;
+  };
   if (!code || typeof amount !== 'number' || amount <= 0) {
     res.status(400).json({ success: false, error: 'code y amount son requeridos' });
     return;
   }
   const ctx: 'trip' | 'order' = context === 'trip' ? 'trip' : 'order';
   try {
-    const quote = await validatePromo(req.clientId!, code, amount, ctx);
+    const quote = await validatePromo(
+      req.clientId!, code, amount, ctx, typeof domicilio === 'number' ? domicilio : undefined,
+    );
     res.json({ success: true, data: quote });
   } catch (err) {
     const status = err instanceof PromoError ? 400 : 500;
@@ -1777,7 +1826,11 @@ router.post('/promos/redeem', clientAuthMiddleware, async (req, res) => {
   }
   const ctx: 'trip' | 'order' = context === 'trip' ? 'trip' : 'order';
   try {
-    const quote = await redeemPromo(req.clientId!, code, amount, ctx);
+    // En un pedido se aplica al que acaba de crear (solo lo llaman las apps de
+    // antes: la nueva manda el código al crear).
+    const quote = ctx === 'order'
+      ? await canjearEnPedidoReciente(req.clientId!, code)
+      : await redeemPromo(req.clientId!, code, amount, ctx);
     res.json({ success: true, data: quote });
   } catch (err) {
     const status = err instanceof PromoError ? 400 : 500;

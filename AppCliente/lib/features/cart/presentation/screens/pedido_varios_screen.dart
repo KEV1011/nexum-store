@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nexum_client/shared/widgets/cancelar_servicio.dart';
 import 'package:nexum_client/shared/widgets/pedir_celular.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
@@ -206,6 +207,8 @@ class _PedidoVariosScreenState extends ConsumerState<PedidoVariosScreen> {
                   ref.read(metodoPagoProvider.notifier).elegir(m);
                 },
               ),
+          const SizedBox(height: AppConstants.spacingM),
+          const AvisoCancelarAntes(),
         ],
       ),
       bottomNavigationBar: SafeArea(

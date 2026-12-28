@@ -1,13 +1,13 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nexum_client/features/payments/presentation/widgets/cupon_de_domicilio.dart';
+import 'package:nexum_client/shared/widgets/cancelar_servicio.dart';
 import 'package:nexum_client/shared/widgets/pedir_celular.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
 import 'package:nexum_client/core/constants/app_constants.dart';
-import 'package:nexum_client/core/network/api_client.dart';
 import 'package:nexum_client/core/utils/currency_formatter.dart';
 import 'package:nexum_client/core/widgets/app_snackbar.dart';
 import 'package:nexum_client/features/addresses/presentation/providers/'
@@ -55,14 +55,11 @@ class CheckoutScreen extends ConsumerStatefulWidget {
 
 class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _notesController = TextEditingController();
-  final _promoController = TextEditingController();
   final _otraCiudadController = TextEditingController();
   bool _placing = false;
-  bool _promoValidating = false;
 
-  /// Descuento validado por el backend (null = sin cupón aplicado).
-  double _promoDiscount = 0;
-  String? _promoCode;
+  /// El cupón ya validado. Se canjea en el servidor al crear el pedido.
+  CuponAplicado? _cupon;
 
   // ── Envío a otra ciudad ────────────────────────────────────────────────────
   //
@@ -126,7 +123,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   @override
   void dispose() {
     _notesController.dispose();
-    _promoController.dispose();
     _otraCiudadController.dispose();
     super.dispose();
   }
@@ -227,40 +223,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     await _cotizar();
   }
 
-  Future<void> _applyPromo(CartState cart) async {
-    final code = _promoController.text.trim();
-    if (code.isEmpty || _promoValidating) return;
-    setState(() => _promoValidating = true);
-    try {
-      final res = await ref.read(apiClientProvider).post<Map<String, dynamic>>(
-        '/client/promos/validate',
-        data: {'code': code, 'amount': _totalAPagar(cart), 'context': 'order'},
-      );
-      final data = res.data?['data'] as Map<String, dynamic>?;
-      final discount = (data?['discount'] as num?)?.toDouble() ?? 0;
-      if (!mounted) return;
-      setState(() {
-        _promoDiscount = discount;
-        _promoCode = data?['code'] as String? ?? code.toUpperCase();
-      });
-      AppSnackbar.showSuccess(
-        context,
-        'Cupón aplicado: -${CurrencyFormatter.format(discount)}',
-      );
-    } on DioException catch (e) {
-      if (!mounted) return;
-      final msg = (e.response?.data as Map?)?['error'] as String? ??
-          'No se pudo validar el cupón';
-      setState(() {
-        _promoDiscount = 0;
-        _promoCode = null;
-      });
-      AppSnackbar.showError(context, msg);
-    } finally {
-      if (mounted) setState(() => _promoValidating = false);
-    }
-  }
-
   Future<void> _placeOrder(CartState cart) async {
     final entrega = _entregaElegida();
     if (entrega == null) {
@@ -310,6 +272,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             paymentMethod: ref.read(metodoPagoEfectivoProvider).valorApi,
             estudianteUP: _estudiante,
             mayorDeEdad: _mayorDeEdad,
+            promoCode: _cupon?.codigo,
           );
     } on ComprarPorMandado {
       // El local no atiende pedidos directos (el carrito traía datos viejos):
@@ -341,27 +304,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
     if (!mounted) return;
 
-    // Canjea el cupón ya validado; si el canje falla (p. ej. carrera con otro
-    // dispositivo) el pedido sigue su curso sin descuento.
-    final promo = _promoCode;
-    if (promo != null) {
-      try {
-        await ref.read(apiClientProvider).post<Map<String, dynamic>>(
-          '/client/promos/redeem',
-          data: {'code': promo, 'amount': _totalAPagar(cart), 'context': 'order'},
-        );
-      } on DioException {
-        // Sin bloqueo del flujo de pedido.
-      }
-    }
-    if (!mounted) return;
-
     // Solo el pago EN LÍNEA lo cobra la pasarela. Efectivo, Nequi, Bre-B y
     // las transferencias las cobra el repartidor en la puerta: abrir Wompi
     // para esas sería cobrar dos veces.
     if (ref.read(metodoPagoEfectivoProvider) == MetodoPago.enLinea) {
       final amountToPay =
-          (_totalAPagar(cart) - _promoDiscount).clamp(0, double.infinity).toDouble();
+          _totalAPagar(cart) - (_cupon?.descuento ?? 0);
       await _startOnlinePayment(
         orderId: orderId,
         amount: amountToPay,
@@ -404,6 +352,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 _metodoDeCompra(ref.read(metodoPagoEfectivoProvider)).valorApi,
             estudianteUP: _estudiante,
             mayorDeEdad: _mayorDeEdad,
+            promoCode: _cupon?.codigo,
           );
       if (!mounted) return;
       ref.read(cartProvider.notifier).clear();
@@ -602,42 +551,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   },
                 ),
               ),
-          // El cupón aplica a pedidos que cobra la caja; la compra por mandado
-          // se paga con el recibo del local y no tiene dónde restarlo.
-          if (!_porMandado) ...[
-            const SizedBox(height: AppConstants.spacingL),
-            const _SectionTitle(
-              icon: Icons.local_offer_rounded,
-              title: 'Código promocional',
-            ),
-            const SizedBox(height: AppConstants.spacingS),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _promoController,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: const InputDecoration(hintText: 'Ej: BIENVENIDO'),
-                    onSubmitted: (_) => _applyPromo(cart),
-                  ),
-                ),
-                const SizedBox(width: AppConstants.spacingS),
-                SizedBox(
-                  height: 48,
-                  child: OutlinedButton(
-                    onPressed: _promoValidating ? null : () => _applyPromo(cart),
-                    child: _promoValidating
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Aplicar'),
-                  ),
-                ),
-              ],
-            ),
-          ],
+          const SizedBox(height: AppConstants.spacingS),
+          CuponDeDomicilio(
+            domicilio: _domicilioPendiente(cart)
+                ? null
+                : (_cotizacion?.deliveryFee ?? cart.deliveryFee),
+            total: _totalAPagar(cart),
+            onCambio: (c) => setState(() => _cupon = c),
+          ),
           const SizedBox(height: AppConstants.spacingL),
           const _SectionTitle(
             icon: Icons.receipt_long_rounded,
@@ -661,7 +582,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             intercityLabel: _cotizacion?.destCityLabel != null
                 ? 'Envío a ${_cotizacion!.destCityLabel}'
                 : null,
-            total: _totalAPagar(cart),
+            cupon: _cupon?.descuento ?? 0,
+            total: _totalAPagar(cart) - (_cupon?.descuento ?? 0),
           ),
           // Por qué el domicilio cuesta lo que cuesta: distancia y recargos.
           if (_cotizacion?.domicilioDetalle != null) ...[
@@ -671,29 +593,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: context.textSecondaryColor,
                   ),
-            ),
-          ],
-          if (_promoDiscount > 0) ...[
-            const SizedBox(height: AppConstants.spacingS),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Cupón $_promoCode',
-                  style: const TextStyle(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  '-${CurrencyFormatter.format(_promoDiscount)} · '
-                  'Pagas ${CurrencyFormatter.format((_totalAPagar(cart) - _promoDiscount).clamp(0, double.infinity).toDouble())}',
-                  style: const TextStyle(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
             ),
           ],
           if (_porMandado) ...[
@@ -709,6 +608,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               ),
             ),
           ],
+          const SizedBox(height: AppConstants.spacingM),
+          const AvisoCancelarAntes(),
           const SizedBox(height: AppConstants.spacingM),
           const _CustodyNotice(),
         ],

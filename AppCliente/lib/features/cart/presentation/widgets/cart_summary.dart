@@ -13,6 +13,7 @@ class CartSummary extends StatelessWidget {
     this.intercityFee = 0,
     this.intercityLabel,
     this.deliveryNota,
+    this.cupon = 0,
     super.key,
   });
 
@@ -27,6 +28,9 @@ class CartSummary extends StatelessWidget {
 
   /// «Calculando…», «Se calcula con tu dirección».
   final String? deliveryNota;
+
+  /// Lo que baja el cupón de ZIPA. [total] ya viene con él restado.
+  final double cupon;
 
   /// Flete a otra ciudad. Va en su PROPIA línea y no sumado al domicilio:
   /// son dos servicios distintos con dos destinatarios distintos —la
@@ -62,6 +66,10 @@ class CartSummary extends StatelessWidget {
           // muestra: un renglón en cero dice «no te estamos cobrando esto»,
           // que es justo lo que la gente quiere comprobar.
           _Row(label: 'Domicilio', value: deliveryFee, nota: deliveryNota),
+          if (cupon > 0) ...[
+            const SizedBox(height: AppConstants.spacingS),
+            _Row(label: 'Cupón', value: cupon, resta: true),
+          ],
           const Padding(
             padding: EdgeInsets.symmetric(vertical: AppConstants.spacingS),
             child: Divider(height: 1),
@@ -84,12 +92,16 @@ class _Row extends StatelessWidget {
     required this.value,
     this.nota,
     this.emphasize = false,
+    this.resta = false,
   });
 
   final String label;
   final double? value;
   final String? nota;
   final bool emphasize;
+
+  /// El signo va delante del peso: «−$4.000».
+  final bool resta;
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +117,9 @@ class _Row extends StatelessWidget {
       children: [
         Text(label, style: style),
         Text(
-          value == null ? (nota ?? '—') : CurrencyFormatter.format(value!),
+          value == null
+              ? (nota ?? '—')
+              : '${resta ? '−' : ''}${CurrencyFormatter.format(value!)}',
           style: style,
         ),
       ],

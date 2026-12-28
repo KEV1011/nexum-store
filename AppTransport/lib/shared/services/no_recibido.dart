@@ -30,7 +30,8 @@ class ReporteNoRecibe {
     this.reciboPath,
   });
 
-  final MotivoNoRecibe motivo;
+  /// Null cuando fue el cliente quien canceló: el servidor ya sabe por qué.
+  final MotivoNoRecibe? motivo;
 
   /// Lo que puso en el local, en pesos.
   final int compra;
@@ -57,7 +58,7 @@ Future<String?> reportarNoRecibe({
       final path = reporte.reciboPath;
       // El FormData se consume al enviarse: se arma en cada intento.
       final form = FormData.fromMap({
-        'motivo': reporte.motivo.clave,
+        if (reporte.motivo != null) 'motivo': reporte.motivo!.clave,
         'compra': '${reporte.compra}',
         if (reporte.nota.trim().isNotEmpty) 'nota': reporte.nota.trim(),
         if (path != null)

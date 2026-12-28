@@ -31,6 +31,7 @@ class _Envio implements EnviarPedido {
     bool estudiante = false,
     bool mayorDeEdad = false,
     String? notas,
+    String? cupon,
   }) async {
     final id = cart.business!.id;
     if (id == falla) throw CompraError('Agotado.');

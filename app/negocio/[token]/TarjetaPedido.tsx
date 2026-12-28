@@ -23,6 +23,8 @@ export interface ClientOrder {
   subtotal: number
   promoDiscount?: number
   deliveryFee: number
+  /** Cupón que paga ZIPA: ya está restado del total y no toca lo del local. */
+  couponDiscount?: number
   total: number
   /** Primer nombre de quien pidió. */
   cliente?: string
@@ -141,6 +143,7 @@ function Pago({ o }: { o: ClientOrder }) {
           </span>
         )}
         {o.deliveryFee > 0 && <>Incluye domicilio {formatCOP(o.deliveryFee)}</>}
+        {(o.couponDiscount ?? 0) > 0 && <> · cupón de ZIPA −{formatCOP(o.couponDiscount ?? 0)}</>}
       </p>
       <p className="text-lg font-bold tabular-nums text-slate-900">{formatCOP(o.total)}</p>
     </div>

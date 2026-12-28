@@ -502,7 +502,7 @@ class _Pildora extends StatelessWidget {
   }
 }
 
-/// La nota, o «Nuevo».
+/// La nota. Sin votos no se dibuja nada.
 ///
 /// Sin calificaciones NO se pinta una estrella: cinco estrellas vacías se leen
 /// como un cero, y un número inventado es peor. El conteo va al lado porque un
@@ -516,14 +516,7 @@ class _Nota extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (rating == null || votos == 0) {
-      return Text(
-        'Nuevo',
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: context.zMarcaTexto,
-        ),
-      );
+      return const SizedBox.shrink();
     }
     // La estrella va como ZipaIcon y no como «★»: el emoji lo dibuja el
     // sistema operativo, se ve distinto en cada teléfono y no es de la marca.

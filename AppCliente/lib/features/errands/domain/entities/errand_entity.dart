@@ -1,3 +1,4 @@
+import 'package:nexum_client/shared/models/cancelacion_info.dart';
 import 'package:nexum_client/shared/models/driver_card_info.dart';
 import 'package:flutter/material.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
@@ -168,6 +169,9 @@ class ErrandEntity {
     this.sinRepartidor = false,
     this.dropoffLat,
     this.dropoffLng,
+    this.couponDiscount = 0,
+    this.businessId,
+    this.cancelacion,
   });
 
   /// El mandado tal como lo devuelve el servidor (`GET /client/errands/:id`).
@@ -201,6 +205,10 @@ class ErrandEntity {
       sinRepartidor: j['sinRepartidor'] == true,
       dropoffLat: (j['dropoffLat'] as num?)?.toDouble(),
       dropoffLng: (j['dropoffLng'] as num?)?.toDouble(),
+      couponDiscount: (j['couponDiscount'] as num?)?.toDouble() ?? 0,
+      businessId: j['businessId'] as String?,
+      rating: (j['rating'] as num?)?.toInt(),
+      cancelacion: CancelacionInfo.fromJson(j['cancelacion']),
     );
   }
 
@@ -217,6 +225,15 @@ class ErrandEntity {
   /// Tarifa del servicio (lo que cobra el mensajero por hacer el encargo).
   final double serviceFee;
 
+  /// Cupón de ZIPA: baja solo el servicio. NO está restado en [serviceFee].
+  final double couponDiscount;
+
+  /// El local al que se le compró: la nota del cliente le llega a él.
+  final String? businessId;
+
+  /// Hasta cuándo se cancela gratis. Null con un servidor anterior.
+  final CancelacionInfo? cancelacion;
+
   /// Presupuesto máximo que el cliente autoriza para compras.
   final double? purchaseBudget;
   final ErrandStatus status;
@@ -229,8 +246,7 @@ class ErrandEntity {
   /// Lo que efectivamente costaron las compras (lo reporta el mensajero).
   final double? actualPurchaseCost;
 
-  /// Calificación que el cliente le dio al mensajero (1-5), o null si no ha
-  /// calificado todavía.
+  /// Calificación que puso el cliente (1-5), o null si no ha calificado.
   final int? rating;
 
   /// PIN de 4 dígitos que el cliente dicta al mandadero para recibir el
@@ -253,10 +269,14 @@ class ErrandEntity {
   bool get hasBudget => purchaseBudget != null && purchaseBudget! > 0;
 
   /// Total estimado a pagar: tarifa de servicio + presupuesto de compras.
-  double get estimatedTotal => serviceFee + (purchaseBudget ?? 0);
+  double get estimatedTotal =>
+      serviceFee - couponDiscount + (purchaseBudget ?? 0);
 
   /// Total real (si ya se conoce el costo de compra).
-  double get actualTotal => serviceFee + (actualPurchaseCost ?? purchaseBudget ?? 0);
+  double get actualTotal =>
+      serviceFee -
+      couponDiscount +
+      (actualPurchaseCost ?? purchaseBudget ?? 0);
 
   ErrandEntity copyWith({
     String? id,
@@ -279,6 +299,9 @@ class ErrandEntity {
     bool? sinRepartidor,
     double? dropoffLat,
     double? dropoffLng,
+    double? couponDiscount,
+    String? businessId,
+    CancelacionInfo? cancelacion,
     /// Borra la ficha del conductor. Para cuando el servicio vuelve a buscar
     /// porque el conductor lo soltó: con el `??` de siempre, la ficha del que
     /// se fue seguiría en pantalla debajo de «Buscando conductor».
@@ -305,6 +328,9 @@ class ErrandEntity {
         sinRepartidor: sinRepartidor ?? this.sinRepartidor,
         dropoffLat: dropoffLat ?? this.dropoffLat,
         dropoffLng: dropoffLng ?? this.dropoffLng,
+        couponDiscount: couponDiscount ?? this.couponDiscount,
+        businessId: businessId ?? this.businessId,
+        cancelacion: cancelacion ?? this.cancelacion,
       );
 }
 

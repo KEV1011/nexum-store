@@ -1,38 +1,63 @@
 import { describe, expect, it } from 'vitest';
 
-import { motivoParaNoCancelarCliente, SEGUNDOS_GRATIS } from './cancelacion-cliente';
+import {
+  MINUTOS_GRATIS, cancelacionDTO, estadoDeCancelacion, type ServicioACancelar,
+} from './cancelacion-cliente';
 import {
   cobroSugerido, compraDeclarada, esMotivo, mensajeDeSaldo, montoValido, topeDelCaso, valorEnPesos,
 } from './no-recibido';
 
 const T0 = new Date('2026-12-28T15:00:00Z');
-const a = (seg: number) => new Date(T0.getTime() + seg * 1000);
-const pedido = (status: string, tieneRepartidor = false) =>
-  ({ tipo: 'order' as const, status, tieneRepartidor, createdAt: T0 });
-const mandado = (status: string, tieneRepartidor = false) =>
-  ({ tipo: 'errand' as const, status, tieneRepartidor, createdAt: T0 });
+const min = (m: number) => new Date(T0.getTime() + m * 60_000);
+const pedido = (status: string, x: Partial<ServicioACancelar> = {}): ServicioACancelar => ({
+  tipo: 'order', status, tieneRepartidor: false, createdAt: T0, acceptedAt: T0, compra: 20_000, domicilio: 5_000, ...x,
+});
+const mandado = (status: string, x: Partial<ServicioACancelar> = {}): ServicioACancelar => ({
+  tipo: 'errand', status, tieneRepartidor: status !== 'SEARCHING', createdAt: T0, acceptedAt: T0,
+  compra: 20_000, domicilio: 5_000, ...x,
+});
 
 describe('cancelar un pedido o un mandado', () => {
-  it('el primer minuto se puede aunque ya lo hayan aceptado', () => {
-    expect(motivoParaNoCancelarCliente(pedido('PREPARING'), a(SEGUNDOS_GRATIS))).toBeNull();
-    expect(motivoParaNoCancelarCliente(pedido('DRIVER_TO_PICKUP', true), a(30))).toBeNull();
-    expect(motivoParaNoCancelarCliente(mandado('ACCEPTED', true), a(59))).toBeNull();
+  it('gratis hasta 5 minutos después de aceptado, y el reloj dice cuándo se acaba', () => {
+    expect(MINUTOS_GRATIS).toBe(5);
+    expect(estadoDeCancelacion(pedido('PREPARING'), min(5))).toMatchObject({ modo: 'gratis', hasta: min(5) });
+    expect(estadoDeCancelacion(mandado('ACCEPTED'), min(4)).modo).toBe('gratis');
+    // Cuenta desde que lo aceptan, no desde que se pidió.
+    expect(estadoDeCancelacion(pedido('PREPARING', { acceptedAt: min(30) }), min(34)).modo).toBe('gratis');
   });
 
-  it('pasado el minuto, solo si nadie lo aceptó', () => {
-    expect(motivoParaNoCancelarCliente(pedido('PENDING'), a(3600))).toBeNull();
-    expect(motivoParaNoCancelarCliente(mandado('SEARCHING'), a(3600))).toBeNull();
-    expect(motivoParaNoCancelarCliente(pedido('PREPARING'), a(61))).toMatch(/minuto.*local ya lo está preparando.*soporte/);
-    expect(motivoParaNoCancelarCliente(pedido('AT_PICKUP', true), a(61))).toMatch(/repartidor/);
-    expect(motivoParaNoCancelarCliente(mandado('ACCEPTED', true), a(61))).toMatch(/repartidor/);
+  it('mientras nadie lo acepta no corre ningún reloj', () => {
+    expect(estadoDeCancelacion(pedido('PENDING', { acceptedAt: null }), min(60))).toMatchObject({ modo: 'gratis', hasta: null });
+    expect(estadoDeCancelacion(mandado('SEARCHING', { acceptedAt: null }), min(60))).toMatchObject({ modo: 'gratis', hasta: null });
   });
 
-  it('comprado, en camino, entregado o cancelado no se cancela ni en el primer segundo', () => {
-    expect(motivoParaNoCancelarCliente(mandado('SHOPPING', true), a(1))).toMatch(/en camino/);
-    expect(motivoParaNoCancelarCliente(pedido('IN_TRANSIT', true), a(1))).toMatch(/en camino/);
-    expect(motivoParaNoCancelarCliente(pedido('AT_DESTINATION_HUB'), a(1))).toMatch(/en camino/);
-    expect(motivoParaNoCancelarCliente(pedido('DELIVERED', true), a(1))).toMatch(/se entregó/);
-    expect(motivoParaNoCancelarCliente(pedido('CANCELLED'), a(1))).toMatch(/ya estaba cancelado/);
+  it('pasado el tiempo se cancela pagando: la comida, y el domicilio solo si ya hay repartidor', () => {
+    expect(estadoDeCancelacion(pedido('PREPARING'), min(6))).toMatchObject({ modo: 'con_cobro', cobro: 20_000 });
+    expect(estadoDeCancelacion(pedido('DRIVER_TO_PICKUP', { tieneRepartidor: true }), min(6)))
+      .toMatchObject({ modo: 'con_cobro', cobro: 25_000, motivo: expect.stringContaining('$25.000') });
+    // Va en camino al local: todavía no ha comprado, solo se le debe el viaje.
+    expect(estadoDeCancelacion(mandado('ACCEPTED'), min(6))).toMatchObject({ modo: 'con_cobro', cobro: 5_000 });
+  });
+
+  it('si ya está listo o ya están comprando, se cierra antes de los 5 minutos', () => {
+    expect(estadoDeCancelacion(pedido('PREPARING', { listo: true }), min(1)).modo).toBe('con_cobro');
+    expect(estadoDeCancelacion(pedido('AT_PICKUP', { tieneRepartidor: true }), min(1)).modo).toBe('con_cobro');
+    expect(estadoDeCancelacion(mandado('SHOPPING'), min(1))).toMatchObject({ modo: 'con_cobro', cobro: 25_000 });
+    expect(estadoDeCancelacion(pedido('IN_TRANSIT', { tieneRepartidor: true }), min(1))).toMatchObject({ cobro: 25_000 });
+  });
+
+  it('lo que ya lleva algo del cliente, viaja en bus o terminó, no se cancela', () => {
+    expect(estadoDeCancelacion(mandado('ON_THE_WAY', { compra: 0 }), min(1)).modo).toBe('no');
+    expect(estadoDeCancelacion(pedido('AT_DESTINATION_HUB'), min(1)).modo).toBe('no');
+    expect(estadoDeCancelacion(pedido('DELIVERED'), min(1))).toMatchObject({ motivo: expect.stringContaining('se entregó') });
+    expect(estadoDeCancelacion(pedido('CANCELLED'), min(1))).toMatchObject({ motivo: expect.stringContaining('ya estaba cancelado') });
+  });
+
+  it('lo que ve la app sale de la misma regla', () => {
+    expect(cancelacionDTO(pedido('PREPARING'), min(1))).toEqual({
+      modo: 'gratis', minutosGratis: 5, gratisHasta: min(5).toISOString(), cobro: 20_000,
+    });
+    expect(cancelacionDTO(pedido('DELIVERED'), min(1))).toEqual({ modo: 'no', minutosGratis: 5 });
   });
 });
 
@@ -51,6 +76,12 @@ describe('el cliente que no recibió', () => {
   it('se le cobra la compra más el domicilio, y nada si ya había pagado', () => {
     expect(cobroSugerido(caso)).toBe(30_000);
     expect(cobroSugerido({ ...caso, paidOnline: true })).toBe(0);
+  });
+
+  it('al que canceló tarde se le cobra lo que aceptó en la app, ni un peso más', () => {
+    const tarde = { ...caso, reason: 'cancelo_tarde', purchaseDeclared: 40_000 };
+    expect(cobroSugerido(tarde)).toBe(33_000);
+    expect(() => montoValido(45_000, tarde)).toThrow(/33\.000/);
   });
 
   it('un cero de más no pasa', () => {
