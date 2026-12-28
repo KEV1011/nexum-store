@@ -468,14 +468,12 @@ export default function CartaPage({ params }: { params: Promise<{ codigo: string
             </p>
           )}
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/85">
-            {negocio.rating != null ? (
+            {negocio.rating != null && (
               <span className="inline-flex items-center gap-1">
                 <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
                 {negocio.rating.toFixed(1)}
                 <span className="text-white/60">({negocio.ratingCount})</span>
               </span>
-            ) : (
-              <span className="text-white/70">Nuevo</span>
             )}
             {mesa && (
               <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 font-semibold">

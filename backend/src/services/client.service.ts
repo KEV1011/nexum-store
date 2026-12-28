@@ -20,7 +20,7 @@ import {
 } from '../types';
 import { TripStatus, OrderStatus, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { motivoParaNoCancelarCliente } from '../lib/cancelacion-cliente';
+import { CANCELABLES_POR_ADMIN, cancelacionDTO, estadoDeCancelacion, pedidoACancelar } from '../lib/cancelacion-cliente';
 import { domicilioDeTienda } from '../lib/tarifa-domicilio';
 import { nuevaReferencia } from '../lib/referencia';
 import { liberarConductorSiNoTieneMas } from '../lib/liberar-conductor';
@@ -87,7 +87,9 @@ import {
 import { saneaElogios } from '../lib/elogios';
 import { planificar } from '../lib/viaje-programado';
 import { descuentoSellable, totalPasajero } from '../lib/descuento-viaje';
-import { redeemPromo, PromoError } from './promo.service';
+import {
+  canjearEnDomicilio, devolverCupon, ligarCupon, redeemPromo, soltarCanje, PromoError,
+} from './promo.service';
 import { seDespacha } from '../lib/modo-pedido';
 import {
   avisoDeEstado, avisoCancelacionAlConductor,
@@ -145,7 +147,7 @@ const DELIVERY_TRAVEL_MIN = 15;
 const ORDER_ACCEPT_TIMEOUT_MS = 8 * 60 * 1000;
 const pendingOrderTimers = new Map<string, NodeJS.Timeout>();
 
-function clearOrderAcceptTimer(orderId: string): void {
+export function clearOrderAcceptTimer(orderId: string): void {
   const t = pendingOrderTimers.get(orderId);
   if (t) {
     clearTimeout(t);
@@ -163,6 +165,10 @@ export function registerClientSendToDriver(
   fn: (driverId: string, msg: Record<string, unknown>) => void,
 ): void {
   _sendToDriver = fn;
+}
+/** Mensaje al conductor por su socket, para quien no puede importar el WS. */
+export function avisarConductor(driverId: string, msg: Record<string, unknown>): void {
+  _sendToDriver?.(driverId, msg);
 }
 
 // ─── OTP ──────────────────────────────────────────────────────────────────────
@@ -541,8 +547,6 @@ export async function placeClientOrder(
   );
   exigirMayoriaDeEdad(hasAlcohol, dto.mayorDeEdad);
 
-  // Descuento de inventario a prueba de concurrencia, antes de crear el pedido.
-  const salidas = await descontarInventario(aDescontar, { kind: 'VENTA_APP' });
 
   // La promoción de la tienda se resuelve AQUÍ, con la misma función que pinta
   // el banner: si fueran dos cuentas, la pantalla prometería «$6.000 OFF» y la
@@ -557,7 +561,15 @@ export async function placeClientOrder(
     Number.isFinite(dto.deliveryLng) ? dto.deliveryLng : null,
   );
 
-  const order = await prisma.order.create({
+  // El cupón se canjea ANTES de crear: si no sirve, el pedido no sale y el
+  // cliente lee por qué. Crearlo sin el descuento que vio sería cobrarle más
+  // de lo que aceptó.
+  const sinCupon = subtotal - descuentoPromo + envio.envioTotal;
+  const cupon = dto.promoCode?.trim()
+    ? await canjearEnDomicilio(clientId, dto.promoCode, { total: sinCupon, domicilio: envio.deliveryFee })
+    : null;
+
+  const crear = () => prisma.order.create({
     data: {
       orderRef,
       userId: clientId,
@@ -596,7 +608,11 @@ export async function placeClientOrder(
       // intermunicipal se SUMA aparte por la misma razón invertida: es plata de
       // la transportadora, no del repartidor, y mezclarlos descuadraría las dos
       // liquidaciones.
-      total: subtotal - descuentoPromo + envio.envioTotal,
+      // El cupón baja lo que paga el cliente, no lo que gana el repartidor:
+      // `deliveryFee` queda completo y ZIPA pone la diferencia.
+      total: sinCupon - (cupon?.descuento ?? 0),
+      couponCode: cupon?.code ?? null,
+      couponDiscount: cupon?.descuento ?? 0,
       // Un envío a otra ciudad no llega en 30 minutos. La promesa que se enseña
       // es la que declaró el comercio para ESE destino.
       etaMinutes: envio.etaMinutes,
@@ -609,6 +625,18 @@ export async function placeClientOrder(
     },
     include: { lines: true },
   });
+
+  let order: Awaited<ReturnType<typeof crear>>;
+  let salidas: Awaited<ReturnType<typeof descontarInventario>>;
+  try {
+    // Descuento de inventario a prueba de concurrencia, antes de crear el pedido.
+    salidas = await descontarInventario(aDescontar, { kind: 'VENTA_APP' });
+    order = await crear();
+  } catch (err) {
+    if (cupon) await soltarCanje(cupon.redemptionId);
+    throw err;
+  }
+  if (cupon) await ligarCupon(cupon.redemptionId, order.id);
 
   await enlazarConPedido(salidas, order.id);
 
@@ -652,6 +680,8 @@ export async function placeClientOrder(
  */
 export async function restoreOrderStock(orderId: string): Promise<void> {
   await devolverPedido(orderId);
+  // Lo mismo con el cupón: el pedido se cayó sin costo y puede volver a usarlo.
+  await devolverCupon(orderId);
 }
 
 async function autoCancelUnacceptedOrder(orderId: string): Promise<void> {
@@ -1103,12 +1133,13 @@ export async function acceptClientOrder(
 }
 
 /**
- * Cancela un pedido del cliente: gratis durante el primer minuto, y después
- * solo si nadie lo ha aceptado (`lib/cancelacion-cliente`). Si había repartidor
- * asignado, se le avisa por WS (`order_cancelled`) y se libera (ONLINE).
+ * Cancela GRATIS un pedido del cliente, si está a tiempo
+ * (`lib/cancelacion-cliente`). Si había repartidor asignado, se le avisa por WS
+ * (`order_cancelled`) y se libera (ONLINE). Fuera de tiempo se cancela
+ * aceptando el cobro: `cancelarConCobro` en no-recibido.service.
  *
  * Devuelve el MOTIVO si no se pudo, o null si quedó cancelado. `porAdmin` se
- * salta el minuto: es quien desatasca un pedido desde el panel.
+ * salta el reloj: es quien desatasca un pedido desde el panel.
  */
 export async function cancelClientOrder(
   clientId: string,
@@ -1117,9 +1148,9 @@ export async function cancelClientOrder(
 ): Promise<string | null> {
   const order = await prisma.order.findFirst({ where: { id: orderId, userId: clientId } });
   if (!order) return 'Ese pedido no existe.';
-  const s = { tipo: 'order' as const, status: order.status, tieneRepartidor: order.driverId !== null, createdAt: order.createdAt };
-  const motivo = motivoParaNoCancelarCliente(opts.porAdmin ? { ...s, createdAt: new Date() } : s);
-  if (motivo) return motivo;
+  const c = estadoDeCancelacion(pedidoACancelar(order));
+  const pasa = opts.porAdmin ? CANCELABLES_POR_ADMIN.order.includes(order.status) : c.modo === 'gratis';
+  if (!pasa) return c.modo === 'gratis' ? 'Ese pedido ya no se puede cancelar.' : c.motivo;
 
   // Solo si sigue como se leyó: si el local lo aceptó o el repartidor lo
   // recogió en este instante, manda lo que ya pasó.
@@ -1278,12 +1309,14 @@ export { recalcularReputacionConductor };
  */
 export async function recalcularReputacionNegocio(businessId: string): Promise<void> {
   try {
-    const filas = await prisma.order.findMany({
-      where: { businessId, rating: { not: null } },
-      select: { rating: true },
-    });
+    // Las compras cuentan igual que los pedidos: la mayoría de los locales
+    // venden así, y sin ellas no podían tener ni una estrella.
+    const [pedidos, compras] = await Promise.all([
+      prisma.order.findMany({ where: { businessId, rating: { not: null } }, select: { rating: true } }),
+      prisma.errand.findMany({ where: { businessId, rating: { not: null } }, select: { rating: true } }),
+    ]);
     const { rating, ratingCount } = promedioReputacion(
-      filas.map((f) => f.rating as number),
+      [...pedidos, ...compras].map((f) => f.rating as number),
     );
     await prisma.business.update({
       where: { id: businessId },
@@ -1433,6 +1466,8 @@ export async function updateOrderStatusByDriver(
         completedAt: new Date().toISOString(),
       },
       driverId,
+      updated.paymentMethod,
+      updated.couponDiscount,
     );
     await liberarConductorSiNoTieneMas(driverId);
   }
@@ -1636,11 +1671,13 @@ export async function requestClientTrip(clientId: string, dto: RequestClientTrip
   let promoCode: string | null = null;
   let promoDiscount: number | null = null;
   let promoError: string | null = null;
+  let canjeId: string | null = null;
   const codigo = (dto.promoCode ?? '').trim();
   if (codigo && estimatedFare != null && estimatedFare > 0) {
     try {
       const canje = await redeemPromo(clientId, codigo, estimatedFare, 'trip');
       promoCode = canje.code;
+      canjeId = canje.redemptionId;
       promoDiscount = descuentoSellable(canje.discount);
       if (promoDiscount === null) promoCode = null;
     } catch (err) {
@@ -1704,6 +1741,9 @@ export async function requestClientTrip(clientId: string, dto: RequestClientTrip
       declaredAt: declaracion ? new Date() : null,
     },
   });
+
+  // Ligado al viaje: si se cancela o nadie lo toma, el cupón vuelve.
+  if (canjeId) await ligarCupon(canjeId, trip.id).catch(() => undefined);
 
   // Kick off geo-matching asynchronously — does not block the REST response.
   // Un viaje programado NO sale a buscar todavía: lo hará el barrido, con
@@ -1845,6 +1885,7 @@ export async function updateClientTripStatus(
         // El método sellado en el viaje decide si esto le deja saldo a favor
         // o una deuda: en efectivo ya cobró él.
         trip.paymentMethod,
+        updated.promoDiscount,
       );
       // Libre para nuevos viajes — salvo que ya tenga el siguiente aceptado.
       await liberarConductorSiNoTieneMas(trip.driverId);
@@ -1994,6 +2035,7 @@ export async function cancelClientTrip(clientId: string, tripId: string): Promis
     where: { id: tripId },
     data: { status: 'CANCELLED', cancelReason: 'CANCELLED_BY_PASSENGER' },
   });
+  await devolverCupon(tripId);
 
   // Si ya había conductor asignado, se le avisa y se libera (ONLINE) para que no
   // quede con un viaje colgado en ON_TRIP.
@@ -2030,6 +2072,7 @@ export async function handleNoDriversFound(tripId: string): Promise<void> {
     where: { id: tripId },
     data: { status: 'CANCELLED', cancelReason: 'NO_DRIVERS_AVAILABLE' },
   });
+  await devolverCupon(tripId);
   const dto = _toTripDTO(updated, updated.passengerId ?? '');
   _notifyTripListeners(tripId, updated.passengerId ?? '', dto);
 }
@@ -2402,6 +2445,7 @@ type PrismaOrder = {
   hasAlcohol?: boolean;
   id: string; orderRef: string; businessId: string; status: string; subtotal: number;
   promoDiscount?: number | null;
+  couponCode?: string | null; couponDiscount?: number | null; driverId?: string | null;
   deliveryFee: number; intercityFee?: number | null;
   total: number; etaMinutes: number | null; deliveryAddress: string;
   pickupPhotoUrl: string | null; deliveryPhotoUrl: string | null;
@@ -2451,6 +2495,10 @@ function _toSummary(
     // El flete de la encomienda, aparte del domicilio: es lo que le faltaba
     // al recibo del cliente para cuadrar con el total que se cobró.
     intercityFee: o.intercityFee ?? undefined,
+    couponCode: o.couponCode ?? undefined,
+    couponDiscount: o.couponDiscount || undefined,
+    // En la mesa y para llevar no hay cliente con cuenta que cancele aquí.
+    ...(seDespacha(o.mode) ? { cancelacion: cancelacionDTO(pedidoACancelar(o)) } : {}),
     total: o.total,
     llevaLicor: o.hasAlcohol || undefined,
     etaMinutes: o.etaMinutes ?? 30,

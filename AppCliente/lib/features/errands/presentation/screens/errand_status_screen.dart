@@ -7,11 +7,15 @@ import 'package:nexum_client/shared/widgets/driver_info_card.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/shared/widgets/custody_pin_card.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
 import 'package:nexum_client/core/utils/currency_formatter.dart';
-import 'package:nexum_client/features/orders/presentation/widgets/no_se_cancelo.dart';
+import 'package:nexum_client/features/errands/presentation/widgets/calificar_compra.dart';
+import 'package:nexum_client/features/orders/presentation/widgets/compra_por_mandado_card.dart';
+import 'package:nexum_client/shared/models/cancelacion_info.dart';
+import 'package:nexum_client/shared/widgets/cancelar_servicio.dart';
 import 'package:nexum_client/features/errands/domain/entities/errand_entity.dart';
 import 'package:nexum_client/features/errands/presentation/providers/errand_provider.dart';
 import 'package:nexum_client/app/theme/contraste.dart';
@@ -52,16 +56,6 @@ class ErrandStatusScreen extends ConsumerWidget {
             icon: const Icon(Icons.arrow_back_rounded),
             onPressed: () => _handleBack(context, ref, errand),
           ),
-          actions: [
-            if (errand.status.canCancel)
-              TextButton(
-                onPressed: () => _confirmCancel(context, ref),
-                child: const Text(
-                  'Cancelar',
-                  style: TextStyle(color: AppColors.error),
-                ),
-              ),
-          ],
         ),
         body: ListView(
           padding: const EdgeInsets.all(16),
@@ -89,7 +83,8 @@ class ErrandStatusScreen extends ConsumerWidget {
                         context, 'Volvimos a buscar quién lo haga.');
                   }
                 },
-                onCancelar: () => _confirmCancel(context, ref),
+                onCancelar: () =>
+                    _confirmCancel(context, ref, errand.cancelacion),
               ),
               const SizedBox(height: 18),
             ],
@@ -97,6 +92,20 @@ class ErrandStatusScreen extends ConsumerWidget {
             // ── Línea de progreso ────────────────────────────────────────────
             _ProgressTimeline(status: errand.status),
             const SizedBox(height: 18),
+
+            // ── Cancelar, con el reloj a la vista ────────────────────────────
+            // La tarjeta de «nadie lo tomó» ya trae su propio botón.
+            if (errand.isActive &&
+                errand.cancelacion != null &&
+                !errand.sinRepartidor) ...[
+              CancelarServicio(
+                info: errand.cancelacion!,
+                cosa: 'pedido',
+                onCancelar: () =>
+                    _confirmCancel(context, ref, errand.cancelacion),
+              ),
+              const SizedBox(height: 18),
+            ],
 
             // ── Mensajero ────────────────────────────────────────────────────
             if (errand.hasMessenger) ...[
@@ -178,7 +187,21 @@ class ErrandStatusScreen extends ConsumerWidget {
 
             // ── Envío entregado: calificación + cierre ──────────────────────
             if (errand.status == ErrandStatus.delivered) ...[
-              _ErrandRatingSection(errand: errand),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: context.surfaceColor,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: context.outlineColor),
+                ),
+                child: CalificarCompra(
+                  id: errand.id,
+                  deQuien: ResumenMandado.local(errand) ??
+                      errand.messengerName ??
+                      'tu mandado',
+                  puesta: errand.rating,
+                ),
+              ),
               const SizedBox(height: 12),
               SizedBox(
                 height: 52,
@@ -222,113 +245,51 @@ class ErrandStatusScreen extends ConsumerWidget {
     context.go('/home');
   }
 
-  Future<void> _confirmCancel(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('¿Cancelar el envío?'),
-        content: const Text(
-          'Puedes cancelar durante el primer minuto, o mientras ningún '
-          'repartidor lo haya aceptado.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Mantener'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            child: const Text('Cancelar envío'),
-          ),
-        ],
-      ),
+  Future<void> _confirmCancel(
+    BuildContext context,
+    WidgetRef ref,
+    CancelacionInfo? info,
+  ) async {
+    // Solo se sale de la pantalla si el servidor CANCELÓ de verdad.
+    final cancelado = await confirmarCancelacion(
+      context,
+      info: info,
+      cosa: 'pedido',
+      cancelar: (cobro) => ref
+          .read(errandProvider.notifier)
+          .cancelErrand(aceptaCobro: cobro),
     );
-    if (confirmed == true && context.mounted) {
-      // Solo se sale de la pantalla si el servidor CANCELÓ de verdad: irse a
-      // casa con el mandado todavía vivo deja al mandadero en camino y al
-      // cliente sin forma de volver a intentarlo.
-      final error = await ref.read(errandProvider.notifier).cancelErrand();
-      if (!context.mounted) return;
-      if (error != null) {
-        await avisarQueNoSeCancelo(context, error);
-        return;
-      }
-      context.go('/home');
-    }
+    if (cancelado && context.mounted) context.go('/home');
   }
-
 }
 
-// ── Calificación del mensajero (envío entregado) ──────────────────────────────
+/// Trae el mandado de un aviso y sigue a su pantalla, SIN el id: si se quedara
+/// en la ruta, al cerrarlo se volvería a abrir.
+class AbrirMandadoScreen extends ConsumerStatefulWidget {
+  const AbrirMandadoScreen({required this.id, super.key});
 
-class _ErrandRatingSection extends ConsumerStatefulWidget {
-  const _ErrandRatingSection({required this.errand});
-  final ErrandEntity errand;
+  final String id;
 
   @override
-  ConsumerState<_ErrandRatingSection> createState() =>
-      _ErrandRatingSectionState();
+  ConsumerState<AbrirMandadoScreen> createState() => _AbrirMandadoState();
 }
 
-class _ErrandRatingSectionState extends ConsumerState<_ErrandRatingSection> {
-  int _selected = 0;
-
+class _AbrirMandadoState extends ConsumerState<AbrirMandadoScreen> {
   @override
   void initState() {
     super.initState();
-    _selected = widget.errand.rating ?? 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Con otro mandado en curso, ese manda: no se le quita su seguimiento.
+      final otro = ref.read(errandProvider).active;
+      final ok = otro != null ||
+          await ref.read(errandProvider.notifier).seguirMandado(widget.id);
+      if (mounted) context.go(ok ? AppRoutes.errandStatus : AppRoutes.home);
+    });
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.starContainer,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.star.withValues(alpha: 0.4)),
-      ),
-      child: Column(
-        children: [
-          Text(
-            '¡Envío entregado! ¿Cómo estuvo ${widget.errand.messengerName ?? 'el mensajero'}?',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(5, (i) {
-              final filled = i < _selected;
-              return GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _selected = i + 1);
-                  ref.read(errandProvider.notifier).rateActiveErrand(i + 1);
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Icon(
-                    filled ? Icons.star_rounded : Icons.star_outline_rounded,
-                    color: AppColors.star,
-                    size: 36,
-                  ),
-                ),
-              );
-            }),
-          ),
-          if (_selected > 0) ...[
-            const SizedBox(height: 8),
-            Text(
-              '¡Gracias por calificar!',
-              style: TextStyle(color: context.textSecondaryColor, fontSize: 13),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const Scaffold(body: Center(child: CircularProgressIndicator()));
 }
 
 // ── Status header ─────────────────────────────────────────────────────────────
@@ -748,6 +709,11 @@ class _CostCard extends StatelessWidget {
         children: [
           _row(context, 'Servicio del mensajero',
               CurrencyFormatter.format(errand.serviceFee)),
+          if (errand.couponDiscount > 0) ...[
+            const SizedBox(height: 8),
+            _row(context, 'Cupón',
+                '−${CurrencyFormatter.format(errand.couponDiscount)}'),
+          ],
           if (errand.hasBudget) ...[
             const SizedBox(height: 8),
             _row(

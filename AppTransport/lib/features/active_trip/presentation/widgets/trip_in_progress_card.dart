@@ -216,6 +216,18 @@ class TripInProgressCard extends StatelessWidget {
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
+                  // En la puerta es donde se cobra: con un cupón, el número de
+                  // arriba no es lo que hay que pedirle al cliente.
+                  if (trip.request.avisoDePago != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      trip.request.avisoDePago!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: context.textPrimaryColor,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 2),
                   Text(
                     'Tu ganancia se liquida al terminar',

@@ -21,6 +21,8 @@ export function recordCompletedTrip(
   entry: TripEarningEntry,
   driverId?: string,
   metodoPago?: string | null,
+  /** Lo que descontó el cupón de ZIPA: se le abona contra su comisión. */
+  cupon?: number | null,
 ): void {
   // Ya nadie lee la lista en memoria que se alimentaba aquí: las ganancias
   // salen siempre de la BD.
@@ -28,7 +30,7 @@ export function recordCompletedTrip(
 
   const date = todayStart();
   const commission = entry.grossFare - entry.netEarning;
-  const mov = movimientoDeLiquidacion(entry.grossFare, entry.netEarning, metodoPago);
+  const mov = movimientoDeLiquidacion(entry.grossFare, entry.netEarning, metodoPago, cupon ?? 0);
 
   // Upsert daily aggregation (fire-and-forget).
   void prisma.driverEarning.upsert({

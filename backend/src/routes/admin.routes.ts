@@ -1664,7 +1664,7 @@ const PANEL_HTML = `<!DOCTYPE html>
 
     <section id="tab-norecibidos" style="display:none">
       <p style="color:#64748b;font-size:13px;margin:0 0 10px">
-        Pedidos y mandados que el cliente pidió y no recibió. <strong>Cobrar al cliente</strong> le deja un
+        Pedidos y mandados que el cliente pidió y no recibió, o canceló fuera de tiempo. <strong>Cobrar al cliente</strong> le deja un
         saldo y no puede pedir domicilios ni mandados hasta pagarlo. <strong>Reconocerle</strong> al repartidor
         descuenta lo que puso de su comisión, la de hoy y la que venga.
         Llama a los dos antes de decidir.
@@ -2756,7 +2756,7 @@ function loadNoRecibidos() {
         '" data-ref="' + esc(c.ref) + '" data-monto="' + monto + '" data-accion="' + accion +
         '"' + (clase ? '' : ' style="background:#e2e8f0;color:#1e293b"') + ' onclick="accionNoRecibido(this)">' + texto + '</button> ';
       const lugar = c.distanciaM === null || c.distanciaM === undefined
-        ? '<span class="muted">Sin distancia a la entrega</span>'
+        ? (c.canceloTarde ? '<span class="muted">Aceptó pagar ' + money(c.tope) + ' en la app</span>' : '<span class="muted">Sin distancia a la entrega</span>')
         : 'Reportó a <strong>' + (c.distanciaM < 1000 ? c.distanciaM + ' m' : (c.distanciaM / 1000).toFixed(1).replace('.', ',') + ' km') + '</strong> de la entrega';
       const mapa = c.lat !== null && c.lng !== null && c.lat !== undefined
         ? '<br><a href="https://www.google.com/maps?q=' + Number(c.lat) + ',' + Number(c.lng) + '" target="_blank" rel="noopener">Ver dónde estaba</a>' : '';
@@ -2774,15 +2774,17 @@ function loadNoRecibidos() {
       } else {
         cobro = c.estado === 'PAID' ? 'Pagó ' + money(c.debe) : '<span class="muted">No se le cobró</span>';
       }
-      const rep = c.creditoRepartidor === null || c.creditoRepartidor === undefined
-        ? boton('reconocer', 'Reconocerle', 'btn-approve', c.compraDeclarada) + boton('no-reconocer', 'No reconocer', '', 0)
+      const rep = !c.repartidor ? '<span class="muted">No había repartidor</span>' : c.creditoRepartidor === null || c.creditoRepartidor === undefined
+        ? boton('reconocer', 'Reconocerle', 'btn-approve', c.compraDeclarada || c.domicilio) + boton('no-reconocer', 'No reconocer', '', 0)
         : (c.creditoRepartidor > 0 ? 'Se le reconocieron ' + money(c.creditoRepartidor) : '<span class="muted">No se le reconoció</span>');
       return '<tr><td><strong>' + esc(c.ref) + '</strong><br>' + (c.tipo === 'order' ? 'Pedido' : 'Mandado') + ' · ' + esc(c.origen) +
         '<br><span class="muted">' + when(c.fecha) + '</span></td>' +
         '<td><strong>' + esc(c.motivo) + '</strong>' + (c.nota ? '<br>' + esc(c.nota) : '') + '<br>' + lugar + mapa + '</td>' +
         '<td>' + esc(c.cliente.nombre) + '<br><span class="muted">' + esc(c.cliente.telefono || 'sin teléfono') + '</span>' + antes + '</td>' +
-        '<td>' + esc(c.repartidor.nombre) + '<br><span class="muted">' + esc(c.repartidor.telefono) + '</span></td>' +
-        '<td>Dice que puso <strong>' + money(c.compraDeclarada) + '</strong>' +
+        '<td>' + (c.repartidor ? esc(c.repartidor.nombre) + '<br><span class="muted">' + esc(c.repartidor.telefono) + '</span>' : '<span class="muted">Sin repartidor</span>') + '</td>' +
+        '<td>' + (c.faltaCompra
+          ? '<span class="badge badge-REJECTED">El repartidor no ha dicho cuánto puso: llámalo</span>'
+          : 'Dice que puso <strong>' + money(c.compraDeclarada) + '</strong>') +
         (c.compraEsperada > 0 ? '<br><span class="muted">' + (c.tipo === 'order' ? 'El pedido valía ' : 'Autorizado o comprado: ') + money(c.compraEsperada) + '</span>' : '') +
         '<br>Domicilio ' + money(c.domicilio) +
         '<br>' + (c.reciboUrl ? '<a href="' + esc(c.reciboUrl) + '" target="_blank" rel="noopener">Ver foto</a>' : '<span class="muted">Sin foto del recibo</span>') + '</td>' +

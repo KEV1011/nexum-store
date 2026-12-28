@@ -94,6 +94,10 @@ void main() {
         AppRoutes.errandStatus,
       );
       expect(
+        rutaDeNotificacion({'type': 'errand_delivered', 'errandId': 'e1'}),
+        '${AppRoutes.errandStatus}?id=e1',
+      );
+      expect(
         rutaDeNotificacion({'type': 'intercity_update'}),
         AppRoutes.intercityStatus,
       );

@@ -28,16 +28,19 @@ class EnviarPedido {
     bool estudiante = false,
     bool mayorDeEdad = false,
     String? notas,
+    String? cupon,
   }) async {
     final comprar = cart.business?.claimed == false;
     try {
       return await (comprar
-          ? _comprar(cart, entrega, metodo, estudiante, mayorDeEdad, notas)
-          : _pedir(cart, entrega, metodo, estudiante, mayorDeEdad));
+          ? _comprar(
+              cart, entrega, metodo, estudiante, mayorDeEdad, notas, cupon)
+          : _pedir(cart, entrega, metodo, estudiante, mayorDeEdad, cupon));
     } on PedirDirecto {
-      return _pedir(cart, entrega, metodo, estudiante, mayorDeEdad);
+      return _pedir(cart, entrega, metodo, estudiante, mayorDeEdad, cupon);
     } on ComprarPorMandado {
-      return _comprar(cart, entrega, metodo, estudiante, mayorDeEdad, notas);
+      return _comprar(
+          cart, entrega, metodo, estudiante, mayorDeEdad, notas, cupon);
     }
   }
 
@@ -47,6 +50,7 @@ class EnviarPedido {
     MetodoPago metodo,
     bool estudiante,
     bool mayorDeEdad,
+    String? cupon,
   ) async {
     final id = await _ref.read(ordersProvider.notifier).placeOrder(
           cart: cart,
@@ -56,6 +60,7 @@ class EnviarPedido {
           paymentMethod: metodo.valorApi,
           estudianteUP: estudiante,
           mayorDeEdad: mayorDeEdad,
+          promoCode: cupon,
         );
     return (id: id, esCompra: false);
   }
@@ -67,6 +72,7 @@ class EnviarPedido {
     bool estudiante,
     bool mayorDeEdad,
     String? notas,
+    String? cupon,
   ) async {
     final r = await _ref.read(compraApiProvider).comprar(
           businessId: cart.business!.id,
@@ -86,6 +92,7 @@ class EnviarPedido {
           metodoPago: metodo.valorApi,
           estudianteUP: estudiante,
           mayorDeEdad: mayorDeEdad,
+          promoCode: cupon,
         );
     return (id: r.errandId, esCompra: true);
   }

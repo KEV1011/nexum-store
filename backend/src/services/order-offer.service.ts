@@ -1,3 +1,4 @@
+import { notaDeCupon } from '../lib/cupon-domicilio';
 import { prisma } from '../lib/prisma';
 import { NOTA_ESTUDIANTE } from './domicilio-distancia.service';
 import { nombreConTipo } from '../lib/nombre-con-tipo';
@@ -117,7 +118,8 @@ export async function getOrderOfferInfo(orderId: string): Promise<{
         // Tarifa de estudiante UP: el descuento se sostiene con el carnet, y la
         // nota de pago es lo que el repartidor ya lee en la oferta (también en
         // las apps instaladas).
-        const carnet = o.studentRate ? ` · ${NOTA_ESTUDIANTE}` : '';
+        const cupon = notaDeCupon(o.deliveryFee, o.couponDiscount);
+        const carnet = (o.studentRate ? ` · ${NOTA_ESTUDIANTE}` : '') + (cupon ? ` · ${cupon}` : '');
         if (!m) return carnet ? { paymentNote: `Te paga en efectivo${carnet}`, cobraElRepartidor: true } : {};
         return {
           paymentNote: (m.avisoAlConductor ?? 'Te paga en efectivo') + carnet,

@@ -39,7 +39,10 @@ export function quienCobra(metodo: string | null | undefined): QuienCobra {
 export interface MovimientoDeLiquidacion {
   /** Lo que ZIPA retuvo y tendrá que girarle. */
   aFavorDelConductor: number;
-  /** La comisión que él cobró de su mano y nos debe. */
+  /**
+   * La comisión que él cobró de su mano y nos debe. NEGATIVA cuando el cupón
+   * de ZIPA vale más que la comisión: baja lo que deba de otros servicios.
+   */
   deudaDelConductor: number;
 }
 
@@ -53,6 +56,8 @@ export function movimientoDeLiquidacion(
   brutoCobrado: number,
   netoDelConductor: number,
   metodo: string | null | undefined,
+  /** Cupón que pagó ZIPA: el cliente le dio eso de menos al conductor. */
+  cupon = 0,
 ): MovimientoDeLiquidacion {
   const bruto = Math.max(0, Math.round(brutoCobrado));
   const neto = Math.max(0, Math.round(netoDelConductor));
@@ -63,7 +68,9 @@ export function movimientoDeLiquidacion(
     return { aFavorDelConductor: neto, deudaDelConductor: 0 };
   }
   // Cobró él: no le debemos nada de este servicio y nos debe la comisión.
-  return { aFavorDelConductor: 0, deudaDelConductor: comision };
+  // Con cupón recibió menos plata en la mano y se le abona aquí; antes esa
+  // diferencia la perdía él sin que quedara escrita en ninguna parte.
+  return { aFavorDelConductor: 0, deudaDelConductor: comision - Math.max(0, Math.round(cupon)) };
 }
 
 export interface SaldoDelConductor {

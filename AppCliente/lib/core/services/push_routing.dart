@@ -103,8 +103,15 @@ String? rutaDeNotificacion(Map<String, dynamic> data) {
           ? AppRoutes.mesaPedidoPath(codigo, orderId)
           : AppRoutes.pedidosMesa;
 
-    case 'errand_accepted':
+    // Entregado ya no es el mandado activo: sin su id la pantalla no tendría
+    // qué abrir y las estrellas que pide el aviso no saldrían.
     case 'errand_delivered':
+      final id = data['errandId'];
+      return id is String && id.isNotEmpty
+          ? '${AppRoutes.errandStatus}?id=${Uri.encodeQueryComponent(id)}'
+          : AppRoutes.errandStatus;
+
+    case 'errand_accepted':
     case 'errand_cancelled':
     case 'errand_no_driver':
       return AppRoutes.errandStatus;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nexum_client/features/errands/presentation/widgets/calificar_compra.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/adaptive_colors.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
@@ -9,6 +10,7 @@ import 'package:nexum_client/core/utils/currency_formatter.dart';
 import 'package:nexum_client/core/utils/date_formatter.dart';
 import 'package:nexum_client/features/errands/domain/entities/errand_entity.dart';
 import 'package:nexum_client/features/errands/presentation/providers/errand_provider.dart';
+import 'package:nexum_client/features/orders/presentation/providers/compras_por_mandado_provider.dart';
 
 /// Lo que «Mis pedidos» dice de un mandado, sacado de su descripción.
 ///
@@ -31,6 +33,12 @@ class ResumenMandado {
     final productos =
         lineas.where((l) => l.trimLeft().startsWith('•')).length;
     return ResumenMandado(titulo: m.group(1)!.trim(), productos: productos);
+  }
+
+  /// El local donde se compró, o null si no salió de una carta.
+  static String? local(ErrandEntity e) {
+    final r = ResumenMandado.de(e);
+    return r.productos == null ? null : r.titulo;
   }
 
   /// El nombre del local, o «Mandado · Mercado» si no es una compra a un local.
@@ -124,6 +132,21 @@ class CompraPorMandadoCard extends ConsumerWidget {
                       ),
                     ),
                   ),
+                  if (mandado.status == ErrandStatus.delivered &&
+                      mandado.rating == null &&
+                      resumen.productos != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Text(
+                        'Calificar',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: context.primaryTextColor,
+                        ),
+                      ),
+                    ),
                   if (total != null)
                     Text(
                       total,
@@ -164,7 +187,10 @@ class CompraPorMandadoCard extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _DetalleMandado(mandado: mandado),
+      builder: (_) => _DetalleMandado(
+        mandado: mandado,
+        alCalificar: () => ref.invalidate(comprasPorMandadoProvider),
+      ),
     );
   }
 }
@@ -210,9 +236,10 @@ class _Estado extends StatelessWidget {
 
 /// El detalle de un mandado terminado: lo que se pidió, a dónde y cuánto.
 class _DetalleMandado extends StatelessWidget {
-  const _DetalleMandado({required this.mandado});
+  const _DetalleMandado({required this.mandado, this.alCalificar});
 
   final ErrandEntity mandado;
+  final VoidCallback? alCalificar;
 
   @override
   Widget build(BuildContext context) {
@@ -296,12 +323,29 @@ class _DetalleMandado extends StatelessWidget {
                 CurrencyFormatter.format(mandado.actualPurchaseCost!),
               ),
             fila('Domicilio', CurrencyFormatter.format(mandado.serviceFee)),
+            if (mandado.couponDiscount > 0)
+              fila(
+                'Cupón',
+                '−${CurrencyFormatter.format(mandado.couponDiscount)}',
+              ),
             if (mandado.actualPurchaseCost != null)
               fila('Total', CurrencyFormatter.format(mandado.actualTotal),
                   fuerte: true),
             if (mandado.messengerName != null) ...[
               const SizedBox(height: AppConstants.spacingS),
               Text('Lo llevó ${mandado.messengerName}', style: estilo2),
+            ],
+            // La nota de una compra le llega al local: es lo que le arma sus
+            // estrellas, y la mayoría de los locales venden así.
+            if (mandado.status == ErrandStatus.delivered &&
+                ResumenMandado.local(mandado) != null) ...[
+              const Divider(height: AppConstants.spacingL),
+              CalificarCompra(
+                id: mandado.id,
+                deQuien: resumen.titulo,
+                puesta: mandado.rating,
+                alCalificar: alCalificar,
+              ),
             ],
           ],
         ),

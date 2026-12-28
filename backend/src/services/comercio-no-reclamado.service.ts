@@ -64,6 +64,8 @@ export interface ComprarEnComercioDTO {
   estudianteUP?: boolean;
   /** Declaró ser mayor de 18 (si la compra lleva licor). */
   mayorDeEdad?: boolean;
+  /** Cupón de ZIPA: baja solo el domicilio. */
+  promoCode?: string;
 }
 
 /**
@@ -241,7 +243,9 @@ export async function comprarEnComercio(
     purchaseBudget: presupuesto,
     ...(notas ? { notes: notas } : {}),
     ...(pago.metodo ? { paymentMethod: pago.metodo } : {}),
+    ...(dto.promoCode ? { promoCode: dto.promoCode } : {}),
   }, {
+    businessId: negocio.id,
     // Para el cliente es un domicilio de un restaurante, igual que un pedido
     // normal: cuesta lo mismo, no lo de un mandado.
     serviceFee: domicilio ? domicilio.total : domicilioDeTienda(negocio.deliveryFee),

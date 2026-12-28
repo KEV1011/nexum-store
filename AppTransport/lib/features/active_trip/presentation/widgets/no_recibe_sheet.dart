@@ -11,19 +11,31 @@ import 'package:nexum_driver/shared/services/no_recibido.dart';
 /// motivo si falló: la hoja se queda abierta con lo escrito para reintentar.
 /// Se cierra con `true` cuando quedó reportado.
 class NoRecibeSheet extends StatefulWidget {
-  const NoRecibeSheet({required this.enviar, super.key});
+  const NoRecibeSheet({
+    required this.enviar,
+    this.canceloElCliente = false,
+    super.key,
+  });
 
   final Future<String?> Function(ReporteNoRecibe) enviar;
+
+  /// El cliente canceló a media compra: solo falta saber cuánto alcanzó a
+  /// poner el repartidor. El motivo ya lo tiene el servidor.
+  final bool canceloElCliente;
 
   static Future<bool?> show(
     BuildContext context, {
     required Future<String?> Function(ReporteNoRecibe) enviar,
+    bool canceloElCliente = false,
   }) =>
       showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => NoRecibeSheet(enviar: enviar),
+        builder: (_) => NoRecibeSheet(
+          enviar: enviar,
+          canceloElCliente: canceloElCliente,
+        ),
       );
 
   @override
@@ -45,7 +57,10 @@ class _NoRecibeSheetState extends State<NoRecibeSheet> {
   }
 
   int? get _valor => pesosEscritos(_compra.text);
-  bool get _listo => _motivo != null && _valor != null && !_enviando;
+  bool get _listo =>
+      (widget.canceloElCliente || _motivo != null) &&
+      _valor != null &&
+      !_enviando;
 
   Future<void> _foto() async {
     try {
@@ -64,7 +79,7 @@ class _NoRecibeSheetState extends State<NoRecibeSheet> {
     setState(() => _enviando = true);
     final error = await widget.enviar(
       ReporteNoRecibe(
-        motivo: _motivo!,
+        motivo: _motivo,
         compra: _valor!,
         nota: _nota.text,
         reciboPath: _recibo,
@@ -91,7 +106,9 @@ class _NoRecibeSheetState extends State<NoRecibeSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'El cliente no recibe',
+              widget.canceloElCliente
+                  ? 'El cliente canceló'
+                  : 'El cliente no recibe',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
@@ -100,12 +117,16 @@ class _NoRecibeSheetState extends State<NoRecibeSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Antes llámalo y espéralo unos minutos. Al reportarlo el servicio '
-              'se cierra y ZIPA lo revisa.',
+              widget.canceloElCliente
+                  ? 'Si aún no has pagado, no compres. Si ya pagaste, dinos '
+                      'cuánto y guarda el recibo: ZIPA lo revisa.'
+                  : 'Antes llámalo y espéralo unos minutos. Al reportarlo el '
+                      'servicio se cierra y ZIPA lo revisa.',
               style: suave,
             ),
             const SizedBox(height: 14),
-            for (final m in MotivoNoRecibe.values)
+            if (!widget.canceloElCliente)
+              for (final m in MotivoNoRecibe.values)
               Semantics(
                 selected: _motivo == m,
                 button: true,
@@ -183,7 +204,13 @@ class _NoRecibeSheetState extends State<NoRecibeSheet> {
                 foregroundColor: colorDeTextoSobre(AppColors.error),
                 minimumSize: const Size.fromHeight(52),
               ),
-              child: Text(_enviando ? 'Enviando…' : 'Reportar y cerrar'),
+              child: Text(
+                _enviando
+                    ? 'Enviando…'
+                    : widget.canceloElCliente
+                        ? 'Enviar'
+                        : 'Reportar y cerrar',
+              ),
             ),
           ],
         ),

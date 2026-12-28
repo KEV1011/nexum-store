@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nexum_client/shared/models/cancelacion_info.dart';
 import 'package:nexum_client/core/network/api_client.dart';
 import 'package:nexum_client/core/utils/lista_json.dart';
 import 'package:nexum_client/features/cart/data/compra_api.dart';
@@ -166,6 +167,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     bool estudianteUP = false,
     /// Declaró ser mayor de 18: solo se pregunta si el carrito lleva licor.
     bool mayorDeEdad = false,
+    /// Cupón de ZIPA: baja el domicilio y lo valida el servidor al crear.
+    String? promoCode,
   }) async {
     final business = cart.business!;
 
@@ -188,6 +191,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
           if (paymentMethod != null) 'paymentMethod': paymentMethod,
           if (estudianteUP) 'estudianteUP': true,
           if (mayorDeEdad) 'mayorDeEdad': true,
+          if (promoCode != null) 'promoCode': promoCode,
           'items': cart.items
               .map(
                 (item) => {
@@ -317,6 +321,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         deliveryAddress: payload['deliveryAddress'] as String?,
         deliveryFee: (payload['deliveryFee'] as num?)?.toDouble(),
         totalCobrado: (payload['total'] as num?)?.toDouble(),
+        cancelacion: CancelacionInfo.fromJson(payload['cancelacion']),
         deliveryLat: (payload['deliveryLat'] as num?)?.toDouble() ?? order.deliveryLat,
         deliveryLng: (payload['deliveryLng'] as num?)?.toDouble() ?? order.deliveryLng,
         driverLat: (payload['driverLat'] as num?)?.toDouble() ?? order.driverLat,
@@ -396,18 +401,28 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   /// Se espera la respuesta: antes se pintaba «cancelado» primero y el «no»
   /// se tragaba, así que el cliente se iba creyendo que canceló y el
   /// repartidor llegaba con la comida pagada.
-  Future<String?> cancelOrder(String id) async {
+  ///
+  /// [aceptaCobro]: lo que la persona vio que debería pagar por cancelar fuera
+  /// de tiempo. Null = solo si todavía es gratis.
+  Future<ResultadoCancelar> cancelOrder(String id, {double? aceptaCobro}) async {
     try {
       await _dio.post<Map<String, dynamic>>(
         '/client/orders/$id/cancel',
-        data: {'esperaRespuesta': true},
+        data: {
+          'esperaRespuesta': true,
+          if (aceptaCobro != null) 'aceptaCobro': aceptaCobro,
+        },
       );
     } on DioException catch (e) {
       final data = e.response?.data;
       final motivo = data is Map ? data['error'] : null;
-      return motivo is String && motivo.isNotEmpty
-          ? motivo
-          : 'No pudimos cancelarlo. Revisa tu conexión: tu pedido sigue en pie.';
+      final cobro = data is Map ? data['cobro'] : null;
+      return ResultadoCancelar.no(
+        motivo is String && motivo.isNotEmpty
+            ? motivo
+            : 'No pudimos cancelarlo. Revisa tu conexión: tu pedido sigue en pie.',
+        cobro: cobro is num ? cobro.toDouble() : null,
+      );
     }
     for (final t in _timers[id] ?? <Timer>[]) {
       t.cancel();
@@ -417,7 +432,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     if (mounted) {
       _updateOrder(id, (o) => o.copyWith(status: CustomerOrderStatus.cancelled));
     }
-    return null;
+    return const ResultadoCancelar.ok();
   }
 
   // ── recogerEnTaquilla ──────────────────────────────────────────────────────

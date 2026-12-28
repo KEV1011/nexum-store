@@ -200,7 +200,7 @@ export function modoDeCobro(): ModoCobro { return modoCobro(); }
 /** Conductores con comisión por pagar (de días anteriores), de mayor a menor. */
 export async function listarDeudores(): Promise<DeudorDTO[]> {
   const conDeuda = await prisma.driverEarning.groupBy({
-    by: ['driverId'], where: { driverOwes: { gt: 0 } }, _sum: { driverOwes: true },
+    by: ['driverId'], where: { driverOwes: { not: 0 } }, _sum: { driverOwes: true },
   });
   const salida: DeudorDTO[] = [];
   for (const g of conDeuda) {

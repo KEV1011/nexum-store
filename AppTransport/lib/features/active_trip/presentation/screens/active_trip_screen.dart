@@ -195,6 +195,12 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
               DriverWsService().errandCancellations.listen((errandId) {
             if (!mounted) return;
             if (errandId == trip.request.id) {
+              // Estaba comprando: antes de salir dice cuánto alcanzó a poner,
+              // que es lo que ZIPA necesita para respondérselo.
+              if (DriverWsService().comprasPorDecir.remove(errandId)) {
+                _preguntarCompra(trip.request).ignore();
+                return;
+              }
               AppSnackbar.showInfo(context, 'El cliente canceló el mandado.');
               _handleCancelled();
             }
@@ -1926,6 +1932,26 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
         return false;
       }
     }
+  }
+
+  Future<void> _preguntarCompra(TripRequestEntity r) async {
+    final hecho = await NoRecibeSheet.show(
+      context,
+      canceloElCliente: true,
+      enviar: (reporte) => reportarNoRecibe(
+        servicioId: r.id,
+        esPedido: false,
+        reporte: reporte,
+      ),
+    );
+    if (!mounted) return;
+    if (hecho ?? false) {
+      AppSnackbar.showSuccess(context, 'Listo. ZIPA lo revisa.');
+    } else {
+      AppSnackbar.showInfo(context, 'El cliente canceló el mandado.');
+    }
+    _finishing = true;
+    _handleCancelled();
   }
 
   /// Llegó con la compra pagada y nadie la recibe: se le dice a ZIPA y el

@@ -100,7 +100,9 @@ class FilaComercio extends StatelessWidget {
                           if (abierto)
                             Flexible(
                               child: Text(
-                                ' · ${comercio.category.label}',
+                                comercio.ratingCount > 0
+                                    ? ' · ${comercio.category.label}'
+                                    : comercio.category.label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -110,7 +112,8 @@ class FilaComercio extends StatelessWidget {
                               ),
                             ),
                           if (!abierto) ...[
-                            const SizedBox(width: 8),
+                            if (comercio.ratingCount > 0)
+                              const SizedBox(width: 8),
                             Flexible(
                               child: _Insignia(
                                 abierto: false,
@@ -184,7 +187,7 @@ class _SinFoto extends StatelessWidget {
   }
 }
 
-/// La nota del local, o «Nuevo» si nadie lo ha calificado.
+/// La nota del local. Sin votos no se dibuja nada.
 ///
 /// Sin votos NO se pinta un número: un 0 o unas estrellas vacías se leen como
 /// una mala nota, y es otra cosa — todavía nadie opinó. El conteo va al lado
@@ -198,14 +201,7 @@ class _Nota extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (rating == null || votos == 0) {
-      return Text(
-        'Nuevo',
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: context.zMarcaTexto,
-        ),
-      );
+      return const SizedBox.shrink();
     }
     return Row(
       mainAxisSize: MainAxisSize.min,

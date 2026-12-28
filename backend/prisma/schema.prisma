@@ -140,6 +140,8 @@ model PromoRedemption {
   context      String
   amountBefore Float
   discount     Float
+  /// El pedido o mandado donde se usó. Si se cancela sin costo, el cupón vuelve.
+  serviceId    String?
   createdAt    DateTime @default(now())
 
   promoCode PromoCode @relation(fields: [promoCodeId], references: [id])
@@ -147,6 +149,7 @@ model PromoRedemption {
 
   @@index([promoCodeId])
   @@index([userId])
+  @@index([serviceId])
   @@map("promo_redemptions")
 }
 
@@ -970,6 +973,9 @@ model Order {
   /// puede reescribir lo que se cobró hoy.
   promoDiscount    Float?
   deliveryFee      Float
+  /// Cupón de ZIPA: baja SOLO el domicilio (`lib/cupon-domicilio`). Sellado.
+  couponCode       String?
+  couponDiscount   Int       @default(0)
   total            Float
   etaMinutes       Int?
   // Tiempo de preparación (min) que el restaurante fija al aceptar el pedido.
@@ -1672,6 +1678,14 @@ model Errand {
   dropoffLat       Float?
   dropoffLng       Float?
   serviceFee       Float          @default(6000)
+  /// Cupón de ZIPA: baja SOLO el servicio (`lib/cupon-domicilio`). Sellado.
+  couponCode       String?
+  couponDiscount   Int            @default(0)
+  /// El local al que se le compró, si salió de su carta. Sin esto la nota del
+  /// cliente no tenía a quién llegarle.
+  businessId       String?
+  rating           Int?
+  ratingComment    String?
   purchaseBudget   Float?
   /// Con qué le paga el cliente al repartidor al entregar (catálogo de `lib/metodos-pago.ts`).
   /// Nunca `en_linea`: el total de una compra sale del recibo y no se conoce al pedir.
@@ -1733,6 +1747,7 @@ model Errand {
   @@index([userId])
   @@index([driverId])
   @@index([operatorId])
+  @@index([businessId])
   @@index([status])
   @@map("errands")
 }
@@ -2093,7 +2108,7 @@ model EmergencyEvent {
   createdAt DateTime      @default(now())
 
   user   User?   @relation(fields: [userId], references: [id])
-  driver Driver? @relation(fields: [driverId], references: [id])
+  driver Driver? @relation(fields: [driverId], references: [id], onDelete: Restrict)
 
   @@index([userId])
   @@index([driverId])
@@ -3208,12 +3223,15 @@ model ServicioNoRecibido {
   /// El local, o de dónde se recogía.
   origen           String
   userId           String
-  driverId         String
-  /// 'no_contesta' | 'no_lo_quiso' | 'direccion'
+  /// Null si el cliente canceló tarde antes de que hubiera repartidor.
+  driverId         String?
+  /// 'no_contesta' | 'no_lo_quiso' | 'direccion' | 'cancelo_tarde'
   reason           String
   note             String?
   /// Lo que el repartidor dice que puso en el local.
   purchaseDeclared Int
+  /// El cliente canceló y el repartidor todavía no ha dicho si alcanzó a comprar.
+  purchasePending  Boolean          @default(false)
   /// Lo que sabíamos nosotros que costaba (0 = no lo sabíamos).
   purchaseExpected Int              @default(0)
   deliveryFee      Int
@@ -3239,7 +3257,7 @@ model ServicioNoRecibido {
   driverCreditBy   String?
   createdAt        DateTime         @default(now())
 
-  driver Driver @relation(fields: [driverId], references: [id])
+  driver Driver? @relation(fields: [driverId], references: [id], onDelete: Restrict)
 
   @@unique([kind, serviceId])
   @@index([userId, status])

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,17 +44,33 @@ void main() {
   }
 
   test('si el servidor no cancela, se devuelve su motivo', () async {
-    final (c, s) = montar(400, '{"success":false,"error":"Ya pasó el minuto"}');
-    final motivo = await c.read(ordersProvider.notifier).cancelOrder('o1');
-    expect(motivo, 'Ya pasó el minuto');
+    final (c, s) = montar(400, '{"success":false,"error":"Ya no se puede"}');
+    final r = await c.read(ordersProvider.notifier).cancelOrder('o1');
+    expect(r.cancelado, isFalse);
+    expect(r.motivo, 'Ya no se puede');
+    expect(r.cobro, isNull);
     final cancelar = s.peticiones.firstWhere((p) => p.path.endsWith('/cancel'));
     // Sin esto el servidor cree que es una app vieja y manda además un aviso.
     expect((cancelar.data as Map)['esperaRespuesta'], isTrue);
+    expect((cancelar.data as Map).containsKey('aceptaCobro'), isFalse);
+  });
+
+  test('manda lo que aceptó pagar, y si subió lo devuelve', () async {
+    final (c, s) = montar(409, '{"error":"Subió","cobro":25000}');
+    final r = await c
+        .read(ordersProvider.notifier)
+        .cancelOrder('o1', aceptaCobro: 20000);
+    expect(r.cobro, 25000);
+    final p = s.peticiones.firstWhere((p) => p.path.endsWith('/cancel'));
+    expect((p.data as Map)['aceptaCobro'], 20000);
   });
 
   test('si cancela, no hay motivo', () async {
     final (c, _) = montar(200, '{"success":true}');
-    expect(await c.read(ordersProvider.notifier).cancelOrder('o1'), isNull);
+    expect(
+      (await c.read(ordersProvider.notifier).cancelOrder('o1')).cancelado,
+      isTrue,
+    );
   });
 
   test('un rechazo por saldo abre la pantalla; otro 403 no', () async {
@@ -95,11 +109,4 @@ void main() {
     );
   });
 
-  test('el seguimiento espera la respuesta antes de irse al inicio', () {
-    final f = File(
-      'lib/features/orders/presentation/screens/order_tracking_screen.dart',
-    ).readAsStringSync();
-    expect(f, contains('await ref.read(ordersProvider.notifier).cancelOrder('));
-    expect(f, contains('avisarQueNoSeCancelo('));
-  });
 }

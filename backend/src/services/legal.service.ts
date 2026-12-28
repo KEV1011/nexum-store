@@ -78,8 +78,11 @@ irrenunciables del consumidor bajo la ley colombiana.
 6. TARIFAS Y PAGOS. Las tarifas se informan antes de confirmar cada servicio.
 Los pagos en línea se procesan a través de pasarelas certificadas; ZIPA no
 almacena datos de tarjetas. Un domicilio o un mandado se puede cancelar sin
-costo durante el primer minuto después de pedirlo y, pasado ese tiempo, mientras
-ningún local ni repartidor lo haya aceptado. Si el usuario no recibe lo que
+costo mientras ningún local ni repartidor lo haya aceptado, y hasta cinco
+minutos después de que lo acepten si la comida no está lista ni el repartidor ha
+llegado al local. Pasado ese tiempo, el usuario puede cancelar pagando lo que ya
+se preparó, se compró o se recorrió: la aplicación le muestra el valor máximo
+antes de confirmar y ZIPA lo revisa antes de cobrarlo. Si el usuario no recibe lo que
 pidió —no contesta, no lo acepta o dio mal la dirección— cuando el repartidor
 ya lo compró o lo recogió, ZIPA revisará el caso y podrá cobrarle el valor de la
 compra y del domicilio. Mientras ese saldo esté pendiente no podrá pedir nuevos

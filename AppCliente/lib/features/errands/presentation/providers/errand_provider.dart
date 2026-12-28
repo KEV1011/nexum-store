@@ -1,3 +1,4 @@
+import 'package:nexum_client/shared/models/cancelacion_info.dart';
 import 'package:nexum_client/shared/models/driver_card_info.dart';
 import 'dart:async';
 
@@ -139,6 +140,8 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
       dropoffLat: (dto['dropoffLat'] as num?)?.toDouble(),
       dropoffLng: (dto['dropoffLng'] as num?)?.toDouble(),
       serviceFee: (dto['serviceFee'] as num?)?.toDouble(),
+      couponDiscount: (dto['couponDiscount'] as num?)?.toDouble(),
+      cancelacion: CancelacionInfo.fromJson(dto['cancelacion']),
     );
 
     if (status == ErrandStatus.delivered) {
@@ -258,6 +261,7 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
     double? dropoffLat,
     double? dropoffLng,
     String? paymentMethod,
+    String? promoCode,
   }) async {
     state = state.copyWith(active: errand, isLoading: true);
 
@@ -294,6 +298,7 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
           // servidor cobra lo cotizado (a las apps viejas, el mínimo).
           'cotizado': true,
           if (paymentMethod != null) 'paymentMethod': paymentMethod,
+          if (promoCode != null) 'promoCode': promoCode,
         },
       );
 
@@ -312,6 +317,8 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
         status: ErrandStatus.searching,
         deliveryPin: data['deliveryPin'] as String?,
         serviceFee: servicio is num ? servicio.toDouble() : null,
+        couponDiscount: (data['couponDiscount'] as num?)?.toDouble(),
+        cancelacion: CancelacionInfo.fromJson(data['cancelacion']),
       );
       state = state.copyWith(active: serverErrand, isLoading: false);
 
@@ -373,11 +380,23 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
     _clearTimers();
   }
 
-  /// Calificación local del mensajero (1-5). Se guarda en el mandado activo.
-  void rateActiveErrand(int stars) {
+  /// Califica un mandado entregado. La nota le llega al LOCAL donde se compró:
+  /// antes se quedaba en este teléfono. Devuelve el motivo si no se guardó.
+  Future<String?> calificar(String id, int stars) async {
+    try {
+      await _dio.post<void>('/client/errands/$id/rate', data: {'stars': stars});
+    } on DioException catch (e) {
+      final d = e.response?.data;
+      final motivo = d is Map ? d['error'] : null;
+      return motivo is String && motivo.isNotEmpty
+          ? motivo
+          : 'No se guardó tu calificación. Revisa tu conexión.';
+    }
     final current = state.active;
-    if (current == null) return;
-    state = state.copyWith(active: current.copyWith(rating: stars));
+    if (mounted && current?.id == id) {
+      state = state.copyWith(active: current!.copyWith(rating: stars));
+    }
+    return null;
   }
 
   /// Cierra la tarjeta del envío entregado: lo archiva en el historial y limpia
@@ -398,42 +417,48 @@ class ErrandNotifier extends StateNotifier<ErrandState> {
   /// a cancelado y, si la petición fallaba, el mandado seguía vivo en el
   /// servidor con el mandadero en camino. El cliente lo veía cancelado y ya no
   /// había forma de reintentar — `_activeServerId` se había puesto a null.
-  Future<String?> cancelErrand() async {
-    _clearTimers();
+  ///
+  /// [aceptaCobro]: ver `OrdersNotifier.cancelOrder`.
+  Future<ResultadoCancelar> cancelErrand({double? aceptaCobro}) async {
     final current = state.active;
-    if (current == null) return null;
-
+    if (current == null) return const ResultadoCancelar.ok();
     final serverId = _activeServerId;
-    _activeServerId = null;
 
-    // Update local state immediately.
-    final cancelled = current.copyWith(status: ErrandStatus.cancelled);
-    state = state.copyWith(
-      clearActive: true,
-      past: [cancelled, ...state.past],
-    );
-
+    // Primero el servidor: el mandado sigue en pantalla y con su seguimiento
+    // vivo hasta que de verdad quede cancelado.
     if (serverId != null) {
       try {
-        await _dio.post<void>('/client/errands/$serverId/cancel');
-      } catch (e) {
-        // El servidor NO canceló: se deshace el cambio local para que la
-        // pantalla siga mostrando el mandado activo, que es la verdad.
-        _activeServerId = serverId;
-        state = state.copyWith(
-          active: current,
-          past: state.past.where((x) => x.id != cancelled.id).toList(),
+        await _dio.post<void>(
+          '/client/errands/$serverId/cancel',
+          data: {if (aceptaCobro != null) 'aceptaCobro': aceptaCobro},
         );
-        return e is DioException
-            ? (e.response?.data is Map
-                    ? (e.response!.data as Map)['error'] as String?
-                    : null) ??
-                'No pudimos cancelar el mandado. Revisa tu conexión e inténtalo de nuevo.'
-            : 'No pudimos cancelar el mandado. Inténtalo de nuevo.';
+      } on DioException catch (e) {
+        final d = e.response?.data;
+        final motivo = d is Map ? d['error'] : null;
+        final cobro = d is Map ? d['cobro'] : null;
+        return ResultadoCancelar.no(
+          motivo is String && motivo.isNotEmpty
+              ? motivo
+              : 'No pudimos cancelar el mandado. Revisa tu conexión e '
+                  'inténtalo de nuevo.',
+          cobro: cobro is num ? cobro.toDouble() : null,
+        );
       }
       _wsService.unsubscribeErrand(serverId);
     }
-    return null;
+    _clearTimers();
+    _activeServerId = null;
+    // El aviso por WebSocket pudo llegar antes y haberlo archivado ya.
+    if (mounted && state.active?.id == current.id) {
+      state = state.copyWith(
+        clearActive: true,
+        past: [
+          current.copyWith(status: ErrandStatus.cancelled),
+          ...state.past,
+        ],
+      );
+    }
+    return const ResultadoCancelar.ok();
   }
 
   // ── Polling REST (fallback sin WS) ─────────────────────────────────────────

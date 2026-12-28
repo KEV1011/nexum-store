@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nexum_client/features/payments/presentation/widgets/cupon_de_domicilio.dart';
+import 'package:nexum_client/shared/widgets/cancelar_servicio.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
 import 'package:nexum_client/core/services/geo_service.dart';
 import 'package:nexum_client/shared/widgets/address_autocomplete_field.dart';
@@ -58,6 +60,7 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
   List<ItemDeCompra> _lista = const [];
   SiNoHay _siNoHay = SiNoHay.llamar;
   bool _isSubmitting = false;
+  CuponAplicado? _cupon;
 
   double get _budget {
     final cleaned = _budgetCtrl.text.replaceAll(RegExp(r'[^\d]'), '');
@@ -73,8 +76,11 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
   Timer? _espera;
 
   double get _servicioMostrado => _servicio ?? _kBaseServiceFee;
+  double get _descuento => _cupon?.descuento ?? 0;
   double get _estimatedTotal =>
-      _servicioMostrado + (_category.usuallyBuys ? _budget : 0);
+      _servicioMostrado -
+      _descuento +
+      (_category.usuallyBuys ? _budget : 0);
 
   String get _recogidaTexto => _pickupCtrl.text.trim().isEmpty
       ? 'A criterio del mensajero'
@@ -200,6 +206,7 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
             dropoffLat: _dropoffPlace?.lat,
             dropoffLng: _dropoffPlace?.lng,
             paymentMethod: _pago(ref.read(metodoPagoEfectivoProvider)).valorApi,
+            promoCode: _cupon?.codigo,
           );
     } catch (e) {
       if (!mounted) return;
@@ -455,6 +462,12 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                       const SizedBox(height: 22),
                       const _Titulo('¿Cómo le pagas?'),
                       _FilaPago(metodo: pago, onTap: () => _elegirPago(pago)),
+                      const SizedBox(height: 10),
+                      CuponDeDomicilio(
+                        domicilio: _servicio,
+                        total: _estimatedTotal + _descuento,
+                        onCambio: (c) => setState(() => _cupon = c),
+                      ),
                       const SizedBox(height: 22),
                       TextField(
                         controller: _notesCtrl,
@@ -466,6 +479,8 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                           hintText: 'Ej: timbre dañado, llamar al llegar',
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      const AvisoCancelarAntes(),
                     ],
                   ),
                 ),
@@ -486,6 +501,11 @@ class _ErrandBookingScreenState extends ConsumerState<ErrandBookingScreen> {
                   value: CurrencyFormatter.format(_budget),
                 ),
               ],
+              if (_descuento > 0)
+                _CostRow(
+                  label: 'Cupón',
+                  value: '−${CurrencyFormatter.format(_descuento)}',
+                ),
             ],
             total: _CostRow(
               label: compra && _budget > 0 ? 'Pagas máximo' : 'Servicio',

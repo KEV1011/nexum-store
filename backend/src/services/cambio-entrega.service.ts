@@ -42,6 +42,8 @@ interface Servicio {
   status: string;
   driverId: string | null;
   domicilio: number;
+  /** Lo que ya descontó el cupón de ZIPA. */
+  cupon: number;
   /** Un punto de la ciudad donde ya está este pedido, para no sacarlo de ella. */
   aqui: { lat: number; lng: number } | null;
   precioEn: (p: { lat: number; lng: number }) => Promise<number>;
@@ -61,6 +63,7 @@ async function _cargar(tipo: TipoEntrega, id: string, clientId: string): Promise
       status: o.status,
       driverId: o.driverId,
       domicilio: o.deliveryFee,
+      cupon: o.couponDiscount,
       aqui: puntoValido(o.deliveryLat, o.deliveryLng) ?? puntoValido(o.business.lat, o.business.lng),
       precioEn: async (p) => {
         const q = await cotizarEnvio(
@@ -81,6 +84,7 @@ async function _cargar(tipo: TipoEntrega, id: string, clientId: string): Promise
     status: e.status,
     driverId: e.driverId,
     domicilio: e.serviceFee,
+    cupon: e.couponDiscount,
     aqui: puntoValido(e.dropoffLat, e.dropoffLng) ?? puntoValido(e.pickupLat, e.pickupLng),
     precioEn: async (p) => {
       if (!domicilioPorDistancia()) return e.serviceFee;
@@ -112,7 +116,11 @@ async function _cotizar(
   if (!ciudad || ciudad !== ciudadActual) {
     throw new CambioEntregaError('Esa dirección queda fuera de la ciudad donde te podemos entregar.');
   }
-  const nuevo = domicilioTrasCambio(s.domicilio, await s.precioEn(entrega), s.driverId != null);
+  // Nunca por debajo del cupón ya aplicado: el descuento es del domicilio y si
+  // este bajara más, saldría de la comida.
+  const nuevo = Math.max(
+    domicilioTrasCambio(s.domicilio, await s.precioEn(entrega), s.driverId != null), s.cupon,
+  );
   return { s, cotizacion: { actual: s.domicilio, nuevo } };
 }
 

@@ -1621,12 +1621,25 @@ export interface BusinessReviewsView {
  * demora o por un pedido que salió mal una noche.
  */
 export async function getBusinessReviews(businessId: string): Promise<BusinessReviewsView> {
-  const filas = await prisma.order.findMany({
-    where: { businessId, rating: { not: null } },
-    select: { rating: true, ratingComment: true, updatedAt: true, mode: true },
-    orderBy: { updatedAt: 'desc' },
-    take: 200,
-  });
+  const [pedidos, compras] = await Promise.all([
+    prisma.order.findMany({
+      where: { businessId, rating: { not: null } },
+      select: { rating: true, ratingComment: true, updatedAt: true, mode: true },
+      orderBy: { updatedAt: 'desc' },
+      take: 200,
+    }),
+    // Las compras que hizo un repartidor en el mostrador: también son clientes
+    // suyos, y llegan a domicilio.
+    prisma.errand.findMany({
+      where: { businessId, rating: { not: null } },
+      select: { rating: true, ratingComment: true, updatedAt: true },
+      orderBy: { updatedAt: 'desc' },
+      take: 200,
+    }),
+  ]);
+  const filas = [...pedidos, ...compras.map((c) => ({ ...c, mode: 'DELIVERY' as const }))]
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+    .slice(0, 200);
 
   const distribucion: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   for (const f of filas) {

@@ -1,3 +1,4 @@
+import type { CancelacionDTO } from '../lib/cancelacion-cliente';
 import type { DriverCardFields } from '../lib/driver-card';
 
 // ─── Location ────────────────────────────────────────────────────────────────
@@ -903,6 +904,8 @@ export interface ClientPlaceOrderDTO {
    * esto existiera y lo que siguen mandando las apps ya instaladas.
    */
   paymentMethod?: string;
+  /** Cupón de ZIPA. Baja solo el domicilio; el valor lo pone el servidor. */
+  promoCode?: string;
 }
 
 export interface ClientOrderSummaryDTO extends DriverCardFields {
@@ -933,6 +936,11 @@ export interface ClientOrderSummaryDTO extends DriverCardFields {
    * tendría que adivinar la diferencia.
    */
   intercityFee?: number;
+  /** Cupón de ZIPA que bajó el domicilio. Ya está restado en `total`. */
+  couponCode?: string;
+  couponDiscount?: number;
+  /** Hasta cuándo se cancela gratis y cuánto costaría después. */
+  cancelacion?: CancelacionDTO;
   total: number;
   /** Lleva licor: el repartidor pide la cédula al entregar. */
   llevaLicor?: boolean;
@@ -1263,6 +1271,8 @@ export interface RequestClientErrandDTO {
   notes?: string;
   /** Con qué le paga al repartidor al entregar (ya saneado contra el catálogo). */
   paymentMethod?: string;
+  /** Cupón de ZIPA. Baja solo el servicio; el valor lo pone el servidor. */
+  promoCode?: string;
 }
 
 export interface ClientErrandDTO extends DriverCardFields {
@@ -1276,6 +1286,14 @@ export interface ClientErrandDTO extends DriverCardFields {
   dropoffLat?: number;
   dropoffLng?: number;
   serviceFee: number;
+  /** Cupón de ZIPA que baja el servicio. NO está restado en `serviceFee`. */
+  couponCode?: string;
+  couponDiscount?: number;
+  /** Hasta cuándo se cancela gratis y cuánto costaría después. */
+  cancelacion?: CancelacionDTO;
+  /** El local al que se le compró, y la nota que le puso el cliente. */
+  businessId?: string;
+  rating?: number;
   purchaseBudget?: number;
   actualPurchaseCost?: number;
   notes?: string;
