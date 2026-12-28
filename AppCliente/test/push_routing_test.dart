@@ -152,6 +152,27 @@ void main() {
           AppRoutes.home);
     });
 
+    test('los avisos de un servicio en curso abren ESE servicio', () {
+      for (final t in ['trip_searching', 'trip_reassigning', 'trip_reservado']) {
+        expect(
+          rutaDeNotificacion({'type': t, 'tripId': 't1'}),
+          AppRoutes.transportTrackingPath('t1'),
+          reason: t,
+        );
+      }
+      for (final t in ['order_at_hub', 'order_reassigning']) {
+        expect(
+          rutaDeNotificacion({'type': t, 'orderId': 'o1'}),
+          AppRoutes.orderPath('o1'),
+          reason: t,
+        );
+      }
+      expect(
+        rutaDeNotificacion({'type': 'errand_eta', 'errandId': 'e1'}),
+        AppRoutes.errandStatus,
+      );
+    });
+
     test('lo desconocido devuelve null y no mueve al usuario', () {
       expect(rutaDeNotificacion({'type': 'promo_del_mes'}), isNull);
       expect(rutaDeNotificacion(<String, dynamic>{}), isNull);

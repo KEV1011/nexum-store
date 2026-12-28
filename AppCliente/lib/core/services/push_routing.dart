@@ -28,6 +28,10 @@ String? rutaDeNotificacion(Map<String, dynamic> data) {
     case 'trip_accepted':
     case 'trip_arrived':
     case 'trip_in_progress':
+    case 'trip_searching':
+    case 'trip_reassigning':
+    case 'trip_reservado':
+    case 'trip_reserva_liberada':
       return tripId is String && tripId.isNotEmpty
           ? AppRoutes.transportTrackingPath(tripId)
           : AppRoutes.home;
@@ -82,6 +86,10 @@ String? rutaDeNotificacion(Map<String, dynamic> data) {
     case 'order_ready':
     case 'order_in_transit':
     case 'order_eta':
+    case 'order_reassigning':
+    case 'order_intercity_transit':
+    case 'order_at_hub':
+    case 'order_no_driver_hub':
       return orderId is String && orderId.isNotEmpty
           ? AppRoutes.orderPath(orderId)
           : AppRoutes.home;
@@ -112,6 +120,8 @@ String? rutaDeNotificacion(Map<String, dynamic> data) {
           : AppRoutes.errandStatus;
 
     case 'errand_accepted':
+    case 'errand_eta':
+    case 'errand_reassigning':
     case 'errand_cancelled':
     case 'errand_no_driver':
       return AppRoutes.errandStatus;

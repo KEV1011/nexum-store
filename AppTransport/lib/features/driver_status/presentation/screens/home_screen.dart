@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:nexum_driver/core/utils/franja_mapa.dart';
 import 'package:nexum_driver/core/utils/rumbo_vehiculo.dart';
 import 'package:nexum_driver/shared/widgets/aviso_cedula.dart';
 import 'package:nexum_driver/shared/widgets/nota_del_pasajero.dart';
@@ -179,6 +180,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// dónde hay demanda.
   bool _yaCentrado = false;
 
+  /// Al centro de lo que deja ver el panel, que nace a media pantalla: en el
+  /// centro del mapa entero, el vehículo quedaba justo detrás de él.
+  bool _centrarEnMi() {
+    final franja = FranjaMapa(
+      alto: MediaQuery.sizeOf(context).height,
+      arriba: MediaQuery.paddingOf(context).top + 64,
+      abajo: MediaQuery.sizeOf(context).height * _sheetInitial,
+    );
+    try {
+      _mapController.move(
+        _miPosicion!,
+        MapConstants.initialZoom,
+        offset: franja.desvio,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -214,13 +235,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         _miRumbo = _rumbo.rumbo;
       });
       if (!_yaCentrado) {
-        _yaCentrado = true;
-        try {
-          _mapController.move(_miPosicion!, MapConstants.initialZoom);
-        } catch (_) {
-          // Mapa aún no montado: el siguiente fix lo intenta otra vez.
-          _yaCentrado = false;
-        }
+        // Mapa aún no montado: el siguiente fix lo intenta otra vez.
+        _yaCentrado = _centrarEnMi();
       }
     });
     // Load driver profile so isVerified is available when toggle is pressed.
@@ -929,10 +945,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           // Map
           FlutterMap(
             mapController: _mapController,
-            options: const MapOptions(
+            options: MapOptions(
               backgroundColor: mapaFondoOscuro,
               initialCenter: _center,
               initialZoom: MapConstants.initialZoom,
+              // Al volver de otra pantalla la posición ya se conoce.
+              onMapReady: () {
+                if (!_yaCentrado && _miPosicion != null) {
+                  _yaCentrado = _centrarEnMi();
+                }
+              },
             ),
             children: [
               const GoogleMapTiles(),
