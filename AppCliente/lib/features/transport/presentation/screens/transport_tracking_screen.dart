@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:nexum_client/core/utils/franja_mapa.dart';
 import 'package:nexum_client/core/utils/rumbo_vehiculo.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
@@ -64,6 +65,9 @@ class _TransportTrackingScreenState
     extends ConsumerState<TransportTrackingScreen> {
   StreamSubscription<SafetyCheckEvent>? _preguntas;
 
+  /// La hoja de la ficha: el mapa necesita saber cuánto le tapa.
+  final _hoja = DraggableScrollableController();
+
   @override
   void initState() {
     super.initState();
@@ -102,18 +106,22 @@ class _TransportTrackingScreenState
   @override
   void dispose() {
     _preguntas?.cancel();
+    _hoja.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) =>
-      _TrackingView(requestId: widget.requestId);
+      _TrackingView(requestId: widget.requestId, hoja: _hoja);
 }
 
+const _hojaInicial = 0.52;
+
 class _TrackingView extends ConsumerWidget {
-  const _TrackingView({required this.requestId});
+  const _TrackingView({required this.requestId, required this.hoja});
 
   final String requestId;
+  final DraggableScrollableController hoja;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -133,7 +141,7 @@ class _TrackingView extends ConsumerWidget {
     return Scaffold(
       body: Stack(
         children: [
-          Positioned.fill(child: _TripMap(request: request, expand: true)),
+          Positioned.fill(child: _TripMap(request: request, hoja: hoja)),
           // Controles flotantes sobre el mapa (ya no hay barra superior).
           Positioned(
             left: 12,
@@ -169,7 +177,8 @@ class _TrackingView extends ConsumerWidget {
             ),
           ),
           DraggableScrollableSheet(
-            initialChildSize: 0.52,
+            controller: hoja,
+            initialChildSize: _hojaInicial,
             minChildSize: 0.30,
             maxChildSize: 0.92,
             snap: true,
@@ -675,14 +684,12 @@ class _DriverCard extends StatelessWidget {
 // status + ETA overlay.
 
 class _TripMap extends ConsumerStatefulWidget {
-  const _TripMap({required this.request, this.expand = false});
+  const _TripMap({required this.request, required this.hoja});
 
   final TransportRequestEntity request;
 
-  /// El mapa ocupa toda la pantalla y la ficha flota encima (seguimiento en
-  /// vivo). En false conserva la tarjeta recortada de 290 px, que es lo que
-  /// necesitan las pantallas donde el mapa es un detalle más.
-  final bool expand;
+  /// La ficha que flota encima del mapa y le tapa la parte de abajo.
+  final DraggableScrollableController hoja;
 
   @override
   ConsumerState<_TripMap> createState() => _TripMapState();
@@ -728,7 +735,22 @@ class _TripMapState extends ConsumerState<_TripMap>
   /// la cámara a quien está mirando otra cosa es de las cosas más molestas que
   /// puede hacer una app. Vuelve con el botón de recentrar.
   bool _seguir = true;
+
+  /// Tocó «Ubicar»: se centra el vehículo aunque todavía venga lejos. Sin esto
+  /// el botón no hacía nada a más de kilómetro y medio, porque lejos la cámara
+  /// deja el trayecto entero.
+  bool _ubicado = false;
   double _ultimoZoom = 0;
+  LatLng? _ultimoCentro;
+  double _ultimoDesvio = 0;
+
+  FranjaMapa get _franja => FranjaMapa(
+        alto: MediaQuery.sizeOf(context).height,
+        // Los botones flotantes y, debajo, el estado con los minutos.
+        arriba: MediaQuery.paddingOf(context).top + 104,
+        abajo: MediaQuery.sizeOf(context).height *
+            (widget.hoja.isAttached ? widget.hoja.size : _hojaInicial),
+      );
 
   @override
   void initState() {
@@ -794,20 +816,23 @@ class _TripMapState extends ConsumerState<_TripMap>
       objetivo.latitude, objetivo.longitude,
     );
     final enc = encuadrePara(metros);
-    if (!enc.seguirVehiculo) return; // lejos: se deja el encuadre del trayecto
+    // Lejos se deja el encuadre del trayecto, salvo que haya pedido verlo.
+    if (!enc.seguirVehiculo && !_ubicado) return;
+    final desvio = _franja.desvio;
     // `camera` lanza si el controlador aún no está enganchado al mapa (primer
     // frame). Un encuadre no vale una pantalla en rojo delante del pasajero.
     try {
       // Solo se mueve si el zoom cambió de escalón o el vehículo se desplazó:
       // reajustar sin que nada haya cambiado deja el mapa temblando.
-      final c = _mapa.camera.center;
       if (_ultimoZoom == enc.zoom &&
-          c.latitude == conductor.latitude &&
-          c.longitude == conductor.longitude) {
+          _ultimoCentro == conductor &&
+          _ultimoDesvio == desvio.dy) {
         return;
       }
+      _mapa.move(conductor, enc.zoom, offset: desvio);
       _ultimoZoom = enc.zoom;
-      _mapa.move(conductor, enc.zoom);
+      _ultimoCentro = conductor;
+      _ultimoDesvio = desvio.dy;
     } catch (_) {
       // Mapa aún no listo: se reintenta en el siguiente fix del GPS.
     }
@@ -873,7 +898,7 @@ class _TripMapState extends ConsumerState<_TripMap>
       puntos.map((p) => p.longitude).reduce((a, b) => a + b) / puntos.length,
     );
 
-    final mapa = Stack(
+    return Stack(
       children: [
             Positioned.fill(
               child: FlutterMap(
@@ -887,15 +912,15 @@ class _TripMapState extends ConsumerState<_TripMap>
                   // movimientos que hace la propia app.
                   onPositionChanged: (_, hasGesture) {
                     if (hasGesture && _seguir) {
-                      setState(() => _seguir = false);
+                      setState(() => _seguir = _ubicado = false);
                     }
                   },
                   // Enmarca TODO el trayecto (origen · conductor · destino) para
                   // que se vea por dónde va el viaje, no un punto congelado.
                   initialCameraFit: CameraFit.coordinates(
                     coordinates: puntos,
-                    padding: const EdgeInsets.all(48),
-                    maxZoom: 19,
+                    padding: _franja.margen ?? const EdgeInsets.all(48),
+                    maxZoom: 17,
                   ),
                   // Mapa interactivo: el cliente puede mover y hacer zoom.
                   interactionOptions: const InteractionOptions(
@@ -1003,7 +1028,7 @@ class _TripMapState extends ConsumerState<_TripMap>
         Positioned(
           left: 12,
           // Bajo los botones flotantes, respetando la muesca del teléfono.
-          top: widget.expand ? MediaQuery.of(context).padding.top + 64 : 12,
+          top: MediaQuery.of(context).padding.top + 64,
           right: 12,
           child: _MapLiveOverlay(
             request: request,
@@ -1018,33 +1043,18 @@ class _TripMapState extends ConsumerState<_TripMap>
         if (!_seguir && driver != null)
           Positioned(
             right: 12,
-            bottom: 12,
-            child: Material(
-              color: Theme.of(context).colorScheme.surface,
-              shape: const CircleBorder(),
-              elevation: 3,
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () {
-                  setState(() {
-                    _seguir = true;
-                    _ultimoZoom = 0; // fuerza el reencuadre en el próximo frame
-                  });
-                },
-                child: const Padding(
-                  padding: EdgeInsets.all(10),
-                  child: Icon(Icons.my_location_rounded, size: 20),
-                ),
-              ),
+            // Arriba, bajo el estado: abajo lo tapaba la hoja.
+            top: MediaQuery.of(context).padding.top + 112,
+            child: _MapCircleButton(
+              icon: Icons.my_location_rounded,
+              tooltip: 'Ubicar a tu conductor',
+              onPressed: () => setState(() {
+                _seguir = _ubicado = true;
+                _ultimoZoom = 0; // fuerza el reencuadre en el próximo frame
+              }),
             ),
           ),
       ],
-    );
-
-    if (widget.expand) return mapa;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: SizedBox(height: 290, child: mapa),
     );
   }
 }

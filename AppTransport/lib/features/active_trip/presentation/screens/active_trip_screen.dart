@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:nexum_driver/shared/widgets/aviso_cedula.dart';
+import 'package:nexum_driver/core/utils/franja_mapa.dart';
 import 'package:nexum_driver/core/utils/rumbo_vehiculo.dart';
 import 'package:nexum_driver/app/theme/adaptive_colors.dart';
 import 'package:nexum_driver/app/theme/app_colors.dart';
@@ -70,6 +71,13 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
   StreamSubscription<EntregaVigente>? _entregaSub;
   bool _isLoading = false;
   bool _autoFollow = true;
+
+  /// El panel de abajo, para saber cuánto mapa tapa (cambia con cada fase).
+  final _panelKey = GlobalKey();
+
+  /// El acercamiento de «Ubicar». Se queda mientras siga al vehículo, para que
+  /// la siguiente lectura del GPS no lo aleje otra vez.
+  double? _zoomUbicar;
   // Al finalizar navegamos a /trip-summary; sin este guard, el build detecta
   // trip==null (finishTrip lo anula) y redirige a /home antes, robándose la
   // navegación al resumen (el conductor "se salía al inicio").
@@ -558,6 +566,9 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
       final trip = ref.read(activeTripProvider);
       if (trip != null) _trazarTramo(trip);
       setState(() {});
+      // El mapa se abrió encuadrado sin saber dónde estaba el vehículo: sin
+      // esto no aparecía en pantalla hasta que se movía diez metros.
+      if (trip != null && _autoFollow) _encuadrarTramo(trip);
       // Primer fix: ya hay desde dónde medir el ETA.
       _recalcularEta(trip);
       return;
@@ -607,11 +618,9 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     }
 
     if (_autoFollow) {
-      final zoom =
-          current?.isInProgress == true ? 16.5 : MapConstants.tripZoom;
-      try {
-        _mapController.move(nueva, zoom);
-      } catch (_) {/* mapa no listo */}
+      final zoom = _zoomUbicar ??
+          (current?.isInProgress == true ? 16.5 : MapConstants.tripZoom);
+      _zoomTo(_posEnMapa ?? nueva, zoom: zoom);
     }
   }
 
@@ -732,6 +741,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
         _waypoints = const [];
         _waypointIndex = 0;
         _autoFollow = true;
+        _zoomUbicar = null;
       });
       _startSimulatedMovement(next);
       _recalcularEta(next);
@@ -742,6 +752,32 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
   }
 
   // ── Camera helpers ───────────────────────────────────────────────────────
+
+  FranjaMapa get _franja {
+    final panel = _panelKey.currentContext?.findRenderObject() as RenderBox?;
+    return FranjaMapa(
+      alto: MediaQuery.sizeOf(context).height,
+      arriba: MediaQuery.paddingOf(context).top + 56,
+      abajo: panel != null && panel.hasSize ? panel.size.height : 0,
+    );
+  }
+
+  /// Enseña el tramo que toca ahora: el vehículo y a dónde va.
+  void _encuadrarTramo(ActiveTripEntity trip) {
+    final destino = trip.isInProgress
+        ? trip.request.destination.latLng
+        : trip.request.origin.latLng;
+    // Tras el frame: el panel tiene que estar medido.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Sin GPS, `_driverPos` es el centro de la ciudad: no se encuadra eso.
+      if (_origenRealDeRuta) {
+        _fitBoundsToRoute([_driverPos, destino]);
+      } else {
+        _zoomTo(destino);
+      }
+    });
+  }
 
   void _fitBoundsToRoute(List<LatLng> points) {
     if (points.length < 2) return;
@@ -754,16 +790,14 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     final degenerate = points.every((p) =>
         (p.latitude - first.latitude).abs() < eps &&
         (p.longitude - first.longitude).abs() < eps);
+    final margen = _franja.margen;
+    if (degenerate || margen == null) {
+      _zoomTo(first);
+      return;
+    }
     try {
-      if (degenerate) {
-        _mapController.move(first, 16);
-        return;
-      }
       _mapController.fitCamera(
-        CameraFit.coordinates(
-          coordinates: points,
-          padding: const EdgeInsets.all(72),
-        ),
+        CameraFit.coordinates(coordinates: points, padding: margen, maxZoom: 17),
       );
     } catch (_) {
       // El mapa aún no está listo o los puntos son inválidos: nunca dejar que
@@ -771,18 +805,24 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     }
   }
 
+  /// Pone [target] en el centro de lo que se VE del mapa.
   void _zoomTo(LatLng target, {double zoom = 16}) {
     try {
-      _mapController.move(target, zoom);
+      _mapController.move(target, zoom, offset: _franja.desvio);
     } catch (_) {/* mapa no listo */}
   }
 
+  /// «Ubicar»: el vehículo al centro, de cerca, y la cámara lo sigue.
   void _recenter(ActiveTripEntity trip) {
-    setState(() => _autoFollow = true);
-    final points = trip.isInProgress
-        ? [_driverPos, trip.request.destination.latLng]
-        : [_driverPos, trip.request.origin.latLng];
-    _fitBoundsToRoute(points);
+    if (!_origenRealDeRuta) {
+      AppSnackbar.showInfo(context, 'Buscando la señal del GPS…');
+      return;
+    }
+    setState(() {
+      _autoFollow = true;
+      _zoomUbicar = 16.5;
+    });
+    _zoomTo(_posEnMapa ?? _driverPos, zoom: 16.5);
   }
 
   // ── Build ────────────────────────────────────────────────────────────────
@@ -851,23 +891,19 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
   // ── Map ──────────────────────────────────────────────────────────────────
 
   Widget _buildMap(ActiveTripEntity trip, ServiceType serviceType) {
-    final originLatLng = trip.request.origin.latLng;
-    final destinationLatLng = trip.request.destination.latLng;
-
-    final boundsPoints = trip.isInProgress
-        ? [_driverPos, originLatLng, destinationLatLng]
-        : [_driverPos, originLatLng];
-
     return FlutterMap(
       mapController: _mapController,
       options: MapOptions(
         backgroundColor: mapaFondoOscuro,
         initialCenter: _driverPos,
         initialZoom: MapConstants.tripZoom,
-        onMapReady: () => _fitBoundsToRoute(boundsPoints),
+        onMapReady: () => _encuadrarTramo(trip),
         onPositionChanged: (camera, hasGesture) {
           if (hasGesture && _autoFollow) {
-            setState(() => _autoFollow = false);
+            setState(() {
+              _autoFollow = false;
+              _zoomUbicar = null;
+            });
           }
         },
       ),
@@ -1182,7 +1218,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
         backgroundColor: Colors.white,
         foregroundColor: serviceType.color,
         elevation: 4,
-        tooltip: 'Recentrar mapa',
+        tooltip: 'Ubicar mi vehículo',
         child: const Icon(Icons.my_location_rounded),
       ),
     );
@@ -1481,7 +1517,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
               : null,
         ),
     };
-    return _PanelInferior(child: tarjeta);
+    return _PanelInferior(key: _panelKey, child: tarjeta);
   }
 
   // Deriva el modo de trabajo del TIPO REAL del viaje (no del selector del
@@ -2091,7 +2127,7 @@ class _BuscandoSenalGps extends StatelessWidget {
 /// desplaza dentro— y se reserva el alto de la barra del sistema con el mismo
 /// color de la tarjeta, para que debajo no asome una franja de mapa.
 class _PanelInferior extends StatelessWidget {
-  const _PanelInferior({required this.child});
+  const _PanelInferior({required this.child, super.key});
 
   final Widget child;
 
