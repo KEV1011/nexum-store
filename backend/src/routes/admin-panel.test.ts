@@ -156,7 +156,7 @@ describe('el panel pintando de verdad', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { pintarAtascados, pintarNegocio };`,
+      `${PANEL_JS}\n; return { pintarAtascados, pintarNegocio, pintarMapas };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => void>;
     const fn = crear(
       documentoFalso,
@@ -186,6 +186,15 @@ describe('el panel pintando de verdad', () => {
     expect(el['stuck-warn']!.style.display).toBe('block');
     expect(el['stuck-warn']!.innerHTML).toContain('3 viajes en curso sin noticias');
     expect(el['stuck-warn']!.innerHTML).toContain('45');
+  });
+
+  it('avisa cuando Google rechaza los mapas, y solo entonces', () => {
+    const { fn, el } = montar(['aviso-mapas']);
+    fn['pintarMapas']!({ mapas: 'google' });
+    expect(el['aviso-mapas']!.style.display).toBe('none');
+    fn['pintarMapas']!({ mapas: 'google-rechazado' });
+    expect(el['aviso-mapas']!.style.display).toBe('block');
+    expect(el['aviso-mapas']!.innerHTML).toContain('facturación');
   });
 
   it('los dos avisos caben a la vez', () => {

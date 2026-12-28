@@ -359,6 +359,32 @@ class DriverWsService {
     });
   }
 
+  /// El conductor volvió a la app (la abrió, o tocó el aviso de una solicitud).
+  ///
+  /// Con la app dormida el teléfono pudo cortar el socket, y entonces cada
+  /// segundo cuenta: la reconexión normal espera hasta treinta y el latido tarda
+  /// casi un minuto en darse cuenta. Aquí se resuelve al momento.
+  void alVolverALaApp() {
+    if (!_shouldReconnect) return;
+    final callado = DateTime.now().difference(_ultimoMensaje);
+    if (_channel != null && !_connecting && callado > _calladoAlVolver) {
+      // Parece abierto, pero late cada veinte segundos y lleva más sin decir
+      // nada: se da por muerto.
+      _cleanup();
+    }
+    if (_channel == null) {
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _reconnectAttempts = 0;
+      // Al reconectar, el servidor le reenvía solo la solicitud pendiente.
+      unawaited(_openAndAuth());
+      return;
+    }
+    pedirOfertaVigente();
+  }
+
+  static const _calladoAlVolver = Duration(seconds: 25);
+
   void _cleanup() {
     _latido?.cancel();
     _latido = null;
@@ -612,6 +638,9 @@ class DriverWsService {
 
   // ── message handler ───────────────────────────────────────────────────────
 
+  /// Cuándo llegó la última solicitud (viaje, mandado, pedido o intermunicipal).
+  DateTime ultimaOferta = DateTime.fromMillisecondsSinceEpoch(0);
+
   void _onMessage(dynamic raw) {
     try {
       final msg = jsonDecode(raw as String) as Map<String, dynamic>;
@@ -627,6 +656,8 @@ class DriverWsService {
           espera.complete(r.motivo);
         }
       }
+
+      if (type != null && type.endsWith('_request')) ultimaOferta = _ultimoMensaje;
 
       switch (type) {
         case 'auth_ok':

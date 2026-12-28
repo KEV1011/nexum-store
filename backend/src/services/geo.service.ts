@@ -222,6 +222,31 @@ export async function geoHealth(): Promise<GeoHealth> {
  * defecto convertiría esa decisión en un olvido, que es exactamente como se
  * acumularon las trece llamadas sin límite que había antes.
  */
+// ─── ¿Google nos está rechazando? ─────────────────────────────────────────────
+//
+// El 28 de diciembre Google apagó la cuenta por falta de facturación y nada lo
+// decía: los mapas seguían saliendo (los teléfonos guardan las imágenes un mes)
+// y lo único visible era que el trayecto no iba por las calles. Un rechazo no se
+// arregla esperando, así que se anota y se enseña en /health y en el panel.
+let _rechazoGoogle: { motivo: string; desde: Date } | null = null;
+
+/** 401/403 y «falta facturación». Un corte de red o un 404 de una ruta no cuentan. */
+export function esRechazoDeGoogle(status: number, mensaje = ''): boolean {
+  return status === 401 || status === 403 || /billing/i.test(mensaje);
+}
+
+function _anotarGoogle(status: number, mensaje?: string): void {
+  if (status < 400) { _rechazoGoogle = null; return; }
+  if (!esRechazoDeGoogle(status, mensaje)) return;
+  _rechazoGoogle = { motivo: mensaje ?? `HTTP ${status}`, desde: _rechazoGoogle?.desde ?? new Date() };
+}
+
+/** Para `/health`: `google-rechazado` quiere decir sin rutas, sin direcciones y sin mapas nuevos. */
+export function modoMapas(): 'apagado' | 'google' | 'google-rechazado' {
+  if (!isGeoConfigured()) return 'apagado';
+  return _rechazoGoogle ? 'google-rechazado' : 'google';
+}
+
 async function _googleFetch(
   url: string,
   init: { method?: string; body?: unknown; fieldMask?: string; limiteMs: number },
@@ -255,10 +280,12 @@ async function _googleFetch(
   const json = (await res.json()) as Record<string, unknown>;
   if (!res.ok) {
     const error = json['error'] as { message?: string } | undefined;
+    _anotarGoogle(res.status, error?.message);
     // El mensaje upstream no contiene datos del usuario; sí ayuda a operar
     // (p. ej. "billing disabled").
     throw new GeoError(error?.message ?? `Upstream error (${res.status})`);
   }
+  _anotarGoogle(res.status);
   return json;
 }
 
@@ -426,6 +453,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string |
   if (!res.ok) throw new GeoError(`Upstream error (${res.status})`);
   const json = (await res.json()) as Record<string, unknown>;
   const status = json['status'] as string;
+  _anotarGoogle(status === 'REQUEST_DENIED' ? 403 : 200, json['error_message'] as string | undefined);
   if (status === 'ZERO_RESULTS') return null;
   if (status !== 'OK') throw new GeoError(`Reverse geocode failed: ${status}`);
   const results = json['results'] as Array<Record<string, unknown>>;
@@ -476,6 +504,7 @@ async function _geocodificar(
     const res = await traerConLimite(url, {}, LIMITES.INTERACTIVO);
     if (!res.ok) return null;
     const json = (await res.json()) as Record<string, unknown>;
+    _anotarGoogle(json['status'] === 'REQUEST_DENIED' ? 403 : 200, json['error_message'] as string | undefined);
     if (json['status'] !== 'OK') return null;
     return (json['results'] as Array<Record<string, unknown>>)[0] ?? null;
   } catch {

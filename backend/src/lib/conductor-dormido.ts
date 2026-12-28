@@ -47,8 +47,12 @@ export function ventanaDormidoMs(): number {
   return (Number.isFinite(min) && min > 0 ? min : 60) * 60_000;
 }
 
-/** Entre dos avisos al mismo conductor: una ráfaga de pedidos suena UNA vez. */
-export const AVISO_DORMIDO_CADA_MS = 3 * 60_000;
+/**
+ * Entre dos avisos al mismo conductor: una ráfaga de pedidos suena UNA vez. Era
+ * de tres minutos, y un taxi se busca tres minutos: sonaba una sola vez y, si no
+ * lo oía, el servicio se perdía.
+ */
+export const AVISO_DORMIDO_CADA_MS = 45_000;
 
 /** El radio en que se despierta: el mismo del despacho de cada servicio. */
 export const RADIO_DESPERTAR_KM: Record<ServicioQueDespierta, number> = {

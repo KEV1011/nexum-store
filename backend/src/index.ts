@@ -65,6 +65,7 @@ import { whatsappMode } from './services/whatsapp.service';
 import { purgarEnlacesMagicos } from './services/enlace-magico.service';
 import { exigeMayoriaDeEdad } from './lib/alcohol';
 import { modoPush } from './services/push.service';
+import { modoMapas } from './services/geo.service';
 import { purgarAvisosDeReserva } from './services/reservas.service';
 
 import authRouter from './routes/auth.routes';
@@ -193,6 +194,10 @@ app.get('/health', async (_req, res) => {
     // inicializó (el caso real: pegar el fragmento de código de ejemplo en vez
     // del JSON de la cuenta de servicio). El detalle está en /admin → Sondeos.
     push: modoPush(),
+    // 'google-rechazado' = Google responde que no (llave o facturación): sin
+    // trayectos por las calles, sin buscador de direcciones y con las distancias
+    // estimadas en línea recta. El detalle, en /geo/health.
+    mapas: modoMapas(),
     // Entrada por WhatsApp: 'cloud-api' = el pasajero puede escribir al número
     // y recibe el enlace para pedir. 'configuracion-incompleta' avisa del caso
     // más fácil de dejar a medias — poder mandar pero no poder recibir (o al
