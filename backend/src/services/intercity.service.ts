@@ -361,8 +361,8 @@ export async function startIntercityMatching(bookingId: string, attempt = 0): Pr
  * que el pasajero lo supiera.
  */
 function _retryOrSurrenderIntercity(bookingId: string, attempt: number): void {
-  const sigue = scheduleSearchRetry(`intercity:${bookingId}`, attempt, () => {
-    void startIntercityMatching(bookingId, attempt + 1);
+  const sigue = scheduleSearchRetry(`intercity:${bookingId}`, attempt, (n) => {
+    void startIntercityMatching(bookingId, n);
   });
   if (!sigue) void _notifyIntercityNoDriver(bookingId);
 }

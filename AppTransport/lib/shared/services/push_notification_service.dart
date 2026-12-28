@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:nexum_driver/core/widgets/app_snackbar.dart';
 import 'package:nexum_driver/core/voces/canales_voz.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nexum_driver/app/router/app_router.dart';
@@ -201,8 +202,23 @@ class PushNotificationService {
     final esOferta = esAvisoDeOferta(msg.data);
     // La oferta no viaja en el aviso: se le pide al servidor que la vuelva a
     // mandar. Si el socket está caído, al reconectar la reenvía él solo.
-    if (esOferta) DriverWsService().pedirOfertaVigente();
+    if (esOferta) DriverWsService().alVolverALaApp();
     unawaited(_navegarCuandoSePueda(ruta, noSacarDelViaje: esOferta));
+    if (esOferta) unawaited(_decirSiYaNoEsta(DateTime.now()));
+  }
+
+  /// Tocó el aviso y no apareció ninguna solicitud: se le dice por qué. El aviso
+  /// se queda en el teléfono aunque el servicio ya lo haya tomado otro, y un
+  /// inicio vacío sin explicación se lee como que la app falla.
+  Future<void> _decirSiYaNoEsta(DateTime tocado) async {
+    await Future<void>.delayed(const Duration(seconds: 12));
+    if (DriverWsService().ultimaOferta.isAfter(tocado)) return;
+    final ctx = rootNavigatorKey.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    AppSnackbar.showInfo(
+      ctx,
+      'Esa solicitud ya no está disponible. Si entra otra, te sale aquí.',
+    );
   }
 
   /// Navega en cuanto haya árbol de widgets.

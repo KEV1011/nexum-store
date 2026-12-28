@@ -204,11 +204,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void initState() {
     super.initState();
     _vida = AppLifecycleListener(
-      onResume: () {
-        if (DriverWsService().isConnected) {
-          DriverWsService().pedirOfertaVigente();
-        }
-      },
+      onResume: DriverWsService().alVolverALaApp,
     );
     // Si ya había fix (p. ej. se volvió al home desde otra pantalla), se pinta
     // sin esperar a la siguiente lectura.
@@ -418,6 +414,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
+  /// ¿Está ABIERTA la pantalla del servicio? Solo entonces enseña ella las
+  /// ofertas encadenadas. Se preguntaba si había un servicio en curso, y no es
+  /// lo mismo: quien vuelve al inicio mientras el local cocina sigue teniendo
+  /// uno, pero ya no tiene esa pantalla — sonaba el aviso y la solicitud no
+  /// salía en ningún lado.
+  bool get _hayServicioEnPantalla => DriverWsService().activeTripId != null;
+
   void _cancelarEscuchas() {
     _wsTripSub?.cancel();
     _wsErrandSub?.cancel();
@@ -440,6 +443,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
 
     final workMode = ref.read(selectedWorkModeProvider);
+    final yaEstaba = DriverWsService().isConnected;
     final connected = await DriverWsService().connect(token, workMode);
 
     if (!mounted) return;
@@ -488,7 +492,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (!mounted) return;
       // Igual que los pedidos: un mandado apilado es de la pantalla del viaje
       // si está delante; si no, es una oferta normal del inicio.
-      if (errandMap[kEsEncadenado] == true && ref.read(activeTripProvider) != null) return;
+      if (errandMap[kEsEncadenado] == true && _hayServicioEnPantalla) return;
       final request = ofertaDeMandado(errandMap);
       if (request != null) _onTripRequest(request);
     });
@@ -500,7 +504,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       // encadenado. Si la pantalla del viaje está delante, es suya; si no
       // —está aquí, en el inicio— es una oferta como cualquier otra: perderla
       // dejaría el pedido esperando a que otro repartidor la vea.
-      if (orderMap[kEsEncadenado] == true && ref.read(activeTripProvider) != null) return;
+      if (orderMap[kEsEncadenado] == true && _hayServicioEnPantalla) return;
       final request = ofertaDePedido(orderMap);
       if (request != null) _onTripRequest(request);
     });
@@ -624,6 +628,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
       ));
     });
+
+    // El socket ya estaba abierto antes de que esta pantalla escuchara (se
+    // volvió de otro sitio, o se llegó tocando un aviso): lo que haya llegado
+    // entre medias se perdió. Al conectar de nuevo no hace falta, el servidor
+    // la reenvía solo.
+    if (yaEstaba) DriverWsService().pedirOfertaVigente();
   }
 
   /// «hoy a las 18:30», «mañana a las 06:00» o la fecha, para el aviso.

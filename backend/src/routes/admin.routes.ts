@@ -1582,6 +1582,7 @@ const PANEL_HTML = `<!DOCTYPE html>
   </header>
   <div>
     <div id="msg"></div>
+    <div id="aviso-mapas" style="display:none;margin:0 0 14px;padding:12px 14px;border:1px solid #fecaca;background:#fef2f2;border-radius:10px;color:#991b1b;font-size:.85rem;line-height:1.45"></div>
     <nav class="tabs">
       <button data-tab="metrics" class="active" onclick="show('metrics')">Métricas</button>
       <button class="solo-equipo" data-tab="encurso" onclick="show('encurso')">En curso</button>
@@ -2066,6 +2067,7 @@ fetch('/health').then((r) => r.json()).then((h) => {
     (h.migraciones === 'fallaron' ? ' · ⚠ MIGRACIONES FALLARON' : '');
   window.NX_HEALTH = h;
   pintarRiesgos(h);
+  pintarMapas(h);
 }).catch(() => {});
 
 // Riesgos de operación en la propia pantalla de acceso: si el login depende de
@@ -2088,6 +2090,23 @@ function pintarRiesgos(h) {
   if (!box) return;
   box.style.display = 'block';
   box.innerHTML = avisos.map((t) => '<div>⚠ ' + esc(t) + '</div>').join('');
+}
+
+// Google dejó de responder (llave o facturación). Va DENTRO del panel, en todas
+// las pestañas: los mapas siguen saliendo un mes desde la memoria del teléfono,
+// así que sin este aviso solo se nota en que el trayecto no va por las calles.
+function pintarMapas(h) {
+  const box = document.getElementById('aviso-mapas');
+  if (!box) return;
+  const mal = !!h && h.mapas === 'google-rechazado';
+  box.style.display = mal ? 'block' : 'none';
+  if (mal) {
+    box.innerHTML = '<strong>⚠ Google Maps está rechazando a ZIPA.</strong> No hay trayecto por las ' +
+      'calles ni buscador de direcciones, y los precios salen con la distancia estimada. ' +
+      'Casi siempre es la facturación de Google Cloud: ' +
+      '<a href="https://console.cloud.google.com/project/_/billing/enable" target="_blank" rel="noopener">activarla</a>' +
+      ' · <a href="/geo/health" target="_blank" rel="noopener">ver el detalle</a>.';
+  }
 }
 
 function api(path, opts = {}) {

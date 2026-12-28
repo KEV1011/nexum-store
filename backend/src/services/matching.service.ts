@@ -187,32 +187,38 @@ const MISMO_LOCAL_M = 150;
 //
 // Un restaurante tarda ~20 min en cocinar, así que con un pedido hay tiempo de
 // sobra para insistir.
-const RETRY_DELAY_MS = 30_000;
-const MAX_SEARCH_RETRIES = 20; // 20 × 30 s = 10 minutos insistiendo
+//
+// CADA 15 SEGUNDOS, no cada 30 (reporte del dueño, 28 de diciembre): con un solo
+// repartidor conectado, a los 19 s de la oferta le seguían 30 s de silencio. El
+// repartidor tocaba el aviso, no veía nada y creía que se había buscado una vez.
+const RETRY_DELAY_MS = Number(process.env['SEARCH_RETRY_MS'] ?? 15_000);
+const MAX_SEARCH_RETRIES = 40; // 40 × 15 s = 10 minutos insistiendo
 
-// El viaje urbano insiste MUCHO menos: el pasajero está parado en la calle y
-// prefiere enterarse pronto de que no hay carro para buscarse la vida. Pero
-// tampoco puede rendirse al primer intento, que es lo que hacía: si en ESE
-// segundo exacto no había nadie a 5 km —porque el conductor más cercano venía
-// de dejar a otro pasajero, o su teléfono acababa de reportar— el pasajero
-// recibía "no hay conductores disponibles" al instante, con carros a cuatro
-// cuadras. Ninguna plataforma falla en cero segundos; todas buscan un rato.
-const TRIP_RETRY_DELAY_MS = 12_000;
-const TRIP_MAX_RETRIES = 5; // 5 × 12 s ≈ 1 minuto buscando
+// El viaje urbano insiste menos: el pasajero está parado en la calle y prefiere
+// enterarse de que no hay carro para buscarse la vida. Pero un minuto, que es
+// lo que se buscaba, no alcanza para que un conductor con el teléfono en el
+// bolsillo oiga el aviso, abra la app y se conecte: cuando llegaba, el viaje ya
+// estaba cancelado.
+const TRIP_MAX_RETRIES = 12; // 12 × 15 s = 3 minutos buscando
 
-const searchRetries = new Map<string, NodeJS.Timeout>();
+interface ReintentoPendiente {
+  timer: NodeJS.Timeout;
+  /** Busca ya, SIN gastar intento: alguien acaba de volver a la app. */
+  yaMismo: () => void;
+}
+const searchRetries = new Map<string, ReintentoPendiente>();
 
 /**
  * Reintenta la búsqueda más tarde. Devuelve false cuando ya se agotaron los
  * intentos, para que quien llama avise a las partes en vez de callar.
  *
- * [rapido] usa la ventana corta del viaje urbano (~1 min) en vez de la de
- * pedidos y mandados (~10 min).
+ * [run] recibe el número de intento con el que debe buscar. [rapido] usa la
+ * ventana corta del viaje urbano en vez de la de pedidos y mandados.
  */
 export function scheduleSearchRetry(
   key: string,
   attempt: number,
-  run: () => void,
+  run: (attempt: number) => void,
   rapido = false,
 ): boolean {
   const tope = rapido ? TRIP_MAX_RETRIES : MAX_SEARCH_RETRIES;
@@ -220,19 +226,22 @@ export function scheduleSearchRetry(
   cancelSearchRetry(key);
   const timer = setTimeout(() => {
     searchRetries.delete(key);
-    run();
-  }, rapido ? TRIP_RETRY_DELAY_MS : RETRY_DELAY_MS);
+    run(attempt + 1);
+  }, RETRY_DELAY_MS);
   // No debe impedir que el proceso termine (tests, apagado del servidor).
   timer.unref?.();
-  searchRetries.set(key, timer);
+  searchRetries.set(key, {
+    timer,
+    yaMismo: () => { cancelSearchRetry(key); run(attempt); },
+  });
   return true;
 }
 
 /** Corta la insistencia: alguien aceptó, o el servicio se canceló. */
 export function cancelSearchRetry(key: string): void {
-  const t = searchRetries.get(key);
-  if (t) {
-    clearTimeout(t);
+  const r = searchRetries.get(key);
+  if (r) {
+    clearTimeout(r.timer);
     searchRetries.delete(key);
   }
 }
@@ -253,11 +262,38 @@ export function marcarSoltadoPor(kind: 'trip' | 'errand' | 'order', id: string, 
   }
 }
 
+// ─── Quien tocó «Rechazar» tampoco ────────────────────────────────────────────
+//
+// Buscando cada 15 segundos, al único repartidor conectado le volvería a sonar
+// a cada rato el mismo pedido que acaba de rechazar. Se le deja tranquilo unos
+// minutos. SOLO si lo rechazó: a quien se le pasó el tiempo (iba manejando, no
+// lo oyó) sí se le insiste, que es para lo que se busca.
+const RECHAZADO_MS = 3 * 60_000;
+const _rechazadoPor = new Map<string, Map<string, number>>();
+
+function _anotarRechazo(kind: 'trip' | 'errand' | 'order', id: string, driverId: string): void {
+  const key = `${kind}:${id}`;
+  let m = _rechazadoPor.get(key);
+  if (!m) { m = new Map(); _rechazadoPor.set(key, m); }
+  m.set(driverId, Date.now() + RECHAZADO_MS);
+  if (_rechazadoPor.size > 500) {
+    const ahora = Date.now();
+    for (const [k, v] of _rechazadoPor) {
+      for (const [d, hasta] of v) if (hasta < ahora) v.delete(d);
+      if (v.size === 0) _rechazadoPor.delete(k);
+    }
+  }
+}
+
 function _sinQuienLoSolto(
   kind: 'trip' | 'errand' | 'order',
   id: string,
-  candidatos: NearbyDriver[],
+  todos: NearbyDriver[],
 ): NearbyDriver[] {
+  const rechazos = _rechazadoPor.get(`${kind}:${id}`);
+  const candidatos = rechazos
+    ? todos.filter((c) => (rechazos.get(c.driverId) ?? 0) < Date.now())
+    : todos;
   const s = _soltadoPor.get(`${kind}:${id}`);
   if (!s) return candidatos;
   if (s.hasta < Date.now()) { _soltadoPor.delete(`${kind}:${id}`); return candidatos; }
@@ -910,10 +946,9 @@ export async function startMatchingCycle(
       `[Matching] Sin conductores a ${SEARCH_RADIUS_M} m del viaje ${tripId} ` +
       `(intento ${attempt + 1}/${TRIP_MAX_RETRIES})`,
     );
-    // Nadie en línea: se despierta a quien cerró la app cerca. Una sola vez
-    // por búsqueda (el primer intento); la búsqueda sigue un minuto, que es lo
-    // que le da tiempo a abrir la app y conectarse.
-    if (attempt === 0) void despertarConductoresCercanos('trip', originLat, originLng, tripId, vehicleTypes);
+    // Nadie en línea: se despierta a quien cerró la app cerca. En cada intento;
+    // la ráfaga la frena el propio aviso.
+    void despertarConductoresCercanos('trip', originLat, originLng, tripId, vehicleTypes);
     _retryOrSurrenderTrip(tripId, originLat, originLng, attempt);
     return;
   }
@@ -938,7 +973,7 @@ function _retryOrSurrenderTrip(
   const sigue = scheduleSearchRetry(
     `trip:${tripId}`,
     attempt,
-    () => { void startMatchingCycle(tripId, originLat, originLng, attempt + 1); },
+    (n) => { void startMatchingCycle(tripId, originLat, originLng, n); },
     true, // ventana corta
   );
   if (!sigue) void _notifyTripNoDriver(tripId);
@@ -1025,6 +1060,8 @@ export async function onDriverDeclineOrTimeout(
   if (driverId && state.currentDriverId !== driverId) return;
   clearTimeout(state.timeout);
   activeOffers.delete(tripId);
+  // Con [driverId] lo rechazó él; sin él, se le pasó el tiempo.
+  if (driverId) _anotarRechazo('trip', tripId, driverId);
   await _offerToCandidate(
     tripId, state.candidates, state.candidateIndex + 1,
     state.originLat, state.originLng, state.attempt,
@@ -1217,8 +1254,8 @@ function _retryOrSurrenderErrand(
   pickupLng: number,
   attempt: number,
 ): void {
-  const sigue = scheduleSearchRetry(`errand:${errandId}`, attempt, () => {
-    void startErrandMatchingCycle(errandId, pickupLat, pickupLng, attempt + 1);
+  const sigue = scheduleSearchRetry(`errand:${errandId}`, attempt, (n) => {
+    void startErrandMatchingCycle(errandId, pickupLat, pickupLng, n);
   });
   if (!sigue) void _notifyErrandNoDriver(errandId);
 }
@@ -1338,6 +1375,8 @@ export async function onErrandDeclineOrTimeout(
   if (driverId && state.currentDriverId !== driverId) return;
   clearTimeout(state.timeout);
   activeErrandOffers.delete(errandId);
+  // Con [driverId] lo rechazó él; sin él, se le pasó el tiempo.
+  if (driverId) _anotarRechazo('errand', errandId, driverId);
   await _offerErrandToCandidate(errandId, state.candidates, state.candidateIndex + 1, state.retry);
 }
 
@@ -1454,8 +1493,8 @@ export async function startOrderMatchingCycle(orderId: string, attempt = 0): Pro
  * dejaba al restaurante con la comida hecha y sin repartidor, sin saberlo.
  */
 function _retryOrSurrenderOrder(orderId: string, attempt: number): void {
-  const sigue = scheduleSearchRetry(`order:${orderId}`, attempt, () => {
-    void startOrderMatchingCycle(orderId, attempt + 1);
+  const sigue = scheduleSearchRetry(`order:${orderId}`, attempt, (n) => {
+    void startOrderMatchingCycle(orderId, n);
   });
   if (!sigue) void _notifyOrderNoDriver(orderId);
 }
@@ -1590,6 +1629,8 @@ export async function onOrderDeclineOrTimeout(
   if (driverId && state.currentDriverId !== driverId) return;
   clearTimeout(state.timeout);
   activeOrderOffers.delete(orderId);
+  // Con [driverId] lo rechazó él; sin él, se le pasó el tiempo.
+  if (driverId) _anotarRechazo('order', orderId, driverId);
   await _offerOrderToCandidate(orderId, state.candidates, state.candidateIndex + 1, state.attempt);
 }
 
@@ -1666,5 +1707,46 @@ export async function reenviarOfertasVigentes(driverId: string): Promise<number>
     n++;
   }
   if (n > 0) console.log(`[Matching] Reenviada(s) ${n} oferta(s) pendiente(s) al conductor ${driverId}`);
+  return n;
+}
+
+// ─── Volvió un conductor: se busca YA ───────────────────────────────────────────
+//
+// Reporte: «en la zona de notificaciones le sale la solicitud, pero al entrar no
+// está». El aviso del teléfono dura para siempre y la oferta dura 19 segundos:
+// quien lo tocaba al medio minuto no tenía ninguna oferta viva que reenviarle, y
+// el inicio se quedaba vacío hasta el siguiente intento. Si hay servicios
+// esperando el próximo intento, no tiene sentido hacerlo esperar: se buscan ya,
+// con las reglas de siempre (cercanía, tipo de vehículo, preferencias).
+
+/** Un mismo servicio no se adelanta más de una vez en este rato. */
+const ADELANTO_CADA_MS = 2_000;
+const _adelantado = new Map<string, number>();
+
+/**
+ * Adelanta las búsquedas que están esperando su próximo intento. Devuelve
+ * cuántas, o null si la posición del conductor es vieja: todavía no saldría
+ * como candidato, y hay que esperar su primer latido.
+ */
+export async function adelantarBusquedas(driverId: string): Promise<number | null> {
+  if (searchRetries.size === 0) return 0;
+  const d = await prisma.driver.findUnique({
+    where: { id: driverId },
+    select: { status: true, lastSeenAt: true },
+  });
+  if (!d || d.status === 'OFFLINE') return null;
+  if (!d.lastSeenAt || Date.now() - d.lastSeenAt.getTime() > GEO_FRESHNESS_S * 1000) return null;
+  const ahora = Date.now();
+  let n = 0;
+  for (const [key, r] of [...searchRetries]) {
+    if (ahora - (_adelantado.get(key) ?? 0) < ADELANTO_CADA_MS) continue;
+    _adelantado.set(key, ahora);
+    r.yaMismo();
+    n++;
+  }
+  if (_adelantado.size > 500) {
+    for (const [k, t] of _adelantado) if (ahora - t > ADELANTO_CADA_MS) _adelantado.delete(k);
+  }
+  if (n > 0) console.log(`[Matching] ${driverId} volvió: ${n} búsqueda(s) adelantada(s)`);
   return n;
 }

@@ -149,6 +149,9 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
 
   /// El id con que esta pantalla etiquetó el GPS (ver `dispose`).
   String? _miIdWs;
+
+  /// Vuelve a pedir el trayecto por las calles si no llegó.
+  Timer? _reintentoRuta;
   int _segundosOferta = 0;
   Timer? _cuentaOferta;
   StreamSubscription<Map<String, dynamic>>? _encTripSub;
@@ -432,6 +435,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     _encErrandSub?.cancel();
     _encOrderSub?.cancel();
     _cuentaOferta?.cancel();
+    _reintentoRuta?.cancel();
     _pulse.dispose();
     _posSub?.cancel();
 
@@ -498,10 +502,14 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
     _rutaReal = false;
     _posEnMapa = null;
 
-    // Ruta REAL por las calles (Routes API vía el proxy del backend): si el
-    // servidor tiene GOOGLE_MAPS_API_KEY, reemplaza la esquina en L simulada.
-    // Sin llave/red devuelve null y el trazado actual se mantiene.
-    final routeTarget = target;
+    _pedirRutaReal(target);
+  }
+
+  /// Ruta REAL por las calles (Google, vía el servidor). Mientras no llegue se
+  /// ve una recta. Si falla se vuelve a pedir: antes se pedía UNA vez por tramo,
+  /// así que un segundo sin señal al aceptar dejaba todo el viaje sin trayecto.
+  void _pedirRutaReal(LatLng routeTarget) {
+    _reintentoRuta?.cancel();
     final desde = _driverPos;
     fetchRoutePoints(
       originLat: desde.latitude,
@@ -509,7 +517,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
       destLat: routeTarget.latitude,
       destLng: routeTarget.longitude,
     ).then((points) {
-      if (!mounted || points == null) return;
+      if (!mounted) return;
       // Solo si seguimos en el mismo tramo (no cambió la fase del viaje).
       final t = ref.read(activeTripProvider);
       final currentTarget = t == null
@@ -520,6 +528,12 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
       if (currentTarget == null ||
           currentTarget.latitude != routeTarget.latitude ||
           currentTarget.longitude != routeTarget.longitude) {
+        return;
+      }
+      if (points == null) {
+        _reintentoRuta = Timer(const Duration(seconds: 20), () {
+          if (mounted && !_rutaReal) _pedirRutaReal(routeTarget);
+        });
         return;
       }
       setState(() {
@@ -648,24 +662,16 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen>
   }
 
   List<LatLng> _generateWaypoints(LatLng from, LatLng to) {
-    // L-shaped path: horizontal leg first, then vertical leg.
-    // Simulates turning at a street corner rather than cutting diagonally.
-    const steps = 6;
-    final corner = LatLng(from.latitude, to.longitude);
-    final result = <LatLng>[];
-    for (int i = 1; i <= steps; i++) {
-      result.add(LatLng(
-        _lerp(from.latitude, corner.latitude, i / steps),
-        _lerp(from.longitude, corner.longitude, i / steps),
-      ));
-    }
-    for (int i = 1; i <= steps; i++) {
-      result.add(LatLng(
-        _lerp(corner.latitude, to.latitude, i / steps),
-        _lerp(corner.longitude, to.longitude, i / steps),
-      ));
-    }
-    return result;
+    // Una RECTA, que se lee como «es hacia allá». Antes era una L que doblaba
+    // en una esquina inventada: atravesaba manzanas y parecía un trayecto.
+    const pasos = 12;
+    return [
+      for (var i = 1; i <= pasos; i++)
+        LatLng(
+          _lerp(from.latitude, to.latitude, i / pasos),
+          _lerp(from.longitude, to.longitude, i / pasos),
+        ),
+    ];
   }
 
   double get _routeProgress => _waypoints.isEmpty

@@ -98,6 +98,7 @@ import {
   cabeOtroEncargo,
   PEDIDOS_SIMULTANEOS_MAX,
   reenviarOfertasVigentes,
+  adelantarBusquedas,
 } from '../services/matching.service';
 import {
   WsMessage,
@@ -242,7 +243,7 @@ function handleDriverAuth(ws: WebSocket, token: string, workMode: WorkMode): voi
       await getTripService().noteDriverConnected(payload.driverId);
       // Si tenía una oferta delante (le llegó el push con la app cerrada),
       // se le vuelve a mandar: si no, abría la app y no veía nada.
-      await reenviarOfertasVigentes(payload.driverId);
+      await _alVolverElConductor(payload.driverId);
     })();
 
     sendTo(ws, { type: 'auth_ok', driverId: payload.driverId, workMode });
@@ -253,6 +254,26 @@ function handleDriverAuth(ws: WebSocket, token: string, workMode: WorkMode): voi
   } catch {
     sendTo(ws, { type: 'auth_error', message: 'Invalid or expired token' });
     ws.close();
+  }
+}
+
+/** Volvieron a la app y aún no mandan una posición fresca: ver abajo. */
+const _esperandoPosicion = new Set<string>();
+
+/**
+ * El conductor volvió a la app (se reconectó, o tocó el aviso de una solicitud).
+ *
+ * Primero se le reenvía la oferta que tenga delante. Si su turno ya pasó —el
+ * aviso se queda en el teléfono y la oferta dura segundos—, se buscan YA los
+ * servicios que esperaban el siguiente intento. Sin posición fresca no saldría
+ * como candidato, así que en ese caso se hace con su primer latido.
+ */
+async function _alVolverElConductor(driverId: string): Promise<void> {
+  try {
+    if (await reenviarOfertasVigentes(driverId) > 0) return;
+    if (await adelantarBusquedas(driverId) === null) _esperandoPosicion.add(driverId);
+  } catch (e) {
+    console.warn('[WS] al volver el conductor:', (e as Error).message);
   }
 }
 
@@ -647,9 +668,11 @@ async function handleLocationUpdate(
   // (no active trip).
   const driverId = driverIdByWs.get(ws);
   if (driverId) {
+    _ultimaPosicion.set(driverId, { enServicio: tripId !== null, cuando: Date.now() });
     const antes = await updateDriverGeo(driverId, lat, lng, tomadoEn);
     if (antes === 'OFFLINE') void _curarFueraDeLineaConLatido(ws, driverId);
     _vigilarLatidoSinServicio(ws, driverId, antes, tripId);
+    if (_esperandoPosicion.delete(driverId)) void adelantarBusquedas(driverId).catch(() => {});
   }
 
   // Relay the live position to the passenger of the active trip, if any.
@@ -770,6 +793,50 @@ function sendToClient(clientId: string, payload: Record<string, unknown>): void 
   entregarACliente(clientId, payload);
   // Fan-out a otras instancias (no-op sin Redis).
   publishDelivery({ kind: 'client', id: clientId }, payload);
+}
+
+// ─── Qué pantalla tiene delante el conductor ──────────────────────────────────
+//
+// La app etiqueta cada posición con el servicio SOLO mientras tiene su pantalla
+// abierta; desde el inicio la manda sin id. Con eso se arreglan dos cosas en las
+// apps ya instaladas, sin esperar a que actualicen.
+const _ultimaPosicion = new Map<string, { enServicio: boolean; cuando: number }>();
+
+/**
+ * LA SOLICITUD QUE NO ENSEÑABA NADIE (reporte del 28 de diciembre).
+ *
+ * Al repartidor que ya lleva un encargo, el siguiente le llega marcado
+ * `chained` y lo pinta la pantalla del servicio. Pero si salió al inicio con la
+ * flecha —lo normal mientras el local cocina—, esa pantalla ya no existe y el
+ * inicio lo descartaba creyendo que lo enseñaba la otra: sonaba el aviso y no
+ * salía nada. En el inicio es una oferta como cualquiera, así que va sin marca.
+ */
+function _paraSuPantalla(driverId: string, msg: Record<string, unknown>): Record<string, unknown> {
+  if (msg['chained'] !== true) return msg;
+  if (msg['type'] !== 'errand_request' && msg['type'] !== 'order_request') return msg;
+  const p = _ultimaPosicion.get(driverId);
+  return p && !p.enServicio ? { ...msg, chained: false } : msg;
+}
+
+/** Hasta cuándo un `ping` vale por una posición: lo que tarda un local en cocinar. */
+const QUIETO_MAX_MS = 45 * 60_000;
+
+/**
+ * El repartidor QUIETO en el local. Con la pantalla del servicio abierta la app
+ * solo manda posición si se mueve diez metros, así que esperando la comida
+ * dejaba de «latir» y a los dos minutos salía del despacho: justo cuando puede
+ * llevarse otro. Su `ping` dice que la app sigue viva, y que no haya posición
+ * nueva dice que no se ha movido: la que tenemos sigue siendo buena.
+ */
+function _latidoDeQuieto(driverId: string): void {
+  const p = _ultimaPosicion.get(driverId);
+  if (!p?.enServicio) return;
+  const callado = Date.now() - p.cuando;
+  if (callado < 15_000 || callado > QUIETO_MAX_MS) return;
+  prisma.driver.updateMany({
+    where: { id: driverId, status: 'ON_TRIP' },
+    data: { lastSeenAt: new Date() },
+  }).catch(() => {});
 }
 
 function sendToDriverById(driverId: string, payload: Record<string, unknown>): void {
@@ -1599,16 +1666,19 @@ function onMessage(ws: WebSocket, raw: string): void {
       break;
     }
 
-    case 'ping':
+    case 'ping': {
       sendTo(ws, { type: 'pong' });
+      const quien = driverIdByWs.get(ws);
+      if (quien && driverConnections.get(quien)?.ws === ws) _latidoDeQuieto(quien);
       break;
+    }
 
     // La app volvió al primer plano (p. ej. tocando el push de una oferta)
     // con el socket aún vivo: se le reenvía la oferta que tenga delante.
     case 'offer_resync': {
       const driverId = driverIdByWs.get(ws);
       if (driverId && driverConnections.get(driverId)?.ws === ws) {
-        void reenviarOfertasVigentes(driverId);
+        void _alVolverElConductor(driverId);
       }
       break;
     }
@@ -1721,7 +1791,7 @@ const operatorSockets = new Map<string, Set<WebSocket>>();
 export function setupWebSocket(wss: WebSocketServer): void {
   // Wire up matching callbacks so the service can reach driver sockets and
   // notify passengers, without importing WebSocket internals directly.
-  registerSendToDriver((driverId, msg) => sendToDriverById(driverId, msg));
+  registerSendToDriver((driverId, msg) => sendToDriverById(driverId, _paraSuPantalla(driverId, msg)));
   // Mensaje nuevo en el chat de un servicio: a quien no tiene el chat abierto
   // se le entrega por su socket (sube su contador de no leídos) y el servicio
   // le manda además la notificación. Devuelve si ya lo estaba viendo.

@@ -1,5 +1,5 @@
 /**
- * E2E: el viaje urbano insiste un minuto antes de rendirse.
+ * E2E: el viaje urbano insiste tres minutos antes de rendirse.
  *
  * Antes se rendía al primer intento. Si en ESE segundo no había nadie a 5 km
  * —el conductor más cercano venía de dejar a otro pasajero, o su teléfono
@@ -86,7 +86,7 @@ async function main(): Promise<void> {
   // El conductor aparece cuando ya se pidió el viaje.
   const conductor = await conectarConductor('Llega tarde');
   console.log('   (conductor conectado; esperando al siguiente barrido…)');
-  await esperar(14_000);
+  await esperar(17_000);
 
   const paraEsteViaje = ofertas.filter((o) => o.tripId === viaje);
   comprobar('el reintento SÍ le ofrece el viaje', paraEsteViaje.length >= 1,
@@ -99,7 +99,7 @@ async function main(): Promise<void> {
   const aceptado = await onDriverAccept(viaje, conductor);
   comprobar('la aceptación prospera', aceptado, 'no pudo aceptar');
   const antes = ofertas.length;
-  await esperar(14_000);
+  await esperar(17_000);
   comprobar('no vuelve a barrer un viaje ya tomado', ofertas.length === antes,
     `siguió ofreciendo (${ofertas.length - antes} ofertas de más)`);
   const estado = await prisma.trip.findUnique({ where: { id: viaje }, select: { status: true } });

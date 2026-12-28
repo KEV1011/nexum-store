@@ -252,6 +252,8 @@ class LocationService {
 
   // ── Private helpers ────────────────────────────────────────────────────────
 
+  DateTime _ultimoEnServicio = DateTime.fromMillisecondsSinceEpoch(0);
+
   void _sendLocationBatch() {
     final ws = DriverWsService();
     if (!ws.isConnected) return;
@@ -259,7 +261,21 @@ class LocationService {
     // sincronizada con la ruta y el id del viaje; aquí solo alimentamos el
     // matching geoespacial cuando el conductor está libre, para no duplicar
     // los `location_update` del viaje.
-    if (ws.activeTripId != null) return;
+    //
+    // Salvo un latido espaciado: esa pantalla solo transmite cuando el conductor
+    // se MUEVE diez metros. Esperando la comida en el local no mandaba nada, y a
+    // los dos minutos el despacho lo daba por ausente y no le ofrecía el
+    // siguiente encargo.
+    if (ws.activeTripId != null) {
+      final ahora = DateTime.now();
+      if (ahora.difference(_ultimoEnServicio) < const Duration(seconds: 30)) return;
+      final quieto = _lastPosition;
+      if (quieto == null) return;
+      _ultimoEnServicio = ahora;
+      ws.sendLocationUpdate(quieto.latitude, quieto.longitude,
+          tripId: ws.activeTripId, tomadoEn: quieto.timestamp);
+      return;
+    }
     // Sin fix real no se reporta nada: ver `hasRealFix`. Un latido inventado
     // pone al conductor en el mapa del cliente donde no está.
     final pos = _lastPosition;
