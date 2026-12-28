@@ -1,4 +1,4 @@
-/// Hasta cuándo se puede cancelar gratis un pedido o un mandado, y cuánto
+/// Hasta cuándo se puede cancelar gratis un pedido, un mandado o un viaje, y cuánto
 /// costaría después. Lo calcula el servidor (`lib/cancelacion-cliente.ts`) con
 /// la misma regla con la que cobra: aquí solo corre el reloj.
 library;
@@ -8,6 +8,7 @@ enum ModoCancelacion { gratis, conCobro, no }
 /// Lo que se le dice antes de pedir, cuando todavía no hay un servicio del que
 /// leerlo. Una prueba lo compara con el del servidor.
 const int kMinutosGratisParaCancelar = 5;
+const int kMinutosGratisViaje = 2;
 
 class CancelacionInfo {
   const CancelacionInfo({

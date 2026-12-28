@@ -104,7 +104,7 @@ import {
   anclaDeMandadoNuevo,
 } from '../services/errand.service';
 import {
-  CobroCambioError, NoRecibidoError, cancelarConCobro, reportarPagoDeSaldo, saldoPendiente,
+  CobroCambioError, NoRecibidoError, cancelarConCobro, cancelarViajeConCobro, reportarPagoDeSaldo, saldoPendiente,
 } from '../services/no-recibido.service';
 import { sendPushToClient } from '../services/push.service';
 import { clienteSinDeuda } from '../middleware/saldo-pendiente.middleware';
@@ -534,7 +534,7 @@ router.post(
 
 // ─── Fletes de carga (turbo/camión/mula) ──────────────────────────────────────
 
-router.post('/freight/request', clientAuthMiddleware, clientRequestRateLimit, async (req, res) => {
+router.post('/freight/request', clientAuthMiddleware, clienteSinDeuda, clientRequestRateLimit, async (req, res) => {
   try {
     const freight = await createFreightRequest(req.clientId!, req.body as CreateFreightDTO);
     res.status(201).json({ success: true, data: freight });
@@ -801,14 +801,17 @@ router.get('/orders/:id', clientAuthMiddleware, async (req, res) => {
 // `aceptaCobro`: lo que la app le enseñó que debería pagar por cancelar fuera de
 // tiempo. Sin él, solo se cancela gratis.
 async function _cancelar(
-  tipo: 'order' | 'errand', clientId: string, id: string, body: unknown,
+  tipo: 'order' | 'errand' | 'trip', clientId: string, id: string, body: unknown,
 ): Promise<{ status: number; json: Record<string, unknown> }> {
   const b = (body ?? {}) as { aceptaCobro?: unknown };
   try {
     if (typeof b.aceptaCobro === 'number' && Number.isFinite(b.aceptaCobro)) {
-      const r = await cancelarConCobro(clientId, tipo, id, b.aceptaCobro);
+      const r = tipo === 'trip'
+        ? await cancelarViajeConCobro(clientId, id, b.aceptaCobro)
+        : await cancelarConCobro(clientId, tipo, id, b.aceptaCobro);
       return { status: 200, json: { success: true, data: r } };
     }
+    if (tipo === 'trip') return { status: 400, json: { success: false, error: 'aceptaCobro debe ser un número' } };
     const motivo = tipo === 'order' ? await cancelClientOrder(clientId, id) : await cancelClientErrand(clientId, id);
     return motivo
       ? { status: 400, json: { success: false, error: motivo } }
@@ -998,7 +1001,7 @@ router.get('/trips/estimate', async (req, res) => {
   }
 });
 
-router.post('/trips/request', clientAuthMiddleware, clientRequestRateLimit, async (req, res) => {
+router.post('/trips/request', clientAuthMiddleware, clienteSinDeuda, clientRequestRateLimit, async (req, res) => {
   const dto = req.body as {
     serviceType?: string; originAddress?: string; destinationAddress?: string;
     estimatedFare?: number; distanceKm?: number; etaMinutes?: number;
@@ -1090,6 +1093,14 @@ router.get('/trips/:id', clientAuthMiddleware, async (req, res) => {
 });
 
 router.post('/trips/:id/cancel', clientAuthMiddleware, async (req, res) => {
+  // `aceptaCobro` lo manda la app que ya enseña el reloj y el valor. Las de
+  // antes no lo mandan y cancelan gratis: no se le puede cobrar a nadie algo que
+  // su pantalla nunca le dijo.
+  if ((req.body as { aceptaCobro?: unknown } | undefined)?.aceptaCobro !== undefined) {
+    const r = await _cancelar('trip', req.clientId!, req.params['id']!, req.body);
+    res.status(r.status).json(r.json);
+    return;
+  }
   const ok = await cancelClientTrip(req.clientId!, req.params['id']!);
   if (!ok) { res.status(400).json({ success: false, error: 'Trip not found or cannot be cancelled' }); return; }
   res.json({ success: true });
@@ -1340,7 +1351,7 @@ router.get('/intercity/routes', (_req, res) => {
   });
 });
 
-router.post('/intercity/request', clientAuthMiddleware, clientRequestRateLimit, async (req, res) => {
+router.post('/intercity/request', clientAuthMiddleware, clienteSinDeuda, clientRequestRateLimit, async (req, res) => {
   // APLAZADO. Las apps nuevas ya no ofrecen el botón, pero una app ya
   // instalada sigue teniendo la interfaz vieja: sin esta comprobación, quien
   // no actualice seguiría creando reservas que nadie va a despachar y se
@@ -1508,6 +1519,7 @@ router.get('/pool/urbano/tope', clientAuthMiddleware, async (req, res) => {
 router.post(
   '/pool/urbano/publish',
   clientAuthMiddleware,
+  clienteSinDeuda,
   clientRequestRateLimit,
   async (req, res) => {
     const b = req.body as Partial<PublishPassengerSeatDTO>;
@@ -1623,7 +1635,7 @@ router.get('/intercity/pool/:id', clientAuthMiddleware, async (req, res) => {
   res.json({ success: true, data: trip });
 });
 
-router.post('/intercity/pool/:id/book', clientAuthMiddleware, async (req, res) => {
+router.post('/intercity/pool/:id/book', clientAuthMiddleware, clienteSinDeuda, async (req, res) => {
   // Igual que arriba, pero SOLO para salidas intermunicipales: el puesto de
   // taxi URBANO se reserva por esta misma ruta, y cortarla entera le decía
   // «el servicio intermunicipal abre pronto» a quien iba al centro.

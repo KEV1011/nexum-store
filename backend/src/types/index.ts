@@ -1056,6 +1056,8 @@ export type TransportServiceType = 'taxi' | 'moto' | 'particular' | 'envios';
 
 export interface ClientTripDTO {
   id: string;
+  /** Hasta cuándo se cancela gratis y cuánto cuesta después (vivo). */
+  cancelacion?: CancelacionDTO;
   requestRef: string;
   /** La indicación que el pasajero le dejó al conductor. */
   passengerNote?: string;

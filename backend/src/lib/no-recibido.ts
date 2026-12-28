@@ -70,13 +70,21 @@ export interface ValoresDelCaso {
   deliveryFee: number;
   paidOnline: boolean;
   reason?: string;
+  kind?: string;
+  /** Falta que el repartidor diga cuánto puso. */
+  purchasePending?: boolean;
 }
 
 /** Lo que propone el panel cobrarle al cliente: la compra más el domicilio. */
 export function cobroSugerido(c: ValoresDelCaso): number {
   if (c.paidOnline) return 0;
-  // Al que canceló se le dijo un valor antes de confirmar: ese es.
-  return (c.reason === CANCELO_TARDE ? c.purchaseExpected : c.purchaseDeclared) + c.deliveryFee;
+  if (c.reason !== CANCELO_TARDE) return c.purchaseDeclared + c.deliveryFee;
+  // Canceló un mandado y el repartidor ya dijo cuánto puso o le cobró el local:
+  // eso, sin pasar del «hasta» que el cliente aceptó. Si falta su respuesta, o
+  // es un pedido con precio cerrado, el valor que se le enseñó.
+  const compra = c.kind === 'errand' && c.purchasePending === false
+    ? Math.min(c.purchaseDeclared, c.purchaseExpected) : c.purchaseExpected;
+  return compra + c.deliveryFee;
 }
 
 /** Tope de lo que se cobra o se reconoce: frena el cero de más. */

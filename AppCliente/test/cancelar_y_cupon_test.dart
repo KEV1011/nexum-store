@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -7,8 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nexum_client/core/network/api_client.dart';
 import 'package:nexum_client/features/errands/presentation/widgets/calificar_compra.dart';
 import 'package:nexum_client/features/payments/presentation/widgets/cupon_de_domicilio.dart';
+import 'package:nexum_client/features/transport/domain/entities/transport_request_entity.dart';
+import 'package:nexum_client/features/transport/presentation/providers/transport_provider.dart';
 import 'package:nexum_client/shared/models/cancelacion_info.dart';
 import 'package:nexum_client/shared/widgets/cancelar_servicio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Servidor implements HttpClientAdapter {
   _Servidor(this.responder);
@@ -73,6 +77,10 @@ void main() {
         ts.readAsStringSync(),
         contains('MINUTOS_GRATIS = $kMinutosGratisParaCancelar;'),
       );
+      expect(
+        ts.readAsStringSync(),
+        contains('MINUTOS_GRATIS_VIAJE = $kMinutosGratisViaje;'),
+      );
     });
   });
 
@@ -82,8 +90,71 @@ void main() {
       cosa: 'pedido',
       onCancelar: () {},
     )));
-    expect(find.textContaining(r'pagas hasta $25.000'), findsOneWidget);
+    expect(
+      find.textContaining(r'ya se compró más el domicilio: hasta $25.000'),
+      findsOneWidget,
+    );
     expect(find.text('Cancelar'), findsOneWidget);
+  });
+
+  group('cancelar un viaje', () {
+    late _Servidor s;
+    Future<TransportNotifier> conViaje((int, String) respuesta) async {
+      SharedPreferences.setMockInitialValues({
+        'nexum_transport_v1': [
+          jsonEncode({
+            'id': 't1',
+            'requestRef': 'ZP-1',
+            'serviceType': 'moto',
+            'originAddress': 'A',
+            'destinationAddress': 'B',
+            'estimatedFare': 6500,
+            'distanceKm': 2.1,
+            'etaMinutes': 9,
+            'status': 'completed',
+            'createdAt': '2026-12-28T15:00:00Z',
+          }),
+        ],
+      });
+      s = _Servidor((_) => respuesta);
+      final dio = Dio(BaseOptions(baseUrl: 'http://x'))..httpClientAdapter = s;
+      final c = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(dio)],
+      );
+      addTearDown(c.dispose);
+      final n = c.read(transportProvider.notifier);
+      await n.cargado;
+      return n;
+    }
+
+    test('siempre dice cuánto acepta pagar, aunque sea cero', () async {
+      final n = await conViaje((200, '{"success":true,"data":{"cobro":0}}'));
+      expect((await n.cancelRequest('t1')).cancelado, isTrue);
+      expect((s.peticiones.last.data as Map)['aceptaCobro'], 0);
+    });
+
+    test('si ya cuesta, NO se enseña cancelado y trae el valor', () async {
+      final n = await conViaje(
+        (409, '{"error":"Tu conductor ya va en camino.","cobro":5000}'),
+      );
+      final r = await n.cancelRequest('t1');
+      expect(r.cancelado, isFalse);
+      expect(r.cobro, 5000);
+      // ignore: invalid_use_of_protected_member
+      expect(n.state.byId('t1')!.status, isNot(TransportStatus.cancelled));
+    });
+
+    testWidgets('el renglón dice que paga por la ida', (t) async {
+      await t.pumpWidget(_app(CancelarServicio(
+        info: const CancelacionInfo(
+          modo: ModoCancelacion.conCobro,
+          cobro: 5000,
+        ),
+        cosa: 'viaje',
+        onCancelar: () {},
+      )));
+      expect(find.textContaining(r'pagas $5.000'), findsOneWidget);
+    });
   });
 
   testWidgets('si el valor subió, se vuelve a preguntar con el nuevo',

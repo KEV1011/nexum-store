@@ -8,6 +8,7 @@ import 'package:nexum_client/core/network/api_client.dart';
 import 'package:nexum_client/core/utils/lista_json.dart';
 import 'package:nexum_client/features/transport/domain/entities/transport_request_entity.dart';
 import 'package:nexum_client/features/transport/domain/entities/trip_option_entity.dart';
+import 'package:nexum_client/shared/models/cancelacion_info.dart';
 import 'package:nexum_client/shared/services/transport_ws_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -413,6 +414,7 @@ class TransportNotifier extends StateNotifier<TransportState> {
         terminandoOtroViaje: payload.containsKey('driverFinishingOtherTrip')
             ? payload['driverFinishingOtherTrip'] == true
             : status == TransportStatus.accepted && r.terminandoOtroViaje,
+        cancelacion: CancelacionInfo.fromJson(payload['cancelacion']),
       );
     });
   }
@@ -448,38 +450,42 @@ class TransportNotifier extends StateNotifier<TransportState> {
     _timers.putIfAbsent(id, () => []).add(timer);
   }
 
-  /// Cancela el viaje. Devuelve el motivo si el servidor lo rechazó.
+  /// Cancela el viaje. [aceptaCobro] es lo que la persona aceptó pagar si el
+  /// conductor ya va en camino; null = gratis.
   ///
-  /// El estado local se marca cancelado de inmediato (la respuesta al toque
-  /// tiene que ser instantánea), pero si el backend dice que no, la pantalla lo
-  /// enseña: seguir mostrando «cancelado» con un conductor en camino es peor
-  /// que un error.
-  Future<String?> cancelRequest(String id) async {
+  /// Primero el servidor: el viaje sigue en pantalla y con su seguimiento hasta
+  /// que de verdad quede cancelado. Enseñar «cancelado» con un conductor en
+  /// camino es peor que hacer esperar un segundo.
+  Future<ResultadoCancelar> cancelRequest(
+    String id, {
+    double? aceptaCobro,
+  }) async {
+    try {
+      await _dio.post<Map<String, dynamic>>(
+        '/client/trips/$id/cancel',
+        // Siempre va: así el servidor sabe que esta app enseña el valor, y si
+        // el tiempo gratis se acabó mientras decidía, lo dice en vez de cobrar.
+        data: {'aceptaCobro': aceptaCobro ?? 0},
+      );
+    } on DioException catch (e) {
+      final d = e.response?.data;
+      final motivo = d is Map ? d['error'] : null;
+      final cobro = d is Map ? d['cobro'] : null;
+      return ResultadoCancelar.no(
+        motivo is String && motivo.isNotEmpty
+            ? motivo
+            : 'No pudimos cancelar el viaje. Revisa tu conexión e inténtalo '
+                'de nuevo.',
+        cobro: cobro is num ? cobro.toDouble() : null,
+      );
+    }
     for (final t in _timers[id] ?? <Timer>[]) {
       t.cancel();
     }
     _timers.remove(id);
     _wsService.unsubscribeTrip(id);
     _update(id, (r) => r.copyWith(status: TransportStatus.cancelled));
-    // Cancela también en el backend para liberar/avisar al conductor asignado.
-    return _cancelOnServer(id);
-  }
-
-  /// Cancela en el servidor. Devuelve el motivo si NO se pudo.
-  ///
-  /// Antes se lo tragaba con un `catch (_) {}` y el comentario «la cancelación
-  /// local ya se aplicó a la UI». Eso es justo el problema: el pasajero veía
-  /// «cancelado» mientras el backend seguía con el viaje vivo y el conductor en
-  /// camino a recogerlo. La pantalla tiene que poder decirlo.
-  Future<String?> _cancelOnServer(String id) async {
-    try {
-      await _dio.post<Map<String, dynamic>>('/client/trips/$id/cancel');
-      return null;
-    } on DioException catch (e) {
-      final data = e.response?.data;
-      if (data is Map && data['error'] is String) return data['error'] as String;
-      return 'No pudimos confirmar la cancelación. Revisa tu conexión.';
-    }
+    return const ResultadoCancelar.ok();
   }
 
   /// Califica el viaje y **manda la nota al servidor**.

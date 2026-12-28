@@ -168,10 +168,12 @@ class _NoRecibeSheetState extends State<NoRecibeSheet> {
                 FilteringTextInputFormatter.allow(RegExp('[0-9.]')),
               ],
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: '¿Cuánto pusiste en el local?',
+              decoration: InputDecoration(
+                labelText: widget.canceloElCliente
+                    ? '¿Cuánto pagaste o te cobra el local?'
+                    : '¿Cuánto pusiste en el local?',
                 prefixText: r'$ ',
-                helperText: 'Escribe 0 si no pusiste nada',
+                helperText: 'Escribe 0 si no fue nada',
               ),
             ),
             const SizedBox(height: 12),

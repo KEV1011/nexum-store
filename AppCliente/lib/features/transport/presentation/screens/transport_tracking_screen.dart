@@ -22,7 +22,9 @@ import 'package:nexum_client/features/transport/domain/entities/transport_reques
 import 'package:nexum_client/features/transport/domain/camara_seguimiento.dart';
 import 'package:nexum_client/features/transport/presentation/providers/transport_provider.dart';
 import 'package:nexum_client/core/services/geo_service.dart';
+import 'package:nexum_client/shared/models/cancelacion_info.dart';
 import 'package:nexum_client/shared/services/transport_ws_service.dart';
+import 'package:nexum_client/shared/widgets/cancelar_servicio.dart';
 import 'package:nexum_client/shared/widgets/google_map_tiles.dart';
 import 'package:nexum_client/shared/widgets/map_pin.dart';
 import 'package:nexum_client/shared/widgets/vehicle_glyph.dart';
@@ -258,22 +260,22 @@ class _TrackingView extends ConsumerWidget {
                   _StatusCard(request: request),
                   const SizedBox(height: 16),
                   _TripDetails(request: request),
-                  if (request.status.canCancel) ...[
+                  if (request.status.canCancel ||
+                      (request.status == TransportStatus.arrived &&
+                          request.cancelacion != null)) ...[
                     const SizedBox(height: 16),
-                    _CancelButton(
-                      onCancel: () async {
-                        final motivo = await ref
+                    CancelarServicio(
+                      info: request.cancelacion ??
+                          const CancelacionInfo(modo: ModoCancelacion.gratis),
+                      cosa: 'viaje',
+                      onCancelar: () => confirmarCancelacion(
+                        context,
+                        info: request.cancelacion,
+                        cosa: 'viaje',
+                        cancelar: (cobro) => ref
                             .read(transportProvider.notifier)
-                            .cancelRequest(requestId);
-                        if (motivo != null && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(motivo),
-                              backgroundColor: AppColors.error,
-                            ),
-                          );
-                        }
-                      },
+                            .cancelRequest(requestId, aceptaCobro: cobro),
+                      ),
                     ),
                   ],
                   if (request.isCompleted && !request.isRated) ...[
@@ -1524,62 +1526,6 @@ class _StatChip extends StatelessWidget {
           textAlign: TextAlign.center,
         ),
       ],
-    );
-  }
-}
-
-// ── Cancel ────────────────────────────────────────────────────────────────────
-
-class _CancelButton extends StatelessWidget {
-  const _CancelButton({required this.onCancel});
-
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    return OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.error,
-        side: const BorderSide(color: AppColors.error),
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      onPressed: () {
-        showDialog<void>(
-          context: context,
-          builder: (_) => AlertDialog(
-            title: const Text('¿Cancelar solicitud?'),
-            content:
-                const Text('Esta acción no se puede deshacer.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('No'),
-              ),
-              FilledButton(
-                style:
-                    FilledButton.styleFrom(foregroundColor: colorDeTextoSobre(AppColors.error),
-backgroundColor: AppColors.error),
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  onCancel();
-                },
-                child: const Text('Sí, cancelar'),
-              ),
-            ],
-          ),
-        );
-      },
-      child: const Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.cancel_outlined, size: 18),
-          SizedBox(width: 8),
-          Text('Cancelar solicitud',
-              style: TextStyle(fontWeight: FontWeight.w600)),
-        ],
-      ),
     );
   }
 }

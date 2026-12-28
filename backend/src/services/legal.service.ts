@@ -82,11 +82,14 @@ costo mientras ningún local ni repartidor lo haya aceptado, y hasta cinco
 minutos después de que lo acepten si la comida no está lista ni el repartidor ha
 llegado al local. Pasado ese tiempo, el usuario puede cancelar pagando lo que ya
 se preparó, se compró o se recorrió: la aplicación le muestra el valor máximo
-antes de confirmar y ZIPA lo revisa antes de cobrarlo. Si el usuario no recibe lo que
+antes de confirmar y ZIPA lo revisa antes de cobrarlo. Un viaje o un envío se
+puede cancelar sin costo hasta dos minutos después de que un conductor lo acepte,
+siempre que no haya llegado; después se paga la carrera mínima de esa categoría,
+por el desplazamiento del conductor. Si el usuario no recibe lo que
 pidió —no contesta, no lo acepta o dio mal la dirección— cuando el repartidor
 ya lo compró o lo recogió, ZIPA revisará el caso y podrá cobrarle el valor de la
-compra y del domicilio. Mientras ese saldo esté pendiente no podrá pedir nuevos
-domicilios ni mandados. El usuario puede pedir que se revise el cobro
+compra y del domicilio. Mientras tenga un saldo pendiente no podrá pedir nuevos
+servicios. El usuario puede pedir que se revise el cobro
 por Ayuda y soporte, en la aplicación.
 
 7. LIMITACIÓN DE RESPONSABILIDAD. En la máxima medida legal, ZIPA responde

@@ -10,7 +10,10 @@ import 'package:nexum_client/shared/models/cancelacion_info.dart';
 
 /// Se lee ANTES de pedir: que se entere al querer cancelar ya es tarde.
 class AvisoCancelarAntes extends StatelessWidget {
-  const AvisoCancelarAntes({super.key});
+  const AvisoCancelarAntes({this.viaje = false, super.key});
+
+  /// Taxi, particular, moto o envío: menos tiempo y se paga la mínima.
+  final bool viaje;
 
   @override
   Widget build(BuildContext context) {
@@ -21,8 +24,12 @@ class AvisoCancelarAntes extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            'Cancela gratis hasta $kMinutosGratisParaCancelar minutos después '
-            'de que lo acepten. Luego pagas lo que ya se hizo.',
+            viaje
+                ? 'Cancela gratis hasta $kMinutosGratisViaje minutos después '
+                    'de que te lo acepten. Luego pagas la carrera mínima.'
+                : 'Cancela gratis hasta $kMinutosGratisParaCancelar minutos '
+                    'después de que lo acepten. Luego pagas lo que ya se '
+                    'compró más el domicilio.',
             style: TextStyle(
               fontSize: 13,
               height: 1.35,
@@ -47,7 +54,7 @@ class CancelarServicio extends StatefulWidget {
 
   final CancelacionInfo info;
 
-  /// «pedido» o «mandado».
+  /// «pedido», «mandado» o «viaje».
   final String cosa;
   final VoidCallback onCancelar;
 
@@ -95,8 +102,12 @@ class _CancelarServicioState extends State<CancelarServicio> {
     final queda = info.restante(ahora);
     final gratis = info.esGratis(ahora);
     final texto = !gratis
-        ? 'Ya se está haciendo tu ${widget.cosa}. Si cancelas, pagas hasta '
-            '${CurrencyFormatter.format(info.cobro)}.'
+        ? widget.cosa == 'viaje'
+            ? 'Tu conductor ya salió por ti. Si cancelas, pagas '
+                '${CurrencyFormatter.format(info.cobro)}.'
+            : 'Ya se está haciendo tu ${widget.cosa}. Si cancelas, pagas lo '
+                'que ya se compró más el domicilio: hasta '
+                '${CurrencyFormatter.format(info.cobro)}.'
         : queda == null
             ? 'Puedes cancelar gratis mientras nadie lo haya aceptado.'
             : 'Te quedan ${relojCorto(queda)} para cancelar gratis.';
@@ -193,10 +204,16 @@ class _DialogoCancelar extends StatelessWidget {
       content: Text(
         valor == null
             ? 'No te cuesta nada.'
-            : 'Ya pasó el tiempo gratis y tu $cosa ya se está haciendo. Si '
-                'cancelas, quedas debiendo hasta '
-                '${CurrencyFormatter.format(valor)} y no podrás pedir otro '
-                'domicilio hasta pagarlo. ZIPA lo revisa antes de cobrarte.',
+            : cosa == 'viaje'
+                ? 'Tu conductor ya gastó tiempo y gasolina en ir por ti. Si '
+                    'cancelas, quedas debiendo '
+                    '${CurrencyFormatter.format(valor)} y no podrás pedir hasta '
+                    'pagarlos. ZIPA lo revisa antes de cobrarte.'
+                : 'Ya pasó el tiempo gratis y tu $cosa ya se está haciendo. Si '
+                    'cancelas, quedas debiendo lo que ya se compró más el '
+                    'domicilio, hasta '
+                    '${CurrencyFormatter.format(valor)}, y no podrás pedir '
+                    'hasta pagarlos. ZIPA lo revisa antes de cobrarte.',
       ),
       actions: [
         TextButton(

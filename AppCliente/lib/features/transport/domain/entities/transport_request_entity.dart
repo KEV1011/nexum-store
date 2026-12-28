@@ -3,6 +3,7 @@
 import 'package:latlong2/latlong.dart';
 
 import 'package:nexum_client/core/utils/eta_vivo.dart';
+import 'package:nexum_client/shared/models/cancelacion_info.dart';
 import 'package:nexum_client/shared/models/driver_card_info.dart';
 import 'package:nexum_client/features/transport/domain/entities/'
     'trip_stop_entity.dart';
@@ -175,6 +176,7 @@ class TransportRequestEntity {
     this.destLat,
     this.destLng,
     this.terminandoOtroViaje = false,
+    this.cancelacion,
   });
 
   factory TransportRequestEntity.fromJson(Map<String, dynamic> json) =>
@@ -246,6 +248,7 @@ class TransportRequestEntity {
         destLat: (json['destLat'] as num?)?.toDouble(),
         destLng: (json['destLng'] as num?)?.toDouble(),
         terminandoOtroViaje: json['driverFinishingOtherTrip'] == true,
+        cancelacion: CancelacionInfo.fromJson(json['cancelacion']),
       );
 
   final String id;
@@ -261,6 +264,10 @@ class TransportRequestEntity {
   /// para que pueda iniciar el viaje. Si quien te recoge no te lo pide, no es
   /// tu conductor. Solo llega en las vistas propias del pasajero.
   final String? boardingPin;
+
+  /// Hasta cuándo se cancela gratis y cuánto cuesta después. Null con un
+  /// servidor anterior a esta regla: entonces no cuesta nada.
+  final CancelacionInfo? cancelacion;
 
   /// La indicación que el pasajero le dejó al conductor al pedir.
   final String? passengerNote;
@@ -398,6 +405,7 @@ class TransportRequestEntity {
     double? destLat,
     double? destLng,
     bool? terminandoOtroViaje,
+    CancelacionInfo? cancelacion,
     /// Borra la ficha del conductor. Para cuando el servicio vuelve a buscar
     /// porque el conductor lo soltó: con el `??` de siempre, la ficha del que
     /// se fue seguiría en pantalla debajo de «Buscando conductor».
@@ -445,6 +453,7 @@ class TransportRequestEntity {
       destLng: destLng ?? this.destLng,
       terminandoOtroViaje: !sinConductor &&
           (terminandoOtroViaje ?? this.terminandoOtroViaje),
+      cancelacion: cancelacion ?? this.cancelacion,
     );
   }
 

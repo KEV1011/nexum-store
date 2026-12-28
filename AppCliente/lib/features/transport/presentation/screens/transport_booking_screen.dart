@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:nexum_client/shared/widgets/cancelar_servicio.dart';
 import 'package:nexum_client/shared/widgets/pedir_celular.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_colors.dart';
@@ -388,6 +389,8 @@ class _TransportBookingScreenState
                 _AvisoPunto(texto: _faltaPunto!),
               ],
               const SizedBox(height: 28),
+              const AvisoCancelarAntes(viaje: true),
+              const SizedBox(height: 12),
               _botonPedir(sinVehiculos: sinVehiculos),
               const SizedBox(height: 16),
             ],
@@ -585,6 +588,8 @@ class _TransportBookingScreenState
                       ),
                     ],
                     const SizedBox(height: 14),
+                    const AvisoCancelarAntes(viaje: true),
+                    const SizedBox(height: 12),
                     _botonPedir(sinVehiculos: sinVehiculos),
                   ],
                 ),

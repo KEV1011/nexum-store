@@ -1,6 +1,6 @@
 // El saldo de quien pidió y no recibió: el repartidor ya había pagado en el
-// local. Mientras deba, el servidor no le crea domicilios ni mandados (los
-// viajes sí). Todo lo decide el servidor (`lib/no-recibido.ts`): aquí solo se
+// local, o el conductor ya iba por él. Mientras deba, el servidor no le crea
+// ningún servicio. Todo lo decide el servidor (`lib/no-recibido.ts`): aquí solo se
 // enseña cuánto es, a dónde se paga y si ya dijo que pagó.
 
 import 'package:dio/dio.dart';
@@ -118,7 +118,7 @@ class AvisoSaldoPendiente extends ConsumerWidget {
                       Text(
                         s.enRevision
                             ? 'Estamos confirmando tu pago.'
-                            : 'Págalos para volver a pedir domicilios.',
+                            : 'Págalos para volver a pedir.',
                         style: TextStyle(
                           fontSize: 13,
                           color: context.textSecondaryColor,
@@ -245,8 +245,9 @@ class _SaldoPendienteScreenState extends ConsumerState<SaldoPendienteScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Pediste y no lo recibiste. El repartidor ya había pagado en el '
-          'local. Cuando lo pagues puedes volver a pedir domicilios y mandados.',
+          'Es de un servicio que no recibiste o cancelaste tarde, cuando el '
+          'conductor o el repartidor ya habían hecho su parte. Cuando lo '
+          'pagues puedes volver a pedir.',
           style: suave,
         ),
         const SizedBox(height: 18),
