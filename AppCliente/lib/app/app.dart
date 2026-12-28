@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nexum_client/app/router/app_router.dart';
 import 'package:nexum_client/app/theme/app_theme.dart';
 import 'package:nexum_client/app/theme/theme_provider.dart';
+import 'package:nexum_client/core/network/api_client.dart';
 import 'package:nexum_client/core/ui/escala_texto.dart';
 import 'package:nexum_client/features/orders/presentation/providers/'
     'orders_provider.dart';
@@ -53,6 +54,9 @@ class _ZIPAClientAppState extends ConsumerState<ZIPAClientApp>
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeProvider);
+    ref.listen(saldoBloqueadoProvider, (_, __) {
+      router.push(AppRoutes.saldoPendiente);
+    });
 
     return MaterialApp.router(
       title: 'ZIPA',

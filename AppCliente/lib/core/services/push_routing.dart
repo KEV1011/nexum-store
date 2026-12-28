@@ -72,6 +72,11 @@ String? rutaDeNotificacion(Map<String, dynamic> data) {
           return ok ? AppRoutes.transportTrackingPath(tripId) : AppRoutes.home;
       }
 
+    // Debe un servicio que no recibió, o ya quedó al día.
+    case 'saldo_pendiente':
+      return AppRoutes.saldoPendiente;
+
+    case 'order_no_cancelado':
     case 'order_accepted':
     case 'order_preparing':
     case 'order_ready':

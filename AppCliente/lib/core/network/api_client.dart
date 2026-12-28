@@ -57,6 +57,13 @@ bool tokenRechazado(RequestOptions peticion, int? status) {
   return auth is String && auth.startsWith('Bearer ') && auth.length > 7;
 }
 
+/// El servidor no creó el servicio porque la persona tiene un saldo pendiente.
+bool rechazoPorSaldo(Object? cuerpo) =>
+    cuerpo is Map && cuerpo['code'] == 'saldo_pendiente';
+
+/// Sube cada vez que un servicio se rechaza por saldo. Lo escucha `app.dart`.
+final saldoBloqueadoProvider = StateProvider<int>((ref) => 0);
+
 // ── Dio provider ──────────────────────────────────────────────────────────────
 
 final apiClientProvider = Provider<Dio>((ref) {
@@ -72,5 +79,18 @@ final apiClientProvider = Provider<Dio>((ref) {
     ),
   );
   dio.interceptors.add(_AuthInterceptor());
+  // Debe un servicio que no recibió: las tres rutas que crean domicilios y
+  // mandados lo rechazan igual, así que se atiende en un solo sitio (la app
+  // abre «Saldo pendiente», donde dice cuánto es y a dónde se paga).
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onError: (e, handler) {
+        if (rechazoPorSaldo(e.response?.data)) {
+          ref.read(saldoBloqueadoProvider.notifier).state++;
+        }
+        handler.next(e);
+      },
+    ),
+  );
   return dio;
 });

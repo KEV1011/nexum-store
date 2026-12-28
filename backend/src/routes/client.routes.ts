@@ -101,6 +101,9 @@ import {
   reabrirBusquedaMandado,
   anclaDeMandadoNuevo,
 } from '../services/errand.service';
+import { NoRecibidoError, reportarPagoDeSaldo, saldoPendiente } from '../services/no-recibido.service';
+import { sendPushToClient } from '../services/push.service';
+import { clienteSinDeuda } from '../middleware/saldo-pendiente.middleware';
 import { puntoValido } from '../lib/punto-mandado';
 import { startErrandMatchingCycle, getNearbyDriverPositions, cancelSearchRetry } from '../services/matching.service';
 import {
@@ -705,7 +708,7 @@ router.get('/businesses/:id/envio', async (req, res) => {
 
 // ─── Orders (auth required) ───────────────────────────────────────────────────
 
-router.post('/orders', clientAuthMiddleware, clientRequestRateLimit, async (req, res) => {
+router.post('/orders', clientAuthMiddleware, clienteSinDeuda, clientRequestRateLimit, async (req, res) => {
   const clientId = req.clientId!;
   // Puede faltar: las cuentas de Google/Apple nacen sin teléfono.
   const clientPhone = req.clientPhone ?? '';
@@ -787,14 +790,39 @@ router.get('/orders/:id', clientAuthMiddleware, async (req, res) => {
   res.json({ success: true, data: order });
 });
 
-// Cancela un pedido (hasta que el repartidor lo recoja); avisa al repartidor.
+// Cancela un pedido: el primer minuto, o mientras nadie lo haya aceptado.
 router.post('/orders/:id/cancel', clientAuthMiddleware, async (req, res) => {
-  const ok = await cancelClientOrder(req.clientId!, req.params['id']!);
-  if (!ok) {
-    res.status(400).json({ success: false, error: 'El pedido no existe o ya no se puede cancelar' });
+  const motivo = await cancelClientOrder(req.clientId!, req.params['id']!);
+  if (motivo) {
+    // Las apps hasta la 1.0.6 pintan «cancelado» sin mirar la respuesta. A
+    // ellas se les avisa por notificación que el pedido SIGUE; la nueva manda
+    // `esperaRespuesta` y enseña el motivo en pantalla.
+    if ((req.body as { esperaRespuesta?: unknown } | undefined)?.esperaRespuesta !== true) {
+      void sendPushToClient(req.clientId!, {
+        title: 'Tu pedido NO se canceló', body: motivo,
+        data: { type: 'order_no_cancelado', orderId: req.params['id']! },
+      });
+    }
+    res.status(400).json({ success: false, error: motivo });
     return;
   }
   res.json({ success: true });
+});
+
+// GET /client/saldo-pendiente — lo que debe por servicios que pidió y no
+// recibió. POST …/pago { referencia } — dice que ya pagó; ZIPA lo confirma.
+router.get('/saldo-pendiente', clientAuthMiddleware, async (req, res) => {
+  res.json({ success: true, data: await saldoPendiente(req.clientId!) });
+});
+router.post('/saldo-pendiente/pago', clientAuthMiddleware, async (req, res) => {
+  try {
+    const data = await reportarPagoDeSaldo(req.clientId!, (req.body as { referencia?: unknown }).referencia);
+    res.json({ success: true, data });
+  } catch (err) {
+    const e = err instanceof NoRecibidoError ? err : null;
+    if (!e) console.error('[NoRecibido]', err);
+    res.status(e?.status ?? 500).json({ success: false, error: e?.message ?? 'No pudimos registrarlo.' });
+  }
 });
 
 // POST /client/orders/:id/recoger-en-taquilla — el cliente va por su encomienda.
@@ -1072,6 +1100,7 @@ router.put('/fcm-token', clientAuthMiddleware, async (req, res) => {
 router.post(
   '/comercios/:id/comprar',
   clientAuthMiddleware,
+  clienteSinDeuda,
   clientRequestRateLimit,
   async (req, res) => {
     const body = req.body as {
@@ -1142,7 +1171,7 @@ router.post('/errands/cotizar', clientAuthMiddleware, async (req, res) => {
   }
 });
 
-router.post('/errands/request', clientAuthMiddleware, clientRequestRateLimit, async (req, res) => {
+router.post('/errands/request', clientAuthMiddleware, clienteSinDeuda, clientRequestRateLimit, async (req, res) => {
   const dto = req.body as Partial<RequestClientErrandDTO> & { pickupLat?: number; pickupLng?: number };
   if (!dto.category || !dto.description || !dto.pickupAddress || !dto.dropoffAddress) {
     res.status(400).json({ success: false, error: 'category, description, pickupAddress, dropoffAddress are required' });
@@ -1237,8 +1266,8 @@ router.post('/errands/:id/reintentar', clientAuthMiddleware, async (req, res) =>
 });
 
 router.post('/errands/:id/cancel', clientAuthMiddleware, async (req, res) => {
-  const ok = await cancelClientErrand(req.clientId!, req.params['id']!);
-  if (!ok) { res.status(400).json({ success: false, error: 'Errand not found or cannot be cancelled' }); return; }
+  const motivo = await cancelClientErrand(req.clientId!, req.params['id']!);
+  if (motivo) { res.status(400).json({ success: false, error: motivo }); return; }
   res.json({ success: true });
 });
 

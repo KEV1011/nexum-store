@@ -69,6 +69,7 @@ import 'package:nexum_client/features/ride_negotiation/presentation/screens/'
     'request_ride_screen.dart';
 import 'package:nexum_client/features/onboarding/presentation/screens/'
     'onboarding_screen.dart';
+import 'package:nexum_client/features/saldo/saldo_pendiente.dart';
 import 'package:nexum_client/features/safety/presentation/screens/'
     'trusted_contact_screen.dart';
 import 'package:nexum_client/features/orders/presentation/screens/'
@@ -106,6 +107,9 @@ abstract final class AppRoutes {
   /// Pedir en varios locales a la vez: un pedido por local.
   static const String pedidoVarios = '/pedir-en-varios';
   static const String addresses = '/addresses';
+
+  /// Lo que debe por servicios que pidió y no recibió.
+  static const String saldoPendiente = '/saldo-pendiente';
 
   // Rutas paramétricas
   static const String business = '/business/:id';
@@ -353,6 +357,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           child: OrderTrackingScreen(
             orderId: state.pathParameters['id'] ?? '',
           ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.saldoPendiente,
+        pageBuilder: (context, state) => AppTransitions.slideLeft(
+          pageKey: state.pageKey,
+          child: const SaldoPendienteScreen(),
         ),
       ),
       GoRoute(

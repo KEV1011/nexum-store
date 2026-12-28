@@ -77,7 +77,14 @@ irrenunciables del consumidor bajo la ley colombiana.
 
 6. TARIFAS Y PAGOS. Las tarifas se informan antes de confirmar cada servicio.
 Los pagos en línea se procesan a través de pasarelas certificadas; ZIPA no
-almacena datos de tarjetas.
+almacena datos de tarjetas. Un domicilio o un mandado se puede cancelar sin
+costo durante el primer minuto después de pedirlo y, pasado ese tiempo, mientras
+ningún local ni repartidor lo haya aceptado. Si el usuario no recibe lo que
+pidió —no contesta, no lo acepta o dio mal la dirección— cuando el repartidor
+ya lo compró o lo recogió, ZIPA revisará el caso y podrá cobrarle el valor de la
+compra y del domicilio. Mientras ese saldo esté pendiente no podrá pedir nuevos
+domicilios ni mandados. El usuario puede pedir que se revise el cobro
+por Ayuda y soporte, en la aplicación.
 
 7. LIMITACIÓN DE RESPONSABILIDAD. En la máxima medida legal, ZIPA responde
 como intermediario tecnológico; el servicio de transporte es prestado por el

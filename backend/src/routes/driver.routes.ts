@@ -33,6 +33,7 @@ import {
   UpsertDriverDocumentDTO,
 } from '../types';
 import { documentUpload, fileToUrl, ALLOWED_TYPES } from '../lib/upload';
+import { NoRecibidoError, reportarNoRecibido } from '../services/no-recibido.service';
 import {
   ManifestError,
   listDriverManifests,
@@ -1529,6 +1530,42 @@ router.post('/orders/:id/status', async (req: Request, res: Response): Promise<v
     _responderErrorDeEstado(res, err, 'pedido');
   }
 });
+
+// POST /driver/servicios/:tipo/:id/no-recibido — el cliente no contesta o no
+// lo quiso recibir. Multipart: motivo, compra, nota y la foto del recibo
+// (opcional). Cierra el servicio sin liquidar y ZIPA revisa el caso.
+router.post(
+  '/servicios/:tipo/:id/no-recibido',
+  (req: Request, res: Response, next) => {
+    documentUpload.single('file')(req, res, (err) => {
+      if (err) { res.status(400).json({ success: false, error: err.message }); return; }
+      next();
+    });
+  },
+  async (req: Request, res: Response): Promise<void> => {
+    const tipo = req.params['tipo'];
+    if (tipo !== 'order' && tipo !== 'errand') {
+      res.status(400).json({ success: false, error: 'Esto solo aplica a pedidos y mandados.' });
+      return;
+    }
+    if (req.file && !req.file.mimetype.startsWith('image/')) {
+      res.status(400).json({ success: false, error: 'El recibo debe ser una foto.' });
+      return;
+    }
+    try {
+      const data = await reportarNoRecibido(
+        req.driverId!, tipo, req.params['id']!,
+        (req.body ?? {}) as { motivo?: unknown; compra?: unknown; nota?: unknown },
+        req.file ? fileToUrl(req.file) : null,
+      );
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      const e = err instanceof NoRecibidoError ? err : null;
+      if (!e) console.error('[NoRecibido]', err);
+      res.status(e?.status ?? 500).json({ success: false, error: e?.message ?? 'No pudimos registrarlo. Inténtalo de nuevo.' });
+    }
+  },
+);
 
 /**
  * POST /driver/errands/:id/status { status, actualCost?, pin? } — mover el

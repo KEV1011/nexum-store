@@ -20,6 +20,7 @@ import {
 } from '../types';
 import { TripStatus, OrderStatus, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { motivoParaNoCancelarCliente } from '../lib/cancelacion-cliente';
 import { domicilioDeTienda } from '../lib/tarifa-domicilio';
 import { nuevaReferencia } from '../lib/referencia';
 import { liberarConductorSiNoTieneMas } from '../lib/liberar-conductor';
@@ -1102,35 +1103,45 @@ export async function acceptClientOrder(
 }
 
 /**
- * Cancela un pedido del cliente. Permitido hasta que el repartidor recoja el
- * pedido en el negocio (una vez IN_TRANSIT ya no). Si había repartidor
+ * Cancela un pedido del cliente: gratis durante el primer minuto, y después
+ * solo si nadie lo ha aceptado (`lib/cancelacion-cliente`). Si había repartidor
  * asignado, se le avisa por WS (`order_cancelled`) y se libera (ONLINE).
+ *
+ * Devuelve el MOTIVO si no se pudo, o null si quedó cancelado. `porAdmin` se
+ * salta el minuto: es quien desatasca un pedido desde el panel.
  */
-export async function cancelClientOrder(clientId: string, orderId: string): Promise<boolean> {
-  // Ya no hay pedido que despachar: deja de buscar repartidor.
-  cancelSearchRetry(`order:${orderId}`);
+export async function cancelClientOrder(
+  clientId: string,
+  orderId: string,
+  opts: { porAdmin?: boolean } = {},
+): Promise<string | null> {
   const order = await prisma.order.findFirst({ where: { id: orderId, userId: clientId } });
-  if (!order) return false;
-  const cancellable = ['PENDING', 'CONFIRMED', 'PREPARING', 'DRIVER_TO_PICKUP', 'AT_PICKUP'];
-  if (!cancellable.includes(order.status)) return false;
+  if (!order) return 'Ese pedido no existe.';
+  const s = { tipo: 'order' as const, status: order.status, tieneRepartidor: order.driverId !== null, createdAt: order.createdAt };
+  const motivo = motivoParaNoCancelarCliente(opts.porAdmin ? { ...s, createdAt: new Date() } : s);
+  if (motivo) return motivo;
+
+  // Solo si sigue como se leyó: si el local lo aceptó o el repartidor lo
+  // recogió en este instante, manda lo que ya pasó.
+  const res = await prisma.order.updateMany({
+    where: { id: orderId, status: order.status, driverId: order.driverId },
+    data: { status: 'CANCELLED' },
+  });
+  if (res.count === 0) return 'Tu pedido acaba de cambiar de estado. Míralo otra vez antes de cancelar.';
+  // Ya no hay pedido que despachar: deja de buscar repartidor. Va DESPUÉS de
+  // cancelar de verdad; antes, un intento rechazado dejaba el pedido vivo y
+  // sin nadie buscándole repartidor.
+  cancelSearchRetry(`order:${orderId}`);
   clearOrderAcceptTimer(orderId);
   await restoreOrderStock(orderId);
-
-  const updated = await prisma.order.update({
-    where: { id: orderId },
-    data: { status: 'CANCELLED' },
-    include: { lines: true, business: { select: { name: true } } },
-  });
   await registrarEventoPedido(orderId, 'CANCELLED', { actor: 'cliente' });
 
   if (order.driverId) {
     _sendToDriver?.(order.driverId, { type: 'order_cancelled', orderId });
     await liberarConductorSiNoTieneMas(order.driverId);
   }
-
-  const summary = _toSummary(updated, updated.business?.name ?? 'Negocio', updated.lines);
-  emitirCambioDePedido(orderId, updated.businessId, summary);
-  return true;
+  await avisarCambioDePedido(orderId);
+  return null;
 }
 
 /**

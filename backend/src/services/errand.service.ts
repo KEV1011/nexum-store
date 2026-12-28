@@ -11,6 +11,7 @@ import { motivoSinAlcoholEn } from './alcohol.service';
 import { fichaPorConductor, fichasPorConductores, type DriverCardFields } from '../lib/driver-card';
 import { ERRAND_SERVICE_FEE, INTERCITY_CITY_COORDS } from '../config/constants';
 import { prisma } from '../lib/prisma';
+import { motivoParaNoCancelarCliente } from '../lib/cancelacion-cliente';
 import {
   ETA_MAXIMO_MIN, ETA_MINIMO_MIN, saneaEtaDeclarada, textoEtaDeclarada,
 } from '../lib/eta-declarada';
@@ -462,18 +463,30 @@ export async function declararEtaDeMandado(
   return { ok: true, minutos: eta };
 }
 
-export async function cancelClientErrand(clientId: string, errandId: string): Promise<boolean> {
-  cancelSearchRetry(`errand:${errandId}`);
+/** Como `cancelClientOrder`: devuelve el motivo si no se pudo, o null. */
+export async function cancelClientErrand(
+  clientId: string,
+  errandId: string,
+  opts: { porAdmin?: boolean } = {},
+): Promise<string | null> {
   const errand = await prisma.errand.findUnique({ where: { id: errandId } });
-  if (!errand || errand.userId !== clientId) return false;
+  if (!errand || errand.userId !== clientId) return 'Ese mandado no existe.';
+  const motivo = motivoParaNoCancelarCliente({
+    tipo: 'errand', status: errand.status, tieneRepartidor: errand.driverId !== null,
+    createdAt: opts.porAdmin ? new Date() : errand.createdAt,
+  });
+  if (motivo) return motivo;
 
-  // Guard atómico de estado: si el mandadero avanzó (SHOPPING/ON_THE_WAY) o el
-  // mandado ya cerró entre la lectura y el update, la cancelación no aplica.
+  // Guard atómico: solo si sigue como se leyó. Si un repartidor lo aceptó o
+  // avanzó entre la lectura y el update, la cancelación no aplica.
   const res = await prisma.errand.updateMany({
-    where: { id: errandId, userId: clientId, status: { in: ['SEARCHING', 'ACCEPTED'] } },
+    where: { id: errandId, userId: clientId, status: errand.status, driverId: errand.driverId },
     data: { status: 'CANCELLED' },
   });
-  if (res.count === 0) return false;
+  if (res.count === 0) return 'Tu mandado acaba de cambiar de estado. Míralo otra vez antes de cancelar.';
+  // Después de cancelar de verdad: un intento rechazado no puede dejar el
+  // mandado vivo y sin nadie buscándole repartidor.
+  cancelSearchRetry(`errand:${errandId}`);
 
   const updated = await prisma.errand.findUniqueOrThrow({ where: { id: errandId } });
   _notify(errandId, _toDTO(updated, await fichaPorConductor(updated.driverId)));
@@ -490,7 +503,7 @@ export async function cancelClientErrand(clientId: string, errandId: string): Pr
     });
     await liberarConductorSiNoTieneMas(errand.driverId);
   }
-  return true;
+  return null;
 }
 
 /**

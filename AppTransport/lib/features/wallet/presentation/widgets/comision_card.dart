@@ -88,6 +88,15 @@ class PagoComision {
   final String status;
   final String? rejectionReason;
 
+  /// Cómo entró. Los tres últimos los anota ZIPA, no el conductor.
+  String get medio => switch (method) {
+        'breb' => 'Bre-B',
+        'efectivo' => 'Efectivo',
+        'condonado' => 'Perdonada por ZIPA',
+        'compensacion' => 'Compra que te reconoció ZIPA',
+        _ => 'Nequi',
+      };
+
   String get estadoLegible => switch (status) {
         'APPROVED' => 'Confirmado',
         'REJECTED' => 'Rechazado',
@@ -190,7 +199,7 @@ class ComisionCard extends ConsumerWidget {
                 const SizedBox(height: 6),
                 Text(
                   '${CurrencyFormatter.format(p.amount)} · '
-                  '${p.method == 'breb' ? 'Bre-B' : 'Nequi'} · '
+                  '${p.medio} · '
                   '${p.estadoLegible}'
                   '${p.rejectionReason != null ? ' — ' : ''}'
                   '${p.rejectionReason ?? ''}',
