@@ -123,7 +123,7 @@ async function main(): Promise<void> {
     });
     const m1 = await mand({ status: 'ACCEPTED', driverId: rep.id, createdAt: viejo });
     const nm = await pedir(tc, 'POST', `/client/errands/${m1.id}/cancel`);
-    check('el mandado con repartidor tampoco', nm.status === 400 && /repartidor ya va en camino.*5\.000/.test(nm.body.error ?? ''), nm.body);
+    check('el mandado con repartidor tampoco: compra más servicio', nm.status === 400 && /repartidor ya va en camino.*33\.000/.test(nm.body.error ?? ''), nm.body);
     const { cancelClientErrand } = await import('../src/services/errand.service');
     check('el admin sí puede desatascarlo', (await cancelClientErrand(cliente.id, m1.id, { porAdmin: true })) === null);
     const ajeno = await orden({ status: 'PENDING', userId: (await prisma.user.create({ data: { phone: tel('35') } })).id });
@@ -171,7 +171,7 @@ async function main(): Promise<void> {
     const cm = { category: 'food', description: 'Pan', pickupAddress: 'Panadería', dropoffAddress: 'Casa', pickupLat: 7.375, pickupLng: -72.648 };
     check('ni mandado', (await pedir(tc, 'POST', '/client/errands/request', cm)).status === 403);
     const taxi = await pedir(tc, 'POST', '/client/trips/request', { originAddress: 'A', destAddress: 'B', originLat: 7.375, originLng: -72.648, destLat: 7.38, destLng: -72.65, serviceType: 'taxi' });
-    check('un taxi sí', taxi.body.code !== 'saldo_pendiente' && taxi.status !== 403, taxi.status);
+    check('ni un taxi (decisión del dueño, 28 dic)', taxi.body.code === 'saldo_pendiente' && taxi.status === 403, taxi.status);
     const rp = await pedir(tc, 'POST', '/client/saldo-pendiente/pago', { referencia: 'Nequi 10:15' });
     check('dice que pagó y queda en revisión', rp.body.data?.enRevision === true, rp.body);
     check('decirlo no lo desbloquea', (await pedir(tc, 'POST', '/client/errands/request', cm)).status === 403);

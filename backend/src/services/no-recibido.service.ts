@@ -4,7 +4,7 @@
 import { prisma } from '../lib/prisma';
 import { datosDePago, type DatosDePago } from '../lib/cobro-comision';
 import {
-  estadoDeCancelacion, mandadoACancelar, pedidoACancelar,
+  estadoDeCancelacion, estadoDeCancelacionViaje, mandadoACancelar, pedidoACancelar,
 } from '../lib/cancelacion-cliente';
 import { liberarConductorSiNoTieneMas } from '../lib/liberar-conductor';
 import { metrosEntre } from '../lib/lugares';
@@ -13,7 +13,7 @@ import {
   mensajeDeSaldo, montoValido, pesos, textoDelMotivo, topeDelCaso,
 } from '../lib/no-recibido';
 import { cancelSearchRetry } from './matching.service';
-import { avisarCambioDePedido, avisarConductor, cancelClientOrder, clearOrderAcceptTimer } from './client.service';
+import { avisarCambioDePedido, avisarConductor, cancelClientOrder, cancelClientTrip, clearOrderAcceptTimer, trasCancelarViaje } from './client.service';
 import { avisarEstadoMandado, cancelClientErrand, localDeLaCompra } from './errand.service';
 import { devolverPedido } from './inventario.service';
 import { registrarEventoPedido } from './pedido-eventos.service';
@@ -21,6 +21,8 @@ import { sendPushToClient, sendPushToDriver } from './push.service';
 
 export { NoRecibidoError };
 export type TipoNoRecibido = 'order' | 'errand';
+/** Un viaje solo entra aquí por cancelarse tarde. */
+export type TipoDeCaso = TipoNoRecibido | 'trip';
 
 // ─── Repartidor ───────────────────────────────────────────────────────────────
 
@@ -266,6 +268,60 @@ export async function cancelarConCobro(
   return { cobro: pagado ? 0 : c.cobro };
 }
 
+/**
+ * Lo mismo para taxi, particular, moto y envíos: se paga la carrera mínima, que
+ * es el viaje del conductor hasta la recogida. El caso guarda a cuánto estaba y
+ * hace cuánto lo había aceptado, que es con lo que ZIPA decide si cobra.
+ */
+export async function cancelarViajeConCobro(
+  clientId: string,
+  tripId: string,
+  aceptaCobro: number,
+): Promise<{ cobro: number }> {
+  const t = await prisma.trip.findFirst({
+    where: { id: tripId, passengerId: clientId },
+    include: { driver: { select: { lastLat: true, lastLng: true } } },
+  });
+  if (!t) throw new NoRecibidoError('Ese viaje no existe.', 404);
+  const c = estadoDeCancelacionViaje(t);
+  if (c.modo === 'no') throw new NoRecibidoError(c.motivo, 409);
+  if (c.modo === 'gratis') {
+    if (!await cancelClientTrip(clientId, tripId)) {
+      throw new NoRecibidoError('Tu viaje acaba de cambiar de estado. Míralo otra vez.', 409);
+    }
+    return { cobro: 0 };
+  }
+  if (c.cobro > aceptaCobro) throw new CobroCambioError(c.motivo, c.cobro);
+
+  const d = t.driver;
+  const donde = d?.lastLat != null && d.lastLng != null ? { lat: d.lastLat, lng: d.lastLng } : null;
+  const min = Math.max(0, Math.round((Date.now() - (t.acceptedAt ?? t.createdAt).getTime()) / 60_000));
+  const cerrado = await prisma.$transaction(async (tx) => {
+    // Solo si sigue como se leyó: si el viaje arrancó, ya no se cancela.
+    const r = await tx.trip.updateMany({
+      where: { id: tripId, status: t.status, driverId: t.driverId },
+      data: { status: 'CANCELLED', cancelReason: 'CANCELLED_BY_PASSENGER' },
+    });
+    if (r.count === 0) throw new NoRecibidoError('Tu viaje acaba de cambiar de estado. Míralo otra vez.', 409);
+    await tx.servicioNoRecibido.create({
+      data: {
+        kind: 'trip', serviceId: tripId, ref: t.requestRef, origen: t.originAddress.slice(0, 160),
+        userId: clientId, driverId: t.driverId, reason: CANCELO_TARDE,
+        note: t.status === 'ARRIVED'
+          ? `El conductor ya había llegado (${min} min después de aceptar).`
+          : `Canceló ${min} min después de que lo aceptaron.`,
+        purchaseDeclared: 0, purchaseExpected: 0, deliveryFee: c.cobro,
+        driverLat: donde?.lat ?? null, driverLng: donde?.lng ?? null,
+        distanceM: donde ? Math.round(metrosEntre(donde, { lat: t.originLat, lng: t.originLng })) : null,
+      },
+    });
+    return tx.trip.findUniqueOrThrow({ where: { id: tripId } });
+  });
+  await trasCancelarViaje(cerrado, true);
+  console.log(`[NoRecibido] ${t.requestRef} cancelado tarde por el pasajero: ${c.cobro}`);
+  return { cobro: c.cobro };
+}
+
 export interface SaldoPendienteDTO {
   total: number;
   /** Ya dijo que pagó y lo estamos revisando. */
@@ -306,7 +362,7 @@ export async function reportarPagoDeSaldo(userId: string, referencia: unknown): 
 
 export interface CasoNoRecibidoDTO {
   id: string;
-  tipo: TipoNoRecibido;
+  tipo: TipoDeCaso;
   ref: string;
   origen: string;
   motivo: string;
@@ -341,7 +397,9 @@ export async function listarNoRecibidos(filtro: 'abiertos' | 'todos' = 'abiertos
     where: filtro === 'abiertos'
       // Queda abierto mientras falte algo: revisar, cobrar, o decidir si se le
       // reconoce al repartidor lo que puso.
-      ? { OR: [{ status: { in: ['REPORTED', 'OWED'] } }, { driverCredit: null, purchaseDeclared: { gt: 0 } }, { purchasePending: true }] }
+      ? { OR: [{ status: { in: ['REPORTED', 'OWED'] } }, { driverCredit: null, purchaseDeclared: { gt: 0 } },
+        // El viaje perdido ya lo pagó el cliente: falta dárselo al conductor.
+        { driverCredit: null, kind: 'trip', status: 'PAID' }, { purchasePending: true }] }
       : {},
     orderBy: { createdAt: 'desc' },
     take: 200,
@@ -359,7 +417,7 @@ export async function listarNoRecibidos(filtro: 'abiertos' | 'todos' = 'abiertos
   return filas.map((f) => {
     const c = porId.get(f.userId);
     return {
-      id: f.id, tipo: f.kind as TipoNoRecibido, ref: f.ref, origen: f.origen,
+      id: f.id, tipo: f.kind as TipoDeCaso, ref: f.ref, origen: f.origen,
       motivo: textoDelMotivo(f.reason), nota: f.note,
       canceloTarde: f.reason === CANCELO_TARDE, faltaCompra: f.purchasePending,
       estado: f.status, fecha: f.createdAt.toISOString(),

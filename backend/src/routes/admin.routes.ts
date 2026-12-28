@@ -2757,7 +2757,7 @@ function loadNoRecibidos() {
         '"' + (clase ? '' : ' style="background:#e2e8f0;color:#1e293b"') + ' onclick="accionNoRecibido(this)">' + texto + '</button> ';
       const lugar = c.distanciaM === null || c.distanciaM === undefined
         ? (c.canceloTarde ? '<span class="muted">Aceptó pagar ' + money(c.tope) + ' en la app</span>' : '<span class="muted">Sin distancia a la entrega</span>')
-        : 'Reportó a <strong>' + (c.distanciaM < 1000 ? c.distanciaM + ' m' : (c.distanciaM / 1000).toFixed(1).replace('.', ',') + ' km') + '</strong> de la entrega';
+        : (c.tipo === 'trip' ? 'El conductor estaba a <strong>' : 'Reportó a <strong>') + (c.distanciaM < 1000 ? c.distanciaM + ' m' : (c.distanciaM / 1000).toFixed(1).replace('.', ',') + ' km') + '</strong> de la ' + (c.tipo === 'trip' ? 'recogida' : 'entrega');
       const mapa = c.lat !== null && c.lng !== null && c.lat !== undefined
         ? '<br><a href="https://www.google.com/maps?q=' + Number(c.lat) + ',' + Number(c.lng) + '" target="_blank" rel="noopener">Ver dónde estaba</a>' : '';
       const antes = c.cliente.casosAnteriores > 0
@@ -2777,18 +2777,18 @@ function loadNoRecibidos() {
       const rep = !c.repartidor ? '<span class="muted">No había repartidor</span>' : c.creditoRepartidor === null || c.creditoRepartidor === undefined
         ? boton('reconocer', 'Reconocerle', 'btn-approve', c.compraDeclarada || c.domicilio) + boton('no-reconocer', 'No reconocer', '', 0)
         : (c.creditoRepartidor > 0 ? 'Se le reconocieron ' + money(c.creditoRepartidor) : '<span class="muted">No se le reconoció</span>');
-      return '<tr><td><strong>' + esc(c.ref) + '</strong><br>' + (c.tipo === 'order' ? 'Pedido' : 'Mandado') + ' · ' + esc(c.origen) +
+      return '<tr><td><strong>' + esc(c.ref) + '</strong><br>' + ({ order: 'Pedido', errand: 'Mandado', trip: 'Viaje' }[c.tipo] || esc(c.tipo)) + ' · ' + esc(c.origen) +
         '<br><span class="muted">' + when(c.fecha) + '</span></td>' +
         '<td><strong>' + esc(c.motivo) + '</strong>' + (c.nota ? '<br>' + esc(c.nota) : '') + '<br>' + lugar + mapa + '</td>' +
         '<td>' + esc(c.cliente.nombre) + '<br><span class="muted">' + esc(c.cliente.telefono || 'sin teléfono') + '</span>' + antes + '</td>' +
         '<td>' + (c.repartidor ? esc(c.repartidor.nombre) + '<br><span class="muted">' + esc(c.repartidor.telefono) + '</span>' : '<span class="muted">Sin repartidor</span>') + '</td>' +
-        '<td>' + (c.faltaCompra
+        '<td>' + (c.tipo === 'trip' ? 'Carrera mínima <strong>' + money(c.domicilio) + '</strong></td><td>' + cobro + '</td><td>' + rep + '</td></tr>' : (c.faltaCompra
           ? '<span class="badge badge-REJECTED">El repartidor no ha dicho cuánto puso: llámalo</span>'
           : 'Dice que puso <strong>' + money(c.compraDeclarada) + '</strong>') +
         (c.compraEsperada > 0 ? '<br><span class="muted">' + (c.tipo === 'order' ? 'El pedido valía ' : 'Autorizado o comprado: ') + money(c.compraEsperada) + '</span>' : '') +
         '<br>Domicilio ' + money(c.domicilio) +
         '<br>' + (c.reciboUrl ? '<a href="' + esc(c.reciboUrl) + '" target="_blank" rel="noopener">Ver foto</a>' : '<span class="muted">Sin foto del recibo</span>') + '</td>' +
-        '<td>' + cobro + '</td><td>' + rep + '</td></tr>';
+        '<td>' + cobro + '</td><td>' + rep + '</td></tr>');
     }).join('');
   }).catch((e) => {
     tb.innerHTML = '<tr><td colspan="7" class="empty" style="color:#b91c1c">No se pudo cargar: ' + esc(e.message) + '</td></tr>';

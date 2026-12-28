@@ -4,10 +4,10 @@ import { saldoPendiente } from '../services/no-recibido.service';
 import { sendPushToClient } from '../services/push.service';
 
 /**
- * Quien debe un servicio que no recibió no puede pedir otro domicilio ni otro
- * mandado hasta pagarlo. Va en las tres rutas que los crean, después de
- * `clientAuthMiddleware` y ANTES del freno anti-spam (un rechazo por deuda no
- * debe gastarle intentos). Los viajes en taxi o moto no se bloquean.
+ * Quien debe un servicio que no recibió, o que canceló tarde, no puede pedir
+ * nada hasta pagarlo: ni domicilios, ni mandados, ni viajes (decisión del dueño,
+ * 28 dic 2026). Va en las rutas que los crean, después de `clientAuthMiddleware`
+ * y ANTES del freno anti-spam (un rechazo por deuda no debe gastarle intentos).
  */
 export async function clienteSinDeuda(req: Request, res: Response, next: NextFunction): Promise<void> {
   const clientId = req.clientId;
@@ -18,7 +18,7 @@ export async function clienteSinDeuda(req: Request, res: Response, next: NextFun
     // La app de mandados anterior a esta regla cambia cualquier rechazo por
     // «revisa tu conexión»: la notificación es lo único que le dice la verdad.
     void sendPushToClient(clientId, {
-      title: 'No pudimos crear tu pedido', body: saldo.mensaje!, data: { type: 'saldo_pendiente' },
+      title: 'No pudimos crear tu solicitud', body: saldo.mensaje!, data: { type: 'saldo_pendiente' },
     });
     res.status(403).json({ success: false, code: 'saldo_pendiente', error: saldo.mensaje, data: saldo });
   } catch (err) {

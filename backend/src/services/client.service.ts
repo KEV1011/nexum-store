@@ -20,7 +20,7 @@ import {
 } from '../types';
 import { TripStatus, OrderStatus, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { CANCELABLES_POR_ADMIN, cancelacionDTO, estadoDeCancelacion, pedidoACancelar } from '../lib/cancelacion-cliente';
+import { CANCELABLES_POR_ADMIN, cancelacionDTO, cancelacionDeViajeDTO, estadoDeCancelacion, pedidoACancelar } from '../lib/cancelacion-cliente';
 import { domicilioDeTienda } from '../lib/tarifa-domicilio';
 import { nuevaReferencia } from '../lib/referencia';
 import { liberarConductorSiNoTieneMas } from '../lib/liberar-conductor';
@@ -2024,17 +2024,27 @@ export async function liquidacionDePedido(o: {
   return { finalFare: o.deliveryFee, commission, netEarning: o.deliveryFee - commission };
 }
 
+/**
+ * Cancela sin cobrar. Quien decide si ya se cobra es `cancelarViajeConCobro`;
+ * por aquí entran el panel, WhatsApp y las apps que no enseñan el valor.
+ */
 export async function cancelClientTrip(clientId: string, tripId: string): Promise<boolean> {
   const trip = await prisma.trip.findFirst({ where: { id: tripId, passengerId: clientId } });
   if (!trip) return false;
   const cancellable = ['SCHEDULED', 'SEARCHING', 'ACCEPTED', 'ARRIVING', 'ARRIVED'];
   if (!cancellable.includes(trip.status)) return false;
-  // El pasajero se echó atrás: se deja de buscarle conductor.
-  cancelSearchRetry(`trip:${tripId}`);
   const updated = await prisma.trip.update({
     where: { id: tripId },
     data: { status: 'CANCELLED', cancelReason: 'CANCELLED_BY_PASSENGER' },
   });
+  await trasCancelarViaje(updated);
+  return true;
+}
+
+/** Lo que sigue a un viaje que el pasajero canceló, con o sin cobro. */
+export async function trasCancelarViaje(trip: PrismaTrip & { passengerId: string | null }, conCobro = false): Promise<void> {
+  const tripId = trip.id;
+  cancelSearchRetry(`trip:${tripId}`);
   await devolverCupon(tripId);
 
   // Si ya había conductor asignado, se le avisa y se libera (ONLINE) para que no
@@ -2048,16 +2058,15 @@ export async function cancelClientTrip(clientId: string, tripId: string): Promis
     const aviso = avisoCancelacionAlConductor(trip.originAddress);
     void sendPushToDriver(trip.driverId, {
       title: aviso.title,
-      body: aviso.body,
+      body: conCobro ? `${aviso.body} ZIPA revisa lo que te corresponde por ir.` : aviso.body,
       data: { type: aviso.type, tripId },
       voz: aviso.voz,
     });
     await liberarConductorSiNoTieneMas(trip.driverId);
   }
 
-  const dto = _toTripDTO(updated, clientId);
-  _notifyTripListeners(tripId, clientId, dto);
-  return true;
+  const clientId = trip.passengerId ?? '';
+  _notifyTripListeners(tripId, clientId, _toTripDTO(trip, clientId));
 }
 
 /**
@@ -2632,7 +2641,7 @@ async function _withOrderGeo(
 }
 
 type PrismaTrip = {
-  id: string; requestRef: string; serviceType: string; status: string;
+  id: string; requestRef: string; serviceType: string; status: string; citySlug: string | null;
   originAddress: string; destAddress: string; estimatedFare: number;
   finalFare: number | null;
   distanceKm: number | null; etaMinutes: number | null;
@@ -2743,6 +2752,7 @@ function _toTripDTO(trip: PrismaTrip, _passengerId: string, ficha?: FichaConduct
     distanceKm: trip.distanceKm ?? 0,
     etaMinutes: trip.etaMinutes ?? 0,
     status: statusMap[trip.status] ?? 'searching',
+    ...(trip.status === 'COMPLETED' || trip.status === 'CANCELLED' ? {} : { cancelacion: cancelacionDeViajeDTO(trip) }),
     // Las paradas viajan también al conductor (este DTO es el de
     // `trip_accepted`): tiene que saber por dónde pasa ANTES de aceptar.
     ...(stopsFromDb(trip.stops) ? { stops: stopsFromDb(trip.stops) } : {}),

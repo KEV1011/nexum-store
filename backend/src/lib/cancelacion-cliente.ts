@@ -6,14 +6,24 @@
 //    lo acepte el local o un repartidor.
 //  - Se cierra antes si la comida ya está lista o el repartidor ya está en el
 //    local comprando o recogiendo.
-//  - Después puede cancelar, pero queda debiendo lo que ya se hizo. La app le
-//    dice cuánto ANTES de confirmar, y ZIPA revisa el cobro en el panel.
+//  - Después puede cancelar, pero queda debiendo la compra MÁS el domicilio,
+//    aunque el repartidor no haya llegado: el local ya la está haciendo. Si al
+//    final él puso menos, se cobra eso (lo dice al cancelar). La app enseña el
+//    valor ANTES de confirmar, y ZIPA revisa el cobro en el panel.
+//  - Taxi, particular, moto y envíos: gratis 2 minutos después de que un
+//    conductor lo acepta, o hasta que llegue. Luego se paga la carrera mínima,
+//    que es su tiempo y su gasolina de ir.
 //
-// Un solo sitio para los dos servicios y para lo que enseña la app: si la
+// Un solo sitio para todos los servicios y para lo que enseña la app: si la
 // pantalla y el servidor calcularan aparte, el reloj diría «gratis» y la caja
 // cobraría.
 
+import { FARE_MINIMUM } from '../config/constants';
+import { tarifaDe } from './tarifa-categoria';
+import { conCiudad } from './tarifas-ciudad';
+
 export const MINUTOS_GRATIS = 5;
+export const MINUTOS_GRATIS_VIAJE = 2;
 
 export interface ServicioACancelar {
   tipo: 'order' | 'errand';
@@ -70,8 +80,7 @@ export function estadoDeCancelacion(s: ServicioACancelar, ahora = new Date()): C
       return { modo: 'no', motivo: `Tu ${cosa} ya va en camino y no se puede cancelar. ${AYUDA}` };
     }
     comprado = s.status === 'SHOPPING' || s.status === 'ON_THE_WAY';
-    // Antes de llegar al local todavía no ha puesto plata: solo su viaje.
-    cobro = (comprado ? compra : 0) + domicilio;
+    cobro = compra + domicilio;
   }
 
   const sinAceptar = !s.tieneRepartidor
@@ -87,7 +96,48 @@ export function estadoDeCancelacion(s: ServicioACancelar, ahora = new Date()): C
   return {
     modo: 'con_cobro',
     cobro,
-    motivo: `Ya pasó el tiempo para cancelar gratis: ${porque}. Si cancelas ahora, debes pagar ${pesos(cobro)}.`,
+    motivo: `Ya pasó el tiempo para cancelar gratis: ${porque}. Si cancelas ahora, debes pagar ${
+      s.tipo === 'errand' && compra > 0 ? 'hasta ' : ''}${pesos(cobro)}${compra > 0 && domicilio > 0 ? ' (la compra y el domicilio)' : ''}.`,
+  };
+}
+
+// ─── Viajes ───────────────────────────────────────────────────────────────────
+
+export interface ViajeACancelar {
+  status: string;
+  driverId?: string | null;
+  createdAt: Date;
+  acceptedAt: Date | null;
+  serviceType: string;
+  citySlug: string | null;
+  estimatedFare: number;
+  promoDiscount?: number | null;
+}
+
+/** La carrera mínima de su categoría en su ciudad, sin pasar de lo que valía el viaje. */
+export function cobroDeViaje(t: ViajeACancelar): number {
+  const minimo = conCiudad(t.citySlug, () => tarifaDe(t.serviceType)?.minimo) ?? FARE_MINIMUM;
+  return Math.max(0, Math.round(Math.min(minimo, t.estimatedFare - (t.promoDiscount ?? 0))));
+}
+
+export function estadoDeCancelacionViaje(t: ViajeACancelar, ahora = new Date()): Cancelacion {
+  if (t.status === 'CANCELLED') return { modo: 'no', motivo: 'Este viaje ya estaba cancelado.' };
+  if (t.status === 'COMPLETED') return { modo: 'no', motivo: 'Este viaje ya terminó.' };
+  if (t.status === 'IN_PROGRESS') {
+    return { modo: 'no', motivo: 'El viaje ya empezó. Pídele al conductor que lo termine donde quieras bajarte.' };
+  }
+  const cobro = cobroDeViaje(t);
+  // Una reserva apartada para más tarde: el conductor todavía no ha salido.
+  if (!t.driverId || t.status === 'SEARCHING' || t.status === 'SCHEDULED') {
+    return { modo: 'gratis', hasta: null, cobro };
+  }
+  const hasta = new Date((t.acceptedAt ?? t.createdAt).getTime() + MINUTOS_GRATIS_VIAJE * 60_000);
+  const llego = t.status === 'ARRIVED';
+  if (cobro === 0 || (!llego && ahora.getTime() <= hasta.getTime())) return { modo: 'gratis', hasta, cobro };
+  return {
+    modo: 'con_cobro',
+    cobro,
+    motivo: `${llego ? 'Tu conductor ya llegó' : 'Tu conductor ya va en camino'}. Si cancelas ahora, debes pagar ${pesos(cobro)} por su viaje hasta donde estás.`,
   };
 }
 
@@ -102,10 +152,17 @@ export interface CancelacionDTO {
 }
 
 export function cancelacionDTO(s: ServicioACancelar, ahora = new Date()): CancelacionDTO {
-  const c = estadoDeCancelacion(s, ahora);
+  return _dto(estadoDeCancelacion(s, ahora), MINUTOS_GRATIS);
+}
+
+export function cancelacionDeViajeDTO(t: ViajeACancelar, ahora = new Date()): CancelacionDTO {
+  return _dto(estadoDeCancelacionViaje(t, ahora), MINUTOS_GRATIS_VIAJE);
+}
+
+function _dto(c: Cancelacion, minutosGratis: number): CancelacionDTO {
   return {
     modo: c.modo,
-    minutosGratis: MINUTOS_GRATIS,
+    minutosGratis,
     ...(c.modo === 'gratis' && c.hasta ? { gratisHasta: c.hasta.toISOString() } : {}),
     ...(c.modo !== 'no' ? { cobro: c.cobro } : {}),
   };
