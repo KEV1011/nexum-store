@@ -8,6 +8,7 @@ import 'package:nexum_client/app/theme/app_theme.dart';
 import 'package:nexum_client/app/theme/theme_provider.dart';
 import 'package:nexum_client/core/network/api_client.dart';
 import 'package:nexum_client/core/ui/escala_texto.dart';
+import 'package:nexum_client/features/avisos/data/avisos_api.dart';
 import 'package:nexum_client/features/orders/presentation/providers/'
     'orders_provider.dart';
 import 'package:nexum_client/features/transport/presentation/providers/'
@@ -48,6 +49,8 @@ class _ZIPAClientAppState extends ConsumerState<ZIPAClientApp>
     // Sin `await`: recuperar el estado no puede retrasar el pintado.
     unawaited(ref.read(transportProvider.notifier).reanudar());
     unawaited(ref.read(ordersProvider.notifier).reanudar());
+    // La promoción que sonó con la app cerrada: el punto de la campana.
+    ref.invalidate(avisosProvider);
   }
 
   @override

@@ -73,6 +73,7 @@ import {
   comprarEnComercio, CompraError,
 } from '../services/comercio-no-reclamado.service';
 import { getMunicipality, plazaDeCoordenadas } from '../services/municipality.service';
+import { avisosPara } from '../services/avisos-generales.service';
 import { campanasVigentesParaCliente } from '../services/campana.service';
 import { getCampaignShowcase } from '../services/business.service';
 import {
@@ -615,6 +616,17 @@ router.get('/businesses/:id', async (req, res) => {
     res.json({ success: true, data: await getClientBusinessById(req.params['id']!) });
   } catch {
     res.status(404).json({ success: false, error: 'Business not found' });
+  }
+});
+
+// GET /client/avisos — lo que se mandó desde el panel y sigue vigente. Es lo
+// mismo para todo el mundo: no pide sesión.
+router.get('/avisos', async (_req, res) => {
+  try {
+    res.json({ success: true, data: await avisosPara('pasajeros') });
+  } catch (err) {
+    console.error('[Avisos]', err);
+    res.status(500).json({ success: false, error: 'No pudimos cargar los avisos.' });
   }
 });
 

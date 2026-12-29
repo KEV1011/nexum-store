@@ -8,6 +8,7 @@ import 'package:nexum_client/app/theme/zipa_icon.dart';
 import 'package:nexum_client/app/theme/zipa_tokens.dart';
 import 'package:nexum_client/features/addresses/presentation/providers/'
     'addresses_provider.dart';
+import 'package:nexum_client/features/avisos/data/avisos_api.dart';
 import 'package:nexum_client/features/businesses/domain/antojos.dart';
 import 'package:nexum_client/features/businesses/domain/entities/'
     'business_entity.dart';
@@ -160,7 +161,9 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
           child: RefreshIndicator(
             color: ZipaTokens.marca,
             onRefresh: () async {
-              ref.invalidate(saldoPendienteProvider);
+              ref
+                ..invalidate(saldoPendienteProvider)
+                ..invalidate(avisosProvider);
               return ref.refresh(businessesProvider.future);
             },
             child: CustomScrollView(
@@ -170,12 +173,10 @@ class _BusinessesScreenState extends ConsumerState<BusinessesScreen> {
                   child: _BarraDireccion(
                     direccion: direccion?.fullAddress,
                     onTap: () => context.push(AppRoutes.addresses),
-                    // La campana lleva a Pedidos. No hay pantalla de
-                    // notificaciones y no se va a fingir una: un icono que abre
-                    // una lista vacía «de avisos» es peor que llevar a donde
-                    // está lo que la persona quiere mirar.
-                    onCampana: () =>
-                        ref.read(shellTabProvider.notifier).state = kTabPedidos,
+                    // Las promociones y avisos de ZIPA, que se quedan aquí
+                    // aunque la notificación ya no esté en el teléfono.
+                    onCampana: () => context.push(AppRoutes.avisos),
+                    hayAvisos: ref.watch(hayAvisosNuevosProvider),
                     onEscanear: () => context.push(AppRoutes.escanearMesa),
                   ),
                 ),
@@ -489,6 +490,7 @@ class _BarraDireccion extends StatelessWidget {
     required this.onTap,
     required this.onCampana,
     required this.onEscanear,
+    required this.hayAvisos,
   });
 
   /// Null = todavía no eligió ninguna. No se inventa una: poner un texto de
@@ -497,6 +499,9 @@ class _BarraDireccion extends StatelessWidget {
   final String? direccion;
   final VoidCallback onTap;
   final VoidCallback onCampana;
+
+  /// Hay algo sin leer: la campana lleva un punto rojo.
+  final bool hayAvisos;
 
   /// «Escanear QR de la mesa»: quien está sentado en un local pide desde aquí.
   final VoidCallback onEscanear;
@@ -560,8 +565,12 @@ class _BarraDireccion extends StatelessWidget {
           ),
           IconButton(
             onPressed: onCampana,
-            icon: const ZipaIcon(ZipaIconName.campana),
-            tooltip: 'Tus pedidos',
+            icon: Badge(
+              isLabelVisible: hayAvisos,
+              smallSize: 9,
+              child: const ZipaIcon(ZipaIconName.campana),
+            ),
+            tooltip: hayAvisos ? 'Avisos, hay uno nuevo' : 'Avisos',
           ),
         ],
       ),
