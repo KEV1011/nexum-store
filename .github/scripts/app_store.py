@@ -98,19 +98,20 @@ def mostrar(app):
 # Lo que sale en el próximo envío. Cambiarlo AQUÍ antes de cada publicación.
 ENVIO = {
     "com.zipa.cliente": {
-        "version": "1.0.5", "build": "34",
-        "novedades": "El inicio se renueva: es más claro y encuentras más rápido restaurantes, envíos y "
-                     "mandados. En Licores ahora puedes buscar por tipo, como cervezas, vinos o cócteles "
-                     "(solo para mayores de 18 años). Y al elegir una categoría, la lista se abre desde "
-                     "el principio.",
+        "version": "1.0.6", "build": "40",
+        "novedades": "Pedir un mandado es más fácil: escribes tu lista por renglones y dices qué hacer si "
+                     "no hay algo. Ahora puedes llamar o escribirle a tu conductor o repartidor desde el "
+                     "mismo servicio, y usar cupones que bajan el valor de tu domicilio. Antes de cancelar, "
+                     "la app te dice si es gratis o cuánto cuesta.",
         # Hay una sección de licores por tipo: ya no es una mención ocasional.
         "edad": {"alcoholTobaccoOrDrugUseOrReferences": "FREQUENT_OR_INTENSE"},
     },
     "com.zipa.conductor": {
-        "version": "1.0.3", "build": "30",
-        "novedades": "El mapa muestra mejor las calles y los lugares conocidos. Si el cliente corrige la "
-                     "dirección de entrega, te avisamos al instante. En los pedidos con licor, la app te "
-                     "recuerda revisar la cédula antes de entregar.",
+        "version": "1.0.4", "build": "40",
+        "novedades": "Las solicitudes nuevas aparecen también cuando ya llevas un encargo. El chat, la "
+                     "llamada y la navegación quedan juntos en un solo lugar, y el botón de ubicar centra "
+                     "tu vehículo en el mapa. Si el cliente no recibe el pedido, ahora puedes reportarlo "
+                     "desde la app.",
     },
 }
 EDITABLES = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
