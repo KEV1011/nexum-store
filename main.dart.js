@@ -141911,7 +141911,7 @@ n=A.a5c(i?B.a7:B.ao,16,k,16)
 m=A.a6(k,B.aeD,B.l,k,k,new A.a4(B.y4.aa(0.12),k,k,A.T(8),k,k,B.t),k,38,k,k,k,k,k,38)
 o=o.z
 o=A.ag(A.ei(A.b([new A.BD("VIAJES",k),new A.fS(B.p0,"Inicio",new A.b1U(a),B.n,!1,k),new A.fS(B.adf,"Historial de viajes",new A.b1Y(a),B.cD,!1,k),new A.fS(B.zJ,"Reservas",new A.b1Z(a),B.ln,!1,k),new A.fS(B.iy,"Mis fletes de carga",new A.b2_(a),B.aD,!1,k),new A.fS(B.GR,"Remitos de mercanc\xeda",new A.b20(a),B.od,!1,k),new A.fS(B.d4,"Calificaciones",new A.b21(a),B.cC,!1,k),new A.fS(B.zS,"ZIPA Pro",new A.b22(a),B.od,!1,k),new A.fS(B.lZ,"Viajes compartidos",new A.b23(a),B.a9,!1,k),new A.fS(B.dV,"Intermunicipal",new A.b1K(a),B.a9,!1,k),new A.fS(B.p9,"Verificaci\xf3n",new A.b1L(a),B.n,!1,k),new A.BD("FINANZAS",k),new A.fS(B.adu,"Ganancias",new A.b1M(a),B.Ez,!1,k),new A.fS(B.lV,"Billetera",new A.b1N(a),B.a7C,!1,k),new A.fS(B.adm,"Promociones",new A.b1O(a),B.a6T,!1,k),new A.BD("HERRAMIENTAS",k),new A.fS(B.acW,"Rendimiento",new A.b1P(a),B.a7z,!1,k),new A.fS(B.H8,"Mis documentos",new A.b1Q(a),B.a7O,!1,k),new A.fS(B.m2,"Centro de seguridad",new A.b1R(a),B.H,!1,k),new A.BD("CUENTA",k),new A.fS(B.Hh,"Mi perfil",new A.b1S(a),B.EQ,!1,k),new A.fS(B.zL,"Soporte y FAQ",new A.b1T(a),B.y6,!1,k),new A.fS(B.GX,"Configuraci\xf3n",new A.b1V(a),B.a6J,!1,k),n,A.fz(!1,k,k,k,!0,k,12,k,!0,k,m,k,k,k,k,k,!1,k,k,k,k,k,k,A.j("Modo oscuro",k,k,k,k,k,o==null?k:o.cO(B.aI),k,k,k),k,A.bGG(k,k,k,B.n,k,!1,B.E,k,k,k,k,k,k,new A.b1W(b),k,k,k,k,k,k,k,k,g),k),new A.fS(B.Hd,"Cerrar sesi\xf3n",new A.b1X(a,b),B.H,!0,k)],p),k,B.dk,k,B.U,!1),1)
-return new A.a5k(h,A.dD(!0,A.a_(A.b([r,q,o,new A.a0(B.a6,A.j("ZIPA Conductor v1.0.1 \xb7 build 246",k,k,k,k,k,s==null?k:s.aE(B.b7),k,k,k),k)],p),B.k,B.f,B.h,0,B.p),B.Z,!0),k)}}
+return new A.a5k(h,A.dD(!0,A.a_(A.b([r,q,o,new A.a0(B.a6,A.j("ZIPA Conductor v1.0.1 \xb7 build 247",k,k,k,k,k,s==null?k:s.aE(B.b7),k,k,k),k)],p),B.k,B.f,B.h,0,B.p),B.Z,!0),k)}}
 A.b1G.prototype={
 $1(a){return a.length===0},
 $S:18}
@@ -146737,7 +146737,7 @@ return A.f8(new A.a0(B.a6,A.a_(s,B.x,B.f,B.h,0,B.p),m),m,m,m,m)},
 avB(a,b,c){var s=null,r=A.fz(!1,B.Z,s,s,!0,s,s,s,!0,s,B.af_,s,s,s,s,new A.aP9(a),!1,s,s,s,s,s,s,B.aFr,s,B.zW,s),q=c.ax.a===B.e,p=A.fz(!1,B.Z,s,s,!0,s,s,s,!0,s,A.at(B.GX,q?B.m:B.q,s,s),s,s,s,s,new A.aPa(a),!1,s,s,s,s,s,s,B.a1y,s,B.zW,s),o=A.at(B.bS,q?B.m:B.q,s,s),n=c.ok.Q
 if(n==null)q=s
 else{n=n.aE(q?B.m:B.q)
-q=n}return A.f8(new A.a0(B.a6,A.a_(A.b([new A.wP(B.adr,"Cuenta",B.n,s),B.W,r,B.lE,p,B.lE,A.fz(!1,B.Z,s,s,!0,s,s,s,!0,s,o,s,s,s,s,s,!1,s,s,s,s,s,s,B.aE9,s,A.j("1.0.1 \xb7 build 246",s,s,s,s,s,q,s,s,s),s),B.lE,A.fz(!1,B.Z,s,s,!0,s,s,s,!0,s,B.HC,s,s,s,s,new A.aPb(this,a,b),!1,s,s,s,s,s,s,B.a1s,s,s,s)],t.p),B.x,B.f,B.h,0,B.p),s),s,s,s,s)},
+q=n}return A.f8(new A.a0(B.a6,A.a_(A.b([new A.wP(B.adr,"Cuenta",B.n,s),B.W,r,B.lE,p,B.lE,A.fz(!1,B.Z,s,s,!0,s,s,s,!0,s,o,s,s,s,s,s,!1,s,s,s,s,s,s,B.aE9,s,A.j("1.0.1 \xb7 build 247",s,s,s,s,s,q,s,s,s),s),B.lE,A.fz(!1,B.Z,s,s,!0,s,s,s,!0,s,B.HC,s,s,s,s,new A.aPb(this,a,b),!1,s,s,s,s,s,s,B.a1s,s,s,s)],t.p),B.x,B.f,B.h,0,B.p),s),s,s,s,s)},
 aMY(a,b){var s=null
 A.h8(s,s,!0,s,new A.aPr(b,a),a,s,!0,t.H)}}
 A.aPu.prototype={
