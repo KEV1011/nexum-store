@@ -9,7 +9,7 @@ const ok = (c: boolean, m: string) => { console.log(`${c ? '✓' : '✗'} ${m}`)
 const DIA = 86_400_000;
 
 async function main() {
-  exigirBaseLocal();
+  exigirBaseLocal('avisos-en-la-app');
   await prisma.avisoGeneral.deleteMany();
   const t = new Date();
   const promo = { publico: 'pasajeros' as const, titulo: 'Domicilio a $5.000', cuerpo: 'En toda Pamplona' };
