@@ -794,6 +794,22 @@ model StockMovement {
 /// La crea el admin (nombre, ciudad, fechas); cada local inscribe SUS
 /// productos desde su portal. La vigencia se DERIVA de las fechas: no hay
 /// barrido que encienda o apague nada (`lib/campanas.ts`).
+/// Aviso del panel («Aviso a todos») que se queda en la app para volver a
+/// leerlo. La notificación sola se pierde al tocarla o al descartarla.
+model AvisoGeneral {
+  id        String   @id @default(cuid())
+  /// 'pasajeros' | 'conductores' | 'todos' (ver lib/aviso-masivo).
+  publico   String
+  titulo    String
+  cuerpo    String
+  /// Hasta cuándo se ve: una promoción que terminó no puede seguir anunciada.
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("avisos_generales")
+}
+
 model Campaign {
   id        String   @id @default(cuid())
   title     String

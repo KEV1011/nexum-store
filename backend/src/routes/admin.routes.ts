@@ -55,8 +55,9 @@ import {
   versionDelDia,
 } from '../services/legal.service';
 import { contactoLegalConfigurado, contactos } from '../lib/contacto';
-import { probePush, enviarPushDePrueba, enviarPushDePruebaACliente, alcanceAvisoMasivo, enviarAvisoMasivo } from '../services/push.service';
-import { PLANTILLA_ACTUALIZAR, validarAviso } from '../lib/aviso-masivo';
+import { probePush, enviarPushDePrueba, enviarPushDePruebaACliente, alcanceAvisoMasivo } from '../services/push.service';
+import { listarAvisosAdmin, publicarAviso, quitarAviso } from '../services/avisos-generales.service';
+import { PLANTILLA_ACTUALIZAR, diasEnApp, validarAviso } from '../lib/aviso-masivo';
 import {
   getAdminMetrics,
   getMetricasNegocio,
@@ -384,7 +385,11 @@ router.post('/aviso-masivo', async (req: Request, res: Response): Promise<void> 
   const aviso = validarAviso(req.body);
   if (typeof aviso === 'string') { res.status(400).json({ success: false, error: aviso }); return; }
   try {
-    const r = await enviarAvisoMasivo(aviso);
+    const body = req.body as Record<string, unknown>;
+    const r = await publicarAviso(aviso, {
+      dias: diasEnApp(body['dias']),
+      notificar: body['notificar'] !== false,
+    });
     if ('esperarMin' in r) {
       res.status(429).json({
         success: false,
@@ -393,6 +398,25 @@ router.post('/aviso-masivo', async (req: Request, res: Response): Promise<void> 
       return;
     }
     res.json({ success: true, data: r });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
+});
+
+// GET /admin/avisos · POST /admin/avisos/:id/quitar — los que se ven en las apps.
+router.get('/avisos', async (_req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ success: true, data: await listarAvisosAdmin() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
+  }
+});
+
+router.post('/avisos/:id/quitar', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const ok = await quitarAviso(req.params['id']!);
+    if (!ok) { res.status(404).json({ success: false, error: 'Ese aviso ya no estaba en la app.' }); return; }
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
   }
@@ -1960,14 +1984,22 @@ const PANEL_HTML = `<!DOCTYPE html>
 
     <section id="tab-promos" style="display:none">
       <h3 style="margin:4px 0 2px">Aviso a todos</h3>
-      <p class="muted" style="margin:0 0 8px">Manda una notificación al teléfono de todos los pasajeros, de todos los conductores o de los dos. Sirve para pedir que actualicen la app. <span id="aviso-alcance"></span></p>
+      <p class="muted" style="margin:0 0 8px">Manda una notificación al teléfono de todos los pasajeros, de todos los conductores o de los dos. También queda guardado dentro de la app para que lo vuelvan a leer. <span id="aviso-alcance"></span></p>
       <div class="filtros" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px">
         <select id="aviso-publico"><option value="todos">Todos</option><option value="pasajeros">Solo pasajeros</option><option value="conductores">Solo conductores</option></select>
         <button class="ghost" onclick="plantillaActualizar()">Usar plantilla «Actualiza la app»</button>
       </div>
       <input id="aviso-titulo" maxlength="60" placeholder="Título (máx. 60)" style="width:100%;margin-bottom:6px">
       <textarea id="aviso-cuerpo" maxlength="180" rows="2" placeholder="Mensaje (máx. 180)" style="width:100%;margin-bottom:6px"></textarea>
+      <div class="filtros" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
+        <label for="aviso-dias">Se queda en la app</label>
+        <select id="aviso-dias"><option value="1">1 día</option><option value="3">3 días</option><option value="7" selected>7 días</option><option value="30">30 días</option></select>
+        <label><input type="checkbox" id="aviso-sin-push"> Solo dejarlo en la app, sin notificar</label>
+      </div>
       <button onclick="enviarAvisoMasivo()">Enviar aviso</button>
+      <h4 style="margin:14px 0 6px">Avisos que se ven en la app</h4>
+      <table><thead><tr><th>Aviso</th><th>Para</th><th>Hasta</th><th></th></tr></thead>
+      <tbody id="avisos-body"><tr><td colspan="4" class="empty">Cargando…</td></tr></tbody></table>
       <hr style="margin:18px 0;border:none;border-top:1px solid var(--borde, #e2e8f0)">
       <h3 style="margin:4px 0 2px">Tarifa de domicilios</h3>
       <p class="muted" style="margin:0 0 8px">Domicilios, compras y mandados se cobran por distancia (tramos), con mínimo por sector y recargos de noche y domingo/festivo. Se cambian en Render: <code>DOMICILIO_TRAMOS</code>, <code>DOMICILIO_SECTORES</code>, <code>DOMICILIO_RECARGO_*_COP</code>.</p>
@@ -3822,13 +3854,33 @@ function enviarAvisoMasivo() {
   const cuerpo = document.getElementById('aviso-cuerpo').value;
   const a = AVISO_ALCANCE || { pasajeros: 0, conductores: 0 };
   const n = publico === 'pasajeros' ? a.pasajeros : publico === 'conductores' ? a.conductores : a.pasajeros + a.conductores;
-  const ok = prompt('Se enviará a unas ' + n + ' personas. Escribe ENVIAR para confirmar.');
-  if ((ok || '').trim().toUpperCase() !== 'ENVIAR') return;
-  api('/admin/aviso-masivo', { method: 'POST', body: JSON.stringify({ publico, titulo, cuerpo }) })
-    .then((r) => showMsg('Aviso enviado a ' + r.enviados + ' de ' + r.intentados + (r.fallidos ? ' (' + r.fallidos + ' no le llegaron: app borrada o sin permiso).' : '.'), false))
+  const dias = Number(document.getElementById('aviso-dias').value);
+  const notificar = !document.getElementById('aviso-sin-push').checked;
+  if (notificar) {
+    const ok = prompt('Se enviará a unas ' + n + ' personas. Escribe ENVIAR para confirmar.');
+    if ((ok || '').trim().toUpperCase() !== 'ENVIAR') return;
+  }
+  api('/admin/aviso-masivo', { method: 'POST', body: JSON.stringify({ publico, titulo, cuerpo, dias, notificar }) })
+    .then((r) => { cargarAvisos(); return r; })
+    .then((r) => !notificar ? showMsg('Listo: el aviso ya se ve en la app.', false) : showMsg('Aviso enviado a ' + r.enviados + ' de ' + r.intentados + (r.fallidos ? ' (' + r.fallidos + ' no le llegaron: app borrada o sin permiso).' : '.'), false))
+    .catch((e) => showMsg(e.message, true));
+}
+function cargarAvisos() {
+  const tb = document.getElementById('avisos-body');
+  api('/admin/avisos').then((filas) => {
+    if (!filas.length) { tb.innerHTML = '<tr><td colspan="4" class="empty">No hay ningún aviso en la app.</td></tr>'; return; }
+    tb.innerHTML = filas.map((a) => '<tr><td><strong>' + esc(a.titulo) + '</strong><br><span class="muted">' + esc(a.cuerpo) +
+      '</span></td><td>' + esc(a.publico) + '</td><td>' + when(a.hasta) +
+      '</td><td><button class="btn-sm btn-reject" data-id="' + esc(a.id) + '" onclick="quitarAvisoApp(this.dataset.id)">Quitar</button></td></tr>').join('');
+  }).catch((e) => { tb.innerHTML = '<tr><td colspan="4" class="empty">' + esc(e.message) + '</td></tr>'; });
+}
+function quitarAvisoApp(id) {
+  api('/admin/avisos/' + id + '/quitar', { method: 'POST' })
+    .then(() => { showMsg('Aviso quitado de la app.', false); cargarAvisos(); })
     .catch((e) => showMsg(e.message, true));
 }
 function loadPromos() {
+  cargarAvisos();
   loadAvisoAlcance();
   loadTarifaDomicilio();
   loadCampanas();

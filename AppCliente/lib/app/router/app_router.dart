@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nexum_client/features/avisos/presentation/avisos_screen.dart';
 import 'package:nexum_client/features/campanas/data/campanas_api.dart';
 import 'package:nexum_client/features/errands/presentation/providers/errand_provider.dart';
 import 'package:nexum_client/features/campanas/presentation/campana_screen.dart';
@@ -154,6 +155,9 @@ abstract final class AppRoutes {
   }
   static String orderPath(String id) => '/order/$id';
 
+  /// Avisos y promociones que manda ZIPA (la campana del inicio).
+  static const String avisos = '/avisos';
+
   /// Sección de una campaña de temporada («Burger Show»).
   static const String campana = '/campana/:id';
   static String campanaPath(String id) =>
@@ -255,6 +259,13 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           );
         },
+      ),
+      GoRoute(
+        path: AppRoutes.avisos,
+        pageBuilder: (context, state) => AppTransitions.slideLeft(
+          pageKey: state.pageKey,
+          child: const AvisosScreen(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.campana,

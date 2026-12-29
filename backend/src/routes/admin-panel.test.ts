@@ -1097,7 +1097,7 @@ describe('el panel actuando sobre lo que muestra', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadNoRecibidos, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios, loadRegistrados, verFicha };`,
+      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadNoRecibidos, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios, loadRegistrados, verFicha, cargarAvisos };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
     const fn = crear(documentoFalso, {}, fetchFalso, almacen(), almacen(), () => 0);
     return { fn, el, documentoFalso };
@@ -1271,6 +1271,21 @@ describe('el panel actuando sobre lo que muestra', () => {
     const html = el['vehiculos-body']!.innerHTML;
     expect(html).toMatch(/eliminarVehiculo\('v1', this\.dataset\.nombre\)">Eliminar/);
     expect(html).toMatch(/eliminarVehiculo\('v2', this\.dataset\.nombre\)">Desactivar/);
+  });
+
+  it('los avisos que se ven en la app se listan y se pueden quitar', async () => {
+    const { fn, el } = montar({
+      '/admin/avisos': [{
+        id: 'av1', titulo: "Domicilio a $5.000 <b>", cuerpo: 'En toda Pamplona', publico: 'pasajeros',
+        fecha: '2026-12-29T23:00:00Z', hasta: '2027-01-05T23:00:00Z',
+      }],
+    }, ['avisos-body']);
+    fn['cargarAvisos']!();
+    await esperar();
+    const html = el['avisos-body']!.innerHTML;
+    expect(html).toContain('Domicilio a $5.000 &lt;b&gt;');
+    expect(html).toContain('data-id="av1" onclick="quitarAvisoApp(this.dataset.id)"');
+    expect(html).not.toContain('undefined');
   });
 
   it('las campañas se listan con sus fechas, sus inscritos y botones que funcionan', async () => {

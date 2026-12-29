@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
@@ -13,6 +14,7 @@ import 'package:nexum_driver/core/network/dio_client.dart';
 import 'package:nexum_driver/shared/services/driver_ws_service.dart';
 import 'package:nexum_driver/shared/services/opciones_firebase.dart';
 import 'package:nexum_driver/shared/services/push_routing.dart';
+import 'package:nexum_driver/shared/widgets/aviso_general.dart';
 
 /// Background handler — debe ser top-level o static para FCM.
 @pragma('vm:entry-point')
@@ -71,6 +73,9 @@ class PushNotificationService {
           const InitializationSettings(
             android: AndroidInitializationSettings('@mipmap/ic_launcher'),
           ),
+          // El aviso que llegó con la app ABIERTA lo pinta la app, y sin esto
+          // tocarlo no hacía nada.
+          onDidReceiveNotificationResponse: (r) => _abrirDesdeLocal(r.payload),
         );
         // Un canal por frase hablada: el servidor manda cada aviso con voz
         // al suyo. Crearlo de nuevo no hace nada si ya existe.
@@ -115,6 +120,16 @@ class PushNotificationService {
           .getInitialMessage()
           .timeout(const Duration(seconds: 3), onTimeout: () => null);
       if (inicial != null) _abrirDesdeNotificacion(inicial);
+
+      // Lo mismo si llegó con la app abierta, se cerró, y se toca después.
+      if (!_esIos) {
+        final lanzada = await _local
+            .getNotificationAppLaunchDetails()
+            .timeout(const Duration(seconds: 3), onTimeout: () => null);
+        if (lanzada?.didNotificationLaunchApp ?? false) {
+          _abrirDesdeLocal(lanzada?.notificationResponse?.payload);
+        }
+      }
 
       if (_esIos) {
         // En iPhone el aviso entra por APNs, y FCM no da token hasta tener el
@@ -196,10 +211,34 @@ class PushNotificationService {
   /// Antes esto no existía: la notificación abría la app donde se hubiera
   /// quedado y el conductor tenía que buscarse la vida, con la mano en el
   /// volante.
-  void _abrirDesdeNotificacion(RemoteMessage msg) {
-    final ruta = rutaDeNotificacion(msg.data);
+  void _abrirDesdeNotificacion(RemoteMessage msg) =>
+      _abrir(msg.data, msg.notification?.title, msg.notification?.body);
+
+  /// Un aviso pintado por la propia app: los datos viajan en su `payload`.
+  void _abrirDesdeLocal(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    try {
+      final p = jsonDecode(payload) as Map<String, dynamic>;
+      _abrir(
+        (p['data'] as Map?)?.cast<String, dynamic>() ?? const {},
+        p['titulo'] as String?,
+        p['cuerpo'] as String?,
+      );
+    } catch (e) {
+      debugPrint('[FCM] payload ilegible: $e');
+    }
+  }
+
+  void _abrir(Map<String, dynamic> data, String? titulo, String? cuerpo) {
+    // La promoción o el aviso del panel: se enseña entero, donde esté.
+    final aviso = AvisoGeneral.desde(data, titulo: titulo, cuerpo: cuerpo);
+    if (aviso != null) {
+      unawaited(mostrarAvisoGeneral(aviso));
+      return;
+    }
+    final ruta = rutaDeNotificacion(data);
     if (ruta == null) return;
-    final esOferta = esAvisoDeOferta(msg.data);
+    final esOferta = esAvisoDeOferta(data);
     // La oferta no viaja en el aviso: se le pide al servidor que la vuelva a
     // mandar. Si el socket está caído, al reconectar la reenvía él solo.
     if (esOferta) DriverWsService().alVolverALaApp();
@@ -258,6 +297,13 @@ class PushNotificationService {
     if (_esIos) return;
     final n = msg.notification;
     if (n == null) return;
+    final payload = jsonEncode({
+      'data': msg.data,
+      'titulo': n.title,
+      'cuerpo': n.body,
+    });
+    // Sin esto Android deja el texto en un solo renglón y corta el resto.
+    final entero = BigTextStyleInformation(n.body ?? '');
 
     // Con la app abierta la pinta la app: si el aviso trae voz, en SU canal,
     // que es el que la hace sonar.
@@ -273,8 +319,10 @@ class PushNotificationService {
             'Voz',
             importance: Importance.high,
             priority: Priority.high,
+            styleInformation: entero,
           ),
         ),
+        payload: payload,
       );
       return;
     }
@@ -283,15 +331,17 @@ class PushNotificationService {
       msg.hashCode,
       n.title,
       n.body,
-      const NotificationDetails(
+      NotificationDetails(
         android: AndroidNotificationDetails(
           'nexum_trips',
           'Solicitudes de viaje',
           channelDescription: 'Alertas de nuevas solicitudes de viaje',
           importance: Importance.high,
           priority: Priority.high,
+          styleInformation: entero,
         ),
       ),
+      payload: payload,
     );
   }
 }

@@ -43,6 +43,16 @@ export function validarAviso(body: unknown): AvisoValido | string {
   return { publico, titulo, cuerpo };
 }
 
+/** Cuántos días se queda en la app si no se dice nada. */
+export const DIAS_EN_APP_POR_DEFECTO = 7;
+const DIAS_EN_APP_MAX = 30;
+
+/** Los días que el aviso se queda en la app; lo ilegible cae al valor por defecto. */
+export function diasEnApp(v: unknown): number {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= DIAS_EN_APP_MAX ? n : DIAS_EN_APP_POR_DEFECTO;
+}
+
 /**
  * Minutos que faltan para poder enviar de nuevo a ese público, o 0 si ya se
  * puede. «Todos» choca con los dos públicos y viceversa.

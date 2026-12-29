@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { avisosPara } from './avisos-generales.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Feed de notificaciones del conductor — DERIVADO de datos reales.
@@ -52,7 +53,7 @@ function formatCop(n: number): string {
 export async function getDriverNotifications(
   driverId: string,
 ): Promise<DriverNotificationDTO[]> {
-  const [trips, errands, payouts, documents] = await Promise.all([
+  const [trips, errands, payouts, documents, avisos] = await Promise.all([
     prisma.trip.findMany({
       where: { driverId, status: 'COMPLETED' },
       select: { id: true, destAddress: true, netEarning: true, completedAt: true },
@@ -74,6 +75,7 @@ export async function getDriverNotifications(
       where: { driverId },
       orderBy: { uploadedAt: 'desc' },
     }),
+    avisosPara('conductores'),
   ]);
 
   const items: DriverNotificationDTO[] = [];
@@ -148,7 +150,13 @@ export async function getDriverNotifications(
   }
 
   // Más recientes primero; las cadenas ISO se ordenan lexicográficamente igual
-  // que cronológicamente.
-  items.sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0));
-  return items.slice(0, 30);
+  // que cronológicamente. Los avisos de ZIPA entran DESPUÉS del recorte: a quien
+  // lleva muchos servicios, sus propios viajes no pueden sacárselos de la lista.
+  const recientes = (a: DriverNotificationDTO, b: DriverNotificationDTO) =>
+    (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0);
+  const propias = items.sort(recientes).slice(0, 30);
+  const deZipa = avisos.map((a): DriverNotificationDTO => ({
+    id: `aviso-${a.id}`, type: 'promo', title: a.titulo, body: a.cuerpo, timestamp: a.fecha,
+  }));
+  return [...propias, ...deZipa].sort(recientes);
 }
