@@ -17,6 +17,7 @@ export type { TipoDiagnostico };
 import { getOrderOfferInfo } from './order-offer.service';
 import { INTERCITY_CITY_COORDS } from '../config/constants';
 import { sendPushToClient } from './push.service';
+import { idsDePrueba, sinPruebas } from './cuentas-prueba.service';
 import { cancelClientOrder, cancelClientTrip } from './client.service';
 import { cancelClientErrand } from './errand.service';
 import { cancelIntercityBooking } from './intercity.service';
@@ -144,11 +145,14 @@ export async function getAdminMetrics(ciudad?: string | null): Promise<AdminMetr
   const last7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const last24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const plaza = ciudad ?? null;
-  const deViaje = plaza ? { citySlug: plaza } : {};
+  const pruebas = await idsDePrueba();
+  const deViaje = { ...(plaza ? { citySlug: plaza } : {}), ...sinPruebas('passengerId', pruebas) };
+  // Una cuenta eliminada o del equipo no es un usuario.
+  const deUsuario = { deletedAt: null, isTest: false };
   // Un conductor «de la plaza» es aquel cuyo último latido cayó ahí. No es su
   // domicilio: es dónde está trabajando hoy, que es lo que importa para saber
   // si esta ciudad tiene oferta suficiente.
-  const deConductor = plaza ? { citySlug: plaza } : {};
+  const deConductor = { deletedAt: null, ...(plaza ? { citySlug: plaza } : {}) };
 
   const [
     todayRequested,
@@ -197,13 +201,13 @@ export async function getAdminMetrics(ciudad?: string | null): Promise<AdminMetr
     // Con plaza, «usuarios» pasa a ser «pasajeros que han pedido aquí»: una
     // persona no vive en una ciudad para la plataforma, sus viajes sí.
     plaza
-      ? prisma.user.count({ where: { trips: { some: { citySlug: plaza } } } })
-      : prisma.user.count(),
+      ? prisma.user.count({ where: { ...deUsuario, trips: { some: { citySlug: plaza } } } })
+      : prisma.user.count({ where: deUsuario }),
     plaza
       ? prisma.user.count({
-          where: { createdAt: { gte: today }, trips: { some: { citySlug: plaza } } },
+          where: { ...deUsuario, createdAt: { gte: today }, trips: { some: { citySlug: plaza } } },
         })
-      : prisma.user.count({ where: { createdAt: { gte: today } } }),
+      : prisma.user.count({ where: { ...deUsuario, createdAt: { gte: today } } }),
     // El SOS guarda coordenadas, no plaza: no se puede filtrar sin inventarse
     // el criterio, así que con ciudad se devuelve «no se sabe».
     plaza
@@ -321,8 +325,10 @@ export async function getMetricasNegocio(
   // Todas las cifras del piloto son de viajes, y el viaje lleva su plaza
   // sellada: aquí el filtro por ciudad es exacto, sin huecos que explicar.
   const plaza = ciudad ?? null;
-  const deViaje = plaza ? { citySlug: plaza } : {};
-  const sqlPlaza = plaza ? Prisma.sql` AND "citySlug" = ${plaza}` : Prisma.empty;
+  const pruebas = await idsDePrueba();
+  const deViaje = { ...(plaza ? { citySlug: plaza } : {}), ...sinPruebas('passengerId', pruebas) };
+  const sqlPlaza = Prisma.sql`${plaza ? Prisma.sql` AND "citySlug" = ${plaza}` : Prisma.empty}${
+    pruebas.length ? Prisma.sql` AND "passengerId" NOT IN (${Prisma.join(pruebas)})` : Prisma.empty}`;
 
   const [creados, completados, conConductor, sinConductor, activos, cohorte] =
     await Promise.all([
@@ -1347,7 +1353,8 @@ export async function getMetricasReservas(
     scheduledFor: { not: null },
     createdAt: { gte: desde },
     ...(ciudad ? { citySlug: ciudad } : {}),
-  } as const;
+    ...sinPruebas('passengerId', await idsDePrueba()),
+  };
 
   const [creadas, canceladas, cumplidas, sinSenal, documentos, apartadasFilas] =
     await Promise.all([

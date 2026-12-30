@@ -13,7 +13,12 @@ import {
   SERVICIOS, cerrarFila, conteoVacio, totalizar,
   type ClaveServicio, type ConteoServicio, type FilaServicio,
 } from '../lib/metricas-servicios';
+import { faltoConductor } from '../lib/cancelados';
+import { totalPasajero } from '../lib/descuento-viaje';
 import { tasaComision } from './comision.service';
+import { fueraPruebas, idsDePrueba, sinPruebas } from './cuentas-prueba.service';
+import { motivosDeCancelados } from './motivos-cancelacion.service';
+import { conductoresOfrecidos, ofertasDesde } from './ofertas.service';
 import { coordsOf } from './municipality.service';
 import { liquidacionDeMandado } from './errand.service';
 
@@ -26,6 +31,10 @@ export interface MetricasServicios {
   total: FilaServicio;
   /** Por día de Colombia: lo pedido y lo completado de TODOS los servicios. */
   serie: Array<{ dia: string; solicitados: number; completados: number }>;
+  /** Desde cuándo se sabe a quién le salió cada solicitud. */
+  ofertasDesde: string | null;
+  /** Cuentas del equipo que no se contaron. */
+  cuentasDePrueba: number;
 }
 
 const TRIP_POR_TIPO: Record<string, ClaveServicio> = {
@@ -45,6 +54,14 @@ export function inicioDeVentana(dias: number, ahora = new Date()): Date {
   return new Date(inicioHoy - (dias - 1) * 24 * 3_600_000);
 }
 
+/** Se le avisó al cliente que no había nadie, y sigue sin conductor. Si después
+ *  apareció uno, ya no le faltó. */
+function sigueSinConductor(
+  hecho: boolean, s: { noDriverNotifiedAt: Date | null; driverId: string | null },
+): boolean {
+  return !hecho && s.noDriverNotifiedAt !== null && s.driverId === null;
+}
+
 export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | null): Promise<MetricasServicios> {
   const dias = Math.min(Math.max(Math.trunc(diasPedidos) || 7, 1), 90);
   const ahora = new Date();
@@ -61,6 +78,17 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
     if (completado) x.completados++;
     porDia.set(d, x);
   };
+  // Quién pidió, a quién le salió y quién lo tomó: igual para todos los servicios.
+  const pruebas = await idsDePrueba();
+  const personas = new Map<ClaveServicio, Set<string>>(SERVICIOS.map((s) => [s.clave, new Set()]));
+  const paraOfertas: Array<{ id: string; clave: ClaveServicio; creado: Date; conductor: boolean }> = [];
+  const anotar = (k: ClaveServicio, id: string | null, creado: Date, cliente: string | null, conductor: boolean) => {
+    const x = c(k);
+    x.solicitados++;
+    if (cliente) personas.get(k)!.add(cliente);
+    if (conductor) x.aceptados++;
+    if (id) paraOfertas.push({ id, clave: k, creado, conductor });
+  };
   // La tasa se resuelve con consultas; un día con cien pedidos del mismo
   // repartidor no tiene por qué preguntar cien veces.
   const tasas = new Map<string, Promise<number>>();
@@ -75,25 +103,29 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
   const deViaje = plaza ? { citySlug: plaza } : {};
   const [viajes, viajesActivos] = await Promise.all([
     prisma.trip.findMany({
-      where: { createdAt: { gte: desde }, ...deViaje },
-      select: { serviceType: true, status: true, finalFare: true, commission: true, cancelReason: true, createdAt: true },
+      where: { createdAt: { gte: desde }, ...deViaje, ...sinPruebas('passengerId', pruebas) },
+      select: {
+        id: true, passengerId: true, driverId: true, serviceType: true, status: true, finalFare: true, commission: true,
+        promoDiscount: true, cancelReason: true, createdAt: true, updatedAt: true, scheduledFor: true,
+      },
     }),
     prisma.trip.groupBy({
-      by: ['serviceType'], where: { status: { in: [...TRIP_ACTIVO] }, ...deViaje }, _count: { _all: true },
+      by: ['serviceType'], where: { status: { in: [...TRIP_ACTIVO] }, ...deViaje, ...sinPruebas('passengerId', pruebas) }, _count: { _all: true },
     }),
   ]);
+  const motivoViaje = await motivosDeCancelados({ viajes: viajes.filter((t) => t.status === 'CANCELLED') });
   for (const t of viajes) {
     const k = TRIP_POR_TIPO[t.serviceType] ?? 'particular';
     const x = c(k);
-    x.solicitados++;
+    anotar(k, t.id, t.createdAt, t.passengerId, t.driverId !== null);
     const hecho = t.status === 'COMPLETED';
     if (hecho) {
       x.completados++;
-      x.valorMovido += t.finalFare ?? 0;
-      x.ingresoZipa += t.commission ?? 0;
+      x.valorMovido += totalPasajero(t.finalFare ?? 0, t.promoDiscount) ?? 0;
+      x.ingresoZipa += (t.commission ?? 0) - (t.promoDiscount ?? 0);
     } else if (t.status === 'CANCELLED') {
       x.cancelados++;
-      if (t.cancelReason === 'NO_DRIVERS_AVAILABLE') x.sinConductor++;
+      if (faltoConductor(motivoViaje.get(t.id)!)) x.sinConductor++;
     }
     marcarDia(t.createdAt, hecho);
   }
@@ -103,20 +135,24 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
   const dePedido = plaza ? { business: { citySlug: plaza } } : {};
   const [pedidos, pedidosActivos] = await Promise.all([
     prisma.order.findMany({
-      where: { createdAt: { gte: desde }, counterSale: false, ...dePedido },
+      where: { createdAt: { gte: desde }, counterSale: false, ...dePedido, ...sinPruebas('userId', pruebas) },
       select: {
+        id: true, userId: true, dinerUserId: true, updatedAt: true, acceptedAt: true, couponDiscount: true,
         mode: true, status: true, total: true, deliveryFee: true, createdAt: true, noDriverNotifiedAt: true,
         driverId: true, operatorId: true, deliveryLat: true, deliveryLng: true,
       },
     }),
     prisma.order.groupBy({
-      by: ['mode'], where: { status: { notIn: ['DELIVERED', 'CANCELLED'] }, ...dePedido }, _count: { _all: true },
+      by: ['mode'], where: { status: { notIn: ['DELIVERED', 'CANCELLED'] }, ...dePedido, ...sinPruebas('userId', pruebas) }, _count: { _all: true },
     }),
   ]);
+  const motivoPedido = await motivosDeCancelados({
+    pedidos: pedidos.filter((o) => o.status === 'CANCELLED' && o.mode === 'DELIVERY'),
+  });
   for (const o of pedidos) {
     const k: ClaveServicio = o.mode === 'DELIVERY' ? 'domicilios' : 'mesa';
     const x = c(k);
-    x.solicitados++;
+    anotar(k, k === 'domicilios' ? o.id : null, o.createdAt, o.userId ?? o.dinerUserId, k === 'domicilios' && o.driverId !== null);
     const hecho = o.status === 'DELIVERED';
     if (hecho) {
       x.completados++;
@@ -126,10 +162,12 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
         const t = await tasa({ operatorId: o.operatorId, driverId: o.driverId, lat: o.deliveryLat, lng: o.deliveryLng });
         x.ingresoZipa += Math.round(o.deliveryFee * t);
       }
+      x.ingresoZipa -= o.couponDiscount;
     } else if (o.status === 'CANCELLED') {
       x.cancelados++;
     }
-    if (k === 'domicilios' && o.noDriverNotifiedAt) x.sinConductor++;
+    if (k === 'domicilios' && (o.status === 'CANCELLED'
+      ? faltoConductor(motivoPedido.get(o.id)!) : sigueSinConductor(hecho, o))) x.sinConductor++;
     marcarDia(o.createdAt, hecho);
   }
   for (const g of pedidosActivos) c(g.mode === 'DELIVERY' ? 'domicilios' : 'mesa').enCurso += g._count._all;
@@ -141,26 +179,28 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
   } else {
     const [mandados, abiertos] = await Promise.all([
       prisma.errand.findMany({
-        where: { createdAt: { gte: desde } },
+        where: { createdAt: { gte: desde }, userId: fueraPruebas(pruebas) },
         select: {
+          id: true, userId: true, updatedAt: true, cancelledBy: true, couponDiscount: true,
           status: true, serviceFee: true, actualCost: true, createdAt: true, noDriverNotifiedAt: true,
           driverId: true, operatorId: true, pickupLat: true, pickupLng: true,
         },
       }),
-      prisma.errand.count({ where: { status: { notIn: ['DELIVERED', 'CANCELLED'] } } }),
+      prisma.errand.count({ where: { status: { notIn: ['DELIVERED', 'CANCELLED'] }, userId: fueraPruebas(pruebas) } }),
     ]);
     const x = c('mandados');
+    const motivo = await motivosDeCancelados({ mandados: mandados.filter((e) => e.status === 'CANCELLED') });
     for (const e of mandados) {
-      x.solicitados++;
+      anotar('mandados', e.id, e.createdAt, e.userId, e.driverId !== null);
       const hecho = e.status === 'DELIVERED';
       if (hecho) {
         x.completados++;
-        x.valorMovido += e.serviceFee + (e.actualCost ?? 0);
-        x.ingresoZipa += (await liquidacionDeMandado(e)).commission;
+        x.valorMovido += e.serviceFee - e.couponDiscount + (e.actualCost ?? 0);
+        x.ingresoZipa += (await liquidacionDeMandado(e)).commission - e.couponDiscount;
       } else if (e.status === 'CANCELLED') {
         x.cancelados++;
       }
-      if (e.noDriverNotifiedAt) x.sinConductor++;
+      if (e.status === 'CANCELLED' ? faltoConductor(motivo.get(e.id)!) : sigueSinConductor(hecho, e)) x.sinConductor++;
       marcarDia(e.createdAt, hecho);
     }
     x.enCurso = abiertos;
@@ -170,18 +210,21 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
   const deOrigen = plaza ? { origin: plaza } : {};
   const [reservas, reservasAbiertas] = await Promise.all([
     prisma.intercityBooking.findMany({
-      where: { createdAt: { gte: desde }, ...deOrigen },
+      where: { createdAt: { gte: desde }, ...deOrigen, userId: fueraPruebas(pruebas) },
       select: {
+        id: true, userId: true,
         status: true, finalFare: true, offeredFare: true, createdAt: true, noDriverNotifiedAt: true,
         driverId: true, operatorId: true, origin: true,
       },
     }),
-    prisma.intercityBooking.count({ where: { status: { notIn: ['COMPLETED', 'CANCELLED'] }, ...deOrigen } }),
+    prisma.intercityBooking.count({
+      where: { status: { notIn: ['COMPLETED', 'CANCELLED'] }, ...deOrigen, userId: fueraPruebas(pruebas) },
+    }),
   ]);
   {
     const x = c('intermunicipal');
     for (const b of reservas) {
-      x.solicitados++;
+      anotar('intermunicipal', b.id, b.createdAt, b.userId, b.driverId !== null);
       const hecho = b.status === 'COMPLETED';
       if (hecho) {
         const valor = Math.round(b.finalFare ?? b.offeredFare);
@@ -193,7 +236,7 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
       } else if (b.status === 'CANCELLED') {
         x.cancelados++;
       }
-      if (b.noDriverNotifiedAt) x.sinConductor++;
+      if (sigueSinConductor(hecho, b)) x.sinConductor++;
       marcarDia(b.createdAt, hecho);
     }
     x.enCurso = reservasAbiertas;
@@ -204,20 +247,21 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
   const dePuesto = plaza ? { trip: { origin: plaza } } : {};
   const [puestos, puestosAbiertos] = await Promise.all([
     prisma.seatBooking.findMany({
-      where: { bookedAt: { gte: desde }, ...dePuesto },
+      where: { bookedAt: { gte: desde }, ...dePuesto, userId: fueraPruebas(pruebas) },
       select: {
+        userId: true,
         status: true, fareTotal: true, discount: true, seatsBooked: true, bookedAt: true,
         trip: { select: { kind: true, status: true, driverId: true, farePerSeat: true } },
       },
     }),
     prisma.seatBooking.count({
-      where: { status: 'CONFIRMED', trip: { status: { in: ['OPEN', 'FULL', 'DEPARTED'] }, ...(plaza ? { origin: plaza } : {}) } },
+      where: { status: 'CONFIRMED', userId: fueraPruebas(pruebas), trip: { status: { in: ['OPEN', 'FULL', 'DEPARTED'] }, ...(plaza ? { origin: plaza } : {}) } },
     }),
   ]);
   {
     const x = c('puestos');
     for (const s of puestos) {
-      x.solicitados++;
+      anotar('puestos', null, s.bookedAt, s.userId, s.trip.driverId !== null);
       const hecho = s.status === 'CONFIRMED' && s.trip.status === 'COMPLETED';
       if (hecho) {
         const valor = s.fareTotal != null
@@ -243,14 +287,14 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
   } else {
     const [fletes, fletesAbiertos] = await Promise.all([
       prisma.freightRequest.findMany({
-        where: { createdAt: { gte: desde } },
-        select: { status: true, finalPrice: true, offeredPrice: true, commission: true, createdAt: true },
+        where: { createdAt: { gte: desde }, clientId: fueraPruebas(pruebas) },
+        select: { clientId: true, driverId: true, status: true, finalPrice: true, offeredPrice: true, commission: true, createdAt: true },
       }),
-      prisma.freightRequest.count({ where: { status: { in: ['REQUESTED', 'ACCEPTED', 'IN_PROGRESS'] } } }),
+      prisma.freightRequest.count({ where: { status: { in: ['REQUESTED', 'ACCEPTED', 'IN_PROGRESS'] }, clientId: fueraPruebas(pruebas) } }),
     ]);
     const x = c('fletes');
     for (const f of fletes) {
-      x.solicitados++;
+      anotar('fletes', null, f.createdAt, f.clientId, f.driverId !== null);
       const hecho = f.status === 'COMPLETED';
       if (hecho) {
         x.completados++;
@@ -263,6 +307,19 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
     }
     x.enCurso = fletesAbiertos;
   }
+
+  // De lo anterior a que se guardara no se sabe si salió: queda fuera de la
+  // cuenta en vez de contarse como que no le salió a nadie.
+  const inicioOfertas = await ofertasDesde();
+  const medibles = inicioOfertas ? paraOfertas.filter((p) => p.creado >= inicioOfertas) : [];
+  const ofrecidos = await conductoresOfrecidos(medibles.map((p) => p.id));
+  for (const p of medibles) {
+    c(p.clave).medibles++;
+    // Una reserva la aparta el conductor de un tablero: nadie se la envió, y le salió.
+    if (p.conductor || ofrecidos.has(p.id)) c(p.clave).ofrecidos++;
+  }
+  for (const [k, quienes] of personas) c(k).personas = quienes.size;
+  const todas = new Set([...personas].flatMap(([k, quienes]) => (sinPlaza.has(k) ? [] : [...quienes])));
 
   const filas = SERVICIOS.map((s) => cerrarFila(s.clave, s.etiqueta, c(s.clave), sinPlaza.has(s.clave)));
 
@@ -280,7 +337,9 @@ export async function getMetricasServicios(diasPedidos = 7, ciudad?: string | nu
     dias,
     ciudad: plaza,
     filas,
-    total: totalizar(filas),
+    total: totalizar(filas, todas.size),
     serie,
+    ofertasDesde: inicioOfertas?.toISOString() ?? null,
+    cuentasDePrueba: pruebas.length,
   };
 }

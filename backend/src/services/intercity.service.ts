@@ -1,3 +1,4 @@
+import { registrarOferta } from './ofertas.service';
 import { sanitizeStops, stopsFromDb } from '../lib/trip-stops';
 import {
   fichaFromDriver, DRIVER_CARD_SELECT, VEHICLE_CARD_SELECT,
@@ -468,6 +469,7 @@ async function _offerIntercityTo(
       : null,
     timeoutSeconds: Math.round(INTERCITY_OFFER_TIMEOUT_MS / 1000),
   });
+  registrarOferta('intercity', bookingId, driverId);
   // Push FCM en paralelo al WS: despierta la app si está en background.
   void sendPushToDriver(driverId, {
     title: 'Solicitud intermunicipal',

@@ -74,65 +74,86 @@ export function nombreDeCiudadDeUso(slug: string | null): string | null {
 
 export interface UsoClientes {
   total: number;
-  abrieron7: number;
-  abrieron30: number;
-  /** Desde cuándo hay datos de apertura (la columna es nueva). Null = aún nada. */
+  /** Desde cuándo se anotan las aperturas. Null = todavía ninguna. */
   midiendoDesde: string | null;
+  abrieron7: number;
+  /** Al menos una vez desde el lanzamiento, aunque se haya cancelado. */
   pidieron: number;
   completaron: number;
   conNotificaciones: number;
   /** Con un correo al que se puede escribir (sin los ocultos de Apple). */
   conCorreo: number;
-  ciudades: Array<{ ciudad: string | null; nombre: string; clientes: number; abrieron30: number; pidieron: number }>;
+  /** De cuántos se sabe la ciudad. */
+  conCiudad: number;
+  /** De quienes NO se sabe la ciudad no se dice nada: no hay fila «sin saber». */
+  ciudades: Array<{ nombre: string; pidieron: number; completaron: number; abrieron: number }>;
+  /** Quiénes más piden: ahí se ven las cuentas de prueba del equipo. */
+  masPiden: Array<{ id: string; nombre: string | null; telefono: string | null; pedidos: number; recibidos: number }>;
+  cuentasDePrueba: Array<{ id: string; nombre: string | null; telefono: string | null }>;
 }
 
+const MAS_PIDEN = 10;
+
 export async function usoDeClientes(ahora = new Date()): Promise<UsoClientes> {
-  const hace = (dias: number) => new Date(ahora.getTime() - dias * 86_400_000);
-  const [clientes, viajes, pedidos, mandados, vHechos, pHechos, mHechos, primera] = await Promise.all([
+  const hace7 = new Date(ahora.getTime() - 7 * 86_400_000);
+  const n = { _count: { _all: true } } as const;
+  const [todos, viajes, pedidos, mandados, vHechos, pHechos, mHechos] = await Promise.all([
     prisma.user.findMany({
       where: { deletedAt: null },
-      select: { id: true, citySlug: true, lastSeenAt: true, email: true, fcmToken: true },
+      select: {
+        id: true, name: true, phone: true, contactPhone: true, citySlug: true, lastSeenAt: true, email: true,
+        fcmToken: true, isTest: true,
+      },
     }),
-    prisma.trip.groupBy({ by: ['passengerId'] }),
-    prisma.order.groupBy({ by: ['userId'] }),
-    prisma.errand.groupBy({ by: ['userId'] }),
-    prisma.trip.groupBy({ by: ['passengerId'], where: { status: 'COMPLETED' } }),
-    prisma.order.groupBy({ by: ['userId'], where: { status: 'DELIVERED' } }),
-    prisma.errand.groupBy({ by: ['userId'], where: { status: 'DELIVERED' } }),
-    prisma.user.aggregate({ _min: { lastSeenAt: true } }),
+    prisma.trip.groupBy({ by: ['passengerId'], ...n }),
+    prisma.order.groupBy({ by: ['userId'], ...n }),
+    prisma.errand.groupBy({ by: ['userId'], ...n }),
+    prisma.trip.groupBy({ by: ['passengerId'], where: { status: 'COMPLETED' }, ...n }),
+    prisma.order.groupBy({ by: ['userId'], where: { status: 'DELIVERED' }, ...n }),
+    prisma.errand.groupBy({ by: ['userId'], where: { status: 'DELIVERED' }, ...n }),
     listMunicipalities(),
   ]);
-  const juntar = (a: Array<{ passengerId: string | null }>, ...b: Array<Array<{ userId: string | null }>>) =>
-    new Set([...a.map((x) => x.passengerId), ...b.flat().map((x) => x.userId)]);
-  const pidio = juntar(viajes, pedidos, mandados);
-  const recibio = juntar(vHechos, pHechos, mHechos);
-  const abrio = (u: { lastSeenAt: Date | null }, dias: number) => u.lastSeenAt !== null && u.lastSeenAt >= hace(dias);
+  const sumar = (
+    a: Array<{ passengerId: string | null; _count: { _all: number } }>,
+    ...b: Array<Array<{ userId: string | null; _count: { _all: number } }>>
+  ) => {
+    const m = new Map<string, number>();
+    const mas = (id: string | null, k: number) => { if (id) m.set(id, (m.get(id) ?? 0) + k); };
+    for (const x of a) mas(x.passengerId, x._count._all);
+    for (const x of b.flat()) mas(x.userId, x._count._all);
+    return m;
+  };
+  const pidio = sumar(viajes, pedidos, mandados);
+  const recibio = sumar(vHechos, pHechos, mHechos);
+  const clientes = todos.filter((u) => !u.isTest);
+  const ficha = (u: (typeof todos)[number]) => ({ id: u.id, nombre: u.name, telefono: u.phone ?? u.contactPhone });
 
-  const porCiudad = new Map<string | null, UsoClientes['ciudades'][number]>();
+  const porCiudad = new Map<string, UsoClientes['ciudades'][number]>();
   for (const u of clientes) {
-    let c = porCiudad.get(u.citySlug);
-    if (!c) {
-      c = {
-        ciudad: u.citySlug, nombre: nombreDeCiudadDeUso(u.citySlug) ?? 'Sin saber (no ha dado su ubicación)',
-        clientes: 0, abrieron30: 0, pidieron: 0,
-      };
-      porCiudad.set(u.citySlug, c);
-    }
-    c.clientes++;
-    if (abrio(u, 30)) c.abrieron30++;
+    if (!u.citySlug) continue;
+    const c = porCiudad.get(u.citySlug)
+      ?? { nombre: nombreDeCiudadDeUso(u.citySlug)!, pidieron: 0, completaron: 0, abrieron: 0 };
+    porCiudad.set(u.citySlug, c);
     if (pidio.has(u.id)) c.pidieron++;
+    if (recibio.has(u.id)) c.completaron++;
+    if (u.lastSeenAt) c.abrieron++;
   }
+  const vistos = clientes.flatMap((u) => (u.lastSeenAt ? [u.lastSeenAt.getTime()] : []));
   return {
     total: clientes.length,
-    abrieron7: clientes.filter((u) => abrio(u, 7)).length,
-    abrieron30: clientes.filter((u) => abrio(u, 30)).length,
-    midiendoDesde: primera._min.lastSeenAt?.toISOString() ?? null,
+    midiendoDesde: vistos.length ? new Date(Math.min(...vistos)).toISOString() : null,
+    abrieron7: clientes.filter((u) => u.lastSeenAt !== null && u.lastSeenAt >= hace7).length,
     pidieron: clientes.filter((u) => pidio.has(u.id)).length,
     completaron: clientes.filter((u) => recibio.has(u.id)).length,
     conNotificaciones: clientes.filter((u) => u.fcmToken).length,
     conCorreo: clientes.filter((u) => u.email && !/@privaterelay\.appleid\.com$/i.test(u.email)).length,
-    // «Sin saber» siempre al final: no es una ciudad.
-    ciudades: [...porCiudad.values()].sort((a, b) =>
-      Number(a.ciudad === null) - Number(b.ciudad === null) || b.clientes - a.clientes),
+    conCiudad: clientes.filter((u) => u.citySlug).length,
+    ciudades: [...porCiudad.values()].sort((a, b) => b.pidieron + b.abrieron - a.pidieron - a.abrieron),
+    masPiden: clientes
+      .map((u) => ({ ...ficha(u), pedidos: pidio.get(u.id) ?? 0, recibidos: recibio.get(u.id) ?? 0 }))
+      .filter((u) => u.pedidos > 0)
+      .sort((a, b) => b.pedidos - a.pedidos)
+      .slice(0, MAS_PIDEN),
+    cuentasDePrueba: todos.filter((u) => u.isTest).map(ficha),
   };
 }

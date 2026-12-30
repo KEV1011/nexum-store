@@ -81,6 +81,8 @@ async function main(): Promise<void> {
     const ana = await entrar(`+573041${num}`);
     const luis = await entrar(`+573042${num}`);
     check('los dos clientes entran', !!ana.token && !!luis.token);
+    await prisma.user.create({ data: { phone: `+573044${num}` } }); // nunca ha abierto la app
+
     const leer = async (id: string) => {
       await new Promise((r) => setTimeout(r, 400));
       return prisma.user.findUniqueOrThrow({ where: { id }, select: { citySlug: true, lastSeenAt: true } });
@@ -142,11 +144,34 @@ async function main(): Promise<void> {
     const enPamplona = (await http('GET', '/admin/cancelados?dias=7&ciudad=pamplona', admin)).data;
     check('con una ciudad elegida, avisa que faltan los mandados', enPamplona.sinMandados && !enPamplona.filas.some((f: { tipo: string }) => f.tipo === 'errand'));
 
+    const inicio = await prisma.servicioOfrecido.findUniqueOrThrow({ where: { id: 'inicio' } });
+    const medido = new Date(de('1').pedido) >= inicio.firstAt;
+    check('dice si le salió a alguien, y de antes de medirlo no afirma nada',
+      de('1').conductor === (medido ? 'No le salió a ningún conductor' : 'Nadie lo aceptó'), de('1').conductor);
+
     console.log('\n[3] El resumen de los clientes');
-    const uso = (await http('GET', '/admin/uso-clientes', admin)).data;
-    check('la suma por ciudad es el total', uso.ciudades.reduce((a: number, c: { clientes: number }) => a + c.clientes, 0) === uso.total, uso);
+    const resumen = async () => (await http('GET', '/admin/uso-clientes', admin)).data;
+    const uso = await resumen();
     check('cuenta a los que abrieron y a los que pidieron', uso.abrieron7 >= 2 && uso.pidieron >= 1 && uso.pidieron < uso.total);
-    check('«sin saber» va de último', uso.ciudades.findIndex((c: { ciudad: string | null }) => c.ciudad === null) === uso.ciudades.length - 1, uso.ciudades);
+    check('dice desde cuándo se cuentan las aperturas', typeof uso.midiendoDesde === 'string');
+    check('de quien no se sabe la ciudad no se inventa una fila', uso.conCiudad < uso.total && uso.ciudades.every((c: { nombre: unknown }) => !!c.nombre), uso.ciudades);
+    const pam = (u2: { ciudades: Array<{ nombre: string; pidieron: number; abrieron: number }> }) => u2.ciudades.find((c) => c.nombre === 'Pamplona')!;
+    check('en Pamplona: Ana pidió y abrió', pam(uso).pidieron >= 1 && pam(uso).abrieron >= 1, pam(uso));
+
+    console.log('\n[4] Una cuenta de prueba');
+    const marcar = (t: string, v: boolean) => http('POST', `/admin/clients/${ana.id}/prueba`, t, { esPrueba: v });
+    check('solo el admin la marca', (await marcar(ana.token, true)).status === 401);
+    check('se marca', (await marcar(admin, true)).status === 200);
+    const sinAna = await resumen();
+    check('deja de contar como cliente y como quien pidió', sinAna.total === uso.total - 1 && sinAna.pidieron === uso.pidieron - 1, [uso.total, sinAna.total]);
+    check('sale en la lista de pruebas', sinAna.cuentasDePrueba.some((c: { id: string }) => c.id === ana.id));
+    const listaSinAna = (await http('GET', '/admin/cancelados?dias=7', admin)).data;
+    check('sus cancelados tampoco cuentan', listaSinAna.total === lista.total - 6, [lista.total, listaSinAna.total]);
+    const ficha = (await http('GET', `/admin/registrados/cliente/${ana.id}`, admin)).data;
+    check('su ficha lo dice y ella sigue pudiendo usar la app', ficha?.esPrueba === true && (await http('GET', '/client/profile', ana.token)).status === 200);
+    await marcar(admin, false);
+    check('y se puede devolver', (await resumen()).total === uso.total);
+    check('una cuenta inventada → 404', (await http('POST', '/admin/clients/no-existe/prueba', admin, { esPrueba: true })).status === 404);
     const fila = (await http('GET', `/admin/registrados?q=3041${num}`, admin)).data.filas[0];
     check('la ciudad sale en la lista de registrados', fila?.ciudad === 'Pamplona', fila);
   } finally {

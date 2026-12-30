@@ -40,6 +40,8 @@ export interface DatosCancelado {
   noRecibido: boolean;
   /** Quién lo cerró, si se sabe. */
   quien: 'cliente' | 'local' | 'zipa' | null;
+  /** Pedido que el local nunca aceptó: todavía no se buscaba conductor. */
+  sinAceptarLocal?: boolean;
   /** Era una reserva y se canceló antes de la hora: nadie estaba esperando. */
   reservaAntesDeHora?: boolean;
 }
@@ -53,7 +55,18 @@ export function motivoDeCancelado(d: DatosCancelado): MotivoCancelado {
   if (d.quien === 'local') return 'local';
   if (d.quien === 'zipa') return 'zipa';
   if (d.reservaAntesDeHora || d.minutos < MINUTOS_DE_ESPERA) return 'arrepentido';
-  return 'no_espero';
+  return d.sinAceptarLocal ? 'local' : 'no_espero';
+}
+
+/**
+ * En palabras: a quién le salió la solicitud. [ofertas] null = es de antes de
+ * que se guardara, y eso no es lo mismo que cero.
+ */
+export function aQuienLeSalio(ofertas: number | null, conductor: string | null): string {
+  if (conductor) return conductor;
+  if (ofertas === null) return 'Nadie lo aceptó';
+  if (ofertas === 0) return 'No le salió a ningún conductor';
+  return ofertas === 1 ? 'Le salió a 1 y no lo aceptó' : `Le salió a ${ofertas} y no lo aceptaron`;
 }
 
 /** Los dos que son falta de conductores, se cuenten como se cuenten. */
