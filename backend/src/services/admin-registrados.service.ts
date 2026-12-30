@@ -16,6 +16,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { DOC_LABELS } from './driver-profile.service';
 import { getDriverBalance } from './payout.service';
+import { nombreDeCiudadDeUso } from './uso-cliente.service';
 
 export type TipoRegistrado = 'cliente' | 'conductor';
 export const REGISTRADOS_POR_PAGINA = 50;
@@ -32,6 +33,8 @@ export interface RegistradoFila {
   /** Conductor: «Renault Logan · ABC123». */
   vehiculo: string | null;
   servicios: number;
+  /** Cliente: dónde usa la app. Null = no ha dado su ubicación. */
+  ciudad: string | null;
 }
 
 export interface RegistradosDTO {
@@ -166,7 +169,7 @@ export async function listarRegistrados(opciones: {
     const rows = await prisma.user.findMany({
       where,
       ...paginado,
-      select: { id: true, name: true, phone: true, email: true, createdAt: true, googleSub: true, appleSub: true },
+      select: { id: true, name: true, phone: true, email: true, createdAt: true, googleSub: true, appleSub: true, citySlug: true },
     });
     total = await prisma.user.count({ where });
     const servicios = await _serviciosPorCliente(rows.map((r) => r.id));
@@ -180,6 +183,7 @@ export async function listarRegistrados(opciones: {
       estado: comoEntra(u),
       vehiculo: null,
       servicios: servicios.get(u.id) ?? 0,
+      ciudad: nombreDeCiudadDeUso(u.citySlug),
     }));
   } else {
     const where = filtroConductor(q, ciudad);
@@ -204,6 +208,7 @@ export async function listarRegistrados(opciones: {
       estado: estadoConductor(d),
       vehiculo: d.vehicles[0] ? `${d.vehicles[0].brand} ${d.vehicles[0].model} · ${d.vehicles[0].plate}` : null,
       servicios: servicios.get(d.id) ?? 0,
+      ciudad: null,
     }));
   }
   return {
@@ -324,6 +329,8 @@ export async function fichaDeCliente(id: string): Promise<FichaRegistrado | null
       ['Correo', u.email],
       ['Entra con', comoEntra(u)],
       ['Registro', cuando(u.createdAt)],
+      ['Última vez en la app', u.lastSeenAt && cuando(u.lastSeenAt)],
+      ['Dónde la usa', nombreDeCiudadDeUso(u.citySlug)],
       ['Identidad', KYC[u.kycStatus] ?? u.kycStatus],
       ['Calificación como pasajero', nota(u.rating, u.ratingCount)],
       ['Contacto de confianza', persona(u.trustedContactName, u.trustedContactPhone)],

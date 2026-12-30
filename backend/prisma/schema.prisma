@@ -37,6 +37,12 @@ model User {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   isActive  Boolean   @default(true)
+  /// Municipio donde estaba el teléfono la última vez que se supo (nunca el
+  /// punto). 'fuera' = lejos de todos los nuestros. Null = no se sabe: la
+  /// persona no ha dado permiso de ubicación.
+  citySlug   String?
+  /// Última vez que la app habló con el servidor con esta cuenta (±1 hora).
+  lastSeenAt DateTime?
   // Cuenta borrada a petición del titular (App Store / Play exigen poder
   // hacerlo desde la app). NO se borra la fila: sus viajes liquidados son la
   // contabilidad del conductor y de la empresa, y desaparecerían con ella. Se
@@ -1757,6 +1763,9 @@ model Errand {
 
   /// Ver `IntercityBooking.noDriverNotifiedAt`: el aviso se da UNA vez.
   noDriverNotifiedAt DateTime?
+
+  /// 'cliente' | 'admin'. Null en los cancelados antes de que se anotara.
+  cancelledBy String?
 
   user User @relation(fields: [userId], references: [id])
 

@@ -544,7 +544,7 @@ export async function cancelClientErrand(
   // avanzó entre la lectura y el update, la cancelación no aplica.
   const res = await prisma.errand.updateMany({
     where: { id: errandId, userId: clientId, status: errand.status, driverId: errand.driverId },
-    data: { status: 'CANCELLED' },
+    data: { status: 'CANCELLED', cancelledBy: opts.porAdmin ? 'admin' : 'cliente' },
   });
   if (res.count === 0) return 'Tu mandado acaba de cambiar de estado. Míralo otra vez antes de cancelar.';
   // Después de cancelar de verdad: un intento rechazado no puede dejar el
@@ -585,7 +585,7 @@ export async function cancelErrandByAdmin(errandId: string): Promise<boolean> {
   cancelSearchRetry(`errand:${errandId}`);
   const res = await prisma.errand.updateMany({
     where: { id: errandId, status: { in: ['SEARCHING', 'ACCEPTED', 'SHOPPING', 'ON_THE_WAY'] } },
-    data: { status: 'CANCELLED' },
+    data: { status: 'CANCELLED', cancelledBy: 'admin' },
   });
   if (res.count === 0) return false;
   await devolverCupon(errandId);

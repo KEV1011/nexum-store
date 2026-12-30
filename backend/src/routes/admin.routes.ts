@@ -123,6 +123,8 @@ import {
   listarVehiculosDeConductor,
 } from '../services/admin-borrado.service';
 import { fichaDeCliente, fichaDeConductor, listarRegistrados } from '../services/admin-registrados.service';
+import { listarCancelados } from '../services/cancelados.service';
+import { usoDeClientes } from '../services/uso-cliente.service';
 const router = Router();
 
 // ─── Auth del panel (OTP → JWT de admin) ─────────────────────────────────────
@@ -817,6 +819,23 @@ router.get('/registrados', async (req: Request, res: Response): Promise<void> =>
         ciudad: plazaDeLaPeticion(req),
       }),
     });
+  } catch (err) { responderBorrado(res, err); }
+});
+
+// GET /admin/uso-clientes — cuántos abren la app, piden y reciben, y en qué
+// ciudad están. Es de toda la plataforma: quien administra una sola no lo ve.
+router.get('/uso-clientes', async (req: Request, res: Response): Promise<void> => {
+  if (req.adminCity) { res.status(403).json({ success: false, error: 'Solo para quien administra todas las ciudades.' }); return; }
+  try {
+    res.json({ success: true, data: await usoDeClientes() });
+  } catch (err) { responderBorrado(res, err); }
+});
+
+// GET /admin/cancelados?dias=1|7|30|90 — cada servicio que se cayó, por qué
+// (probablemente) y a quién llamar. Ver `lib/cancelados`.
+router.get('/cancelados', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ success: true, data: await listarCancelados(Number(req.query['dias'] ?? 7), plazaDeLaPeticion(req)) });
   } catch (err) { responderBorrado(res, err); }
 });
 
@@ -1611,6 +1630,7 @@ const PANEL_HTML = `<!DOCTYPE html>
       <button data-tab="metrics" class="active" onclick="show('metrics')">Métricas</button>
       <button class="solo-equipo" data-tab="encurso" onclick="show('encurso')">En curso</button>
       <button id="btn-norecibidos" class="solo-equipo" data-tab="norecibidos" onclick="show('norecibidos')">No recibidos</button>
+      <button class="solo-equipo" data-tab="cancelados" onclick="show('cancelados')">Cancelados</button>
       <button class="solo-equipo" data-tab="registrados" onclick="show('registrados')">Registrados</button>
       <button class="solo-equipo" data-tab="docs" onclick="show('docs')">Verificaciones</button>
       <button data-tab="drivers" onclick="show('drivers')">Conductores</button>
@@ -1701,6 +1721,19 @@ const PANEL_HTML = `<!DOCTYPE html>
       <tbody id="norecibidos-body"><tr><td colspan="7" class="empty">Cargando…</td></tr></tbody></table>
     </section>
 
+    <section id="tab-cancelados" style="display:none">
+      <p style="color:#64748b;font-size:13px;margin:0 0 10px">
+        Servicios que se pidieron y se cayeron. El motivo es el <strong>probable</strong>: se saca de cuánto esperó
+        el cliente y de si alguien lo había aceptado. Llámalo para confirmarlo; ya quiso comprar una vez.
+      </p>
+      <select id="cancelados-dias" style="width:auto;margin-bottom:12px" onchange="loadCancelados()">
+        <option value="1">Hoy</option><option value="7" selected>7 días</option><option value="30">30 días</option><option value="90">90 días</option>
+      </select>
+      <div class="grid" id="cancelados-cifras" style="margin-bottom:14px"></div>
+      <table><thead><tr><th>Servicio</th><th>Cuándo pidió</th><th>Por qué se cayó</th><th>Esperó</th><th>Conductor</th><th>Cliente</th><th>Acciones</th></tr></thead>
+      <tbody id="cancelados-body"><tr><td colspan="7" class="empty">Cargando…</td></tr></tbody></table>
+    </section>
+
     <section id="tab-docs" style="display:none">
       <div style="display:flex;gap:8px;margin-bottom:14px">
         <select id="status-filter" style="width:auto" onchange="loadDocs()">
@@ -1760,6 +1793,7 @@ const PANEL_HTML = `<!DOCTYPE html>
         <div><button type="submit" style="width:auto">Buscar</button></div>
       </form>
       <div class="grid" id="reg-cifras" style="margin-bottom:14px"></div>
+      <div id="reg-uso" style="margin-bottom:18px"></div>
       <div id="reg-ficha" style="display:none;margin-bottom:18px;padding:16px;background:#fff;border:1px solid #e2e8f0;border-radius:14px"></div>
       <table data-sin-filtros><thead id="reg-head"></thead>
       <tbody id="reg-body"><tr><td colspan="8" class="empty">Cargando…</td></tr></tbody></table>
@@ -2208,7 +2242,7 @@ function show(tab) {
   const sec = document.getElementById('tab-' + tab);
   if (sec) sec.style.display = 'block';
   for (const b of document.querySelectorAll('nav.tabs button')) b.classList.toggle('active', b.dataset.tab === tab);
-  const cargar = ({ metrics: loadMetrics, encurso: loadEnCurso, norecibidos: loadNoRecibidos, registrados: loadRegistrados, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, ciudades: loadCiudades, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
+  const cargar = ({ metrics: loadMetrics, encurso: loadEnCurso, norecibidos: loadNoRecibidos, cancelados: loadCancelados, registrados: loadRegistrados, docs: loadDocs, drivers: loadDrivers, clients: loadClients, operators: loadOperatorsTab, businesses: loadBusinesses, ciudades: loadCiudades, sos: loadSos, promos: loadPromos, payouts: loadPayouts, support: loadSupport, reports: loadReports })[tab];
   // Sin la guarda, añadir una pestaña y olvidar su cargador reventaba show()
   // ENTERO: no se abría ninguna sección y no aparecía ningún mensaje. Ahora
   // la pestaña se abre y dice qué falta.
@@ -2999,19 +3033,75 @@ function buscarRegistrados(ev) {
   loadRegistrados();
 }
 function paginaRegistrados(n) { REG_PAGINA = n; loadRegistrados(); }
+function pintarUso(u) {
+  const parte = (n) => u.total ? ' · ' + (n / u.total * 100).toFixed(0) + ' %' : '';
+  const cifra = (n, l) => '<div class="metric"><div class="v">' + n + '</div><div class="l">' + l + '</div></div>';
+  const dias = u.midiendoDesde ? Math.floor((Date.now() - new Date(u.midiendoDesde).getTime()) / 86400000) : 0;
+  return '<h3 style="margin:4px 0 8px">Qué hacen los clientes</h3><div class="grid">' +
+    cifra(u.abrieron7, 'Abrieron la app en 7 días' + parte(u.abrieron7)) +
+    cifra(u.pidieron, 'Han pedido algo' + parte(u.pidieron)) +
+    cifra(u.completaron, 'Han recibido algo' + parte(u.completaron)) +
+    cifra(u.conNotificaciones, 'Reciben notificaciones' + parte(u.conNotificaciones)) +
+    cifra(u.conCorreo, 'Con correo utilizable' + parte(u.conCorreo)) + '</div>' +
+    (dias < 7 ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Las aperturas se cuentan desde ' +
+      (u.midiendoDesde ? when(u.midiendoDesde) : 'ahora') + ': la cifra sube sola estos días.</p>' : '') +
+    '<h3 style="margin:18px 0 4px">En qué ciudad usan la app</h3>' +
+    '<p class="muted" style="font-size:12px;margin:0 0 8px">Google y Apple no dicen dónde se descargó. Esto sale de la app, al abrirla con el permiso de ubicación dado.</p>' +
+    '<table data-sin-filtros><thead><tr><th>Ciudad</th><th>Clientes</th><th>Abrieron en 30 días</th><th>Han pedido</th></tr></thead><tbody>' +
+    u.ciudades.map((c) => '<tr' + (c.ciudad === null ? ' class="muted"' : '') + '><td>' + esc(c.nombre) + '</td><td>' + c.clientes +
+      '</td><td>' + c.abrieron30 + '</td><td>' + c.pidieron + '</td></tr>').join('') + '</tbody></table>';
+}
+function loadUso(tipo) {
+  const caja = document.getElementById('reg-uso');
+  if (!caja) return;
+  // Es de toda la plataforma: con una ciudad elegida no cuadraría con lo demás.
+  if (tipo !== 'cliente' || PLAZA) { caja.innerHTML = ''; return; }
+  api('/admin/uso-clientes').then((u) => { caja.innerHTML = pintarUso(u); })
+    .catch((e) => { caja.innerHTML = '<p class="muted">No se pudo cargar el uso de la app: ' + esc(e.message) + '</p>'; });
+}
+function loadCancelados() {
+  const tb = document.getElementById('cancelados-body');
+  const dias = document.getElementById('cancelados-dias').value || '7';
+  api('/admin/cancelados?dias=' + encodeURIComponent(dias) + qPlaza('&')).then((r) => {
+    const cifra = (n, l) => '<div class="metric"><div class="v">' + n + '</div><div class="l">' + l + '</div></div>';
+    document.getElementById('cancelados-cifras').innerHTML = cifra(r.total, 'Se cayeron · ' + r.personas + (r.personas === 1 ? ' persona' : ' personas')) +
+      cifra(r.faltoConductor, 'Por falta de conductor') +
+      r.porMotivo.map((m) => cifra(m.total, esc(m.nombre))).join('') +
+      (r.sinMandados ? '<p class="muted">Los mandados no guardan ciudad: míralos en «Toda la plataforma».</p>' : '');
+    if (!r.filas.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">No se cayó ningún servicio en estos días.</td></tr>'; return; }
+    tb.innerHTML = r.filas.map((f) => {
+      const c = f.cliente;
+      const tel = c && c.telefono ? String(c.telefono).replace(/[^0-9]/g, '') : '';
+      const wa = tel.length === 10 ? '57' + tel : tel;
+      return '<tr><td><strong>' + esc(f.servicio) + '</strong> · ' + esc(f.ref) + '<br><span class="muted">' + esc(f.detalle) + '</span></td>' +
+        '<td>' + when(f.pedido) + '</td><td>' + esc(f.motivoLegible) + '</td><td>' + esc(minutosLegibles(f.minutos)) + '</td>' +
+        '<td>' + (f.conductor ? esc(f.conductor) : '<span class="muted">Nadie</span>') + '</td>' +
+        '<td>' + (c ? esc(c.nombre || 'Sin nombre') + '<br>' + (c.telefono ? esc(c.telefono) : '<span class="muted">No dejó teléfono</span>') +
+          (c.ciudad ? '<br><span class="muted">' + esc(c.ciudad) + '</span>' : '') : '<span class="muted">Sin cuenta</span>') + '</td><td>' +
+        (tel ? '<a class="btn-sm btn-gris" style="text-decoration:none" href="tel:+' + wa + '">Llamar</a> ' +
+          '<a class="btn-sm btn-gris" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/' + wa + '">WhatsApp</a> ' : '') +
+        (c ? '<button class="btn-sm" style="background:#0f766e;color:#fff" data-tipo="cliente" data-id="' + esc(c.id) + '" onclick="verFichaDesde(this)">Ver ficha</button>' : '') +
+        '</td></tr>';
+    }).join('');
+  }).catch((e) => {
+    tb.innerHTML = '<tr><td colspan="7" class="empty" style="color:#b91c1c">No se pudo cargar: ' + esc(e.message) + '</td></tr>';
+  });
+}
+function verFichaDesde(btn) { show('registrados'); verFicha(btn); }
 function loadRegistrados() {
   const tipo = document.getElementById('reg-tipo').value === 'conductor' ? 'conductor' : 'cliente';
   const q = (document.getElementById('reg-q').value || '').trim();
   const tb = document.getElementById('reg-body');
+  loadUso(tipo);
   api('/admin/registrados?tipo=' + tipo + '&pagina=' + REG_PAGINA + (q ? '&q=' + encodeURIComponent(q) : '') + qPlaza('&')).then((r) => {
     document.getElementById('reg-cifras').innerHTML =
       '<div class="metric"><div class="v">' + r.clientes + '</div><div class="l">Clientes registrados · ' + r.clientesNuevos + ' en 7 días</div></div>' +
       '<div class="metric"><div class="v">' + r.conductores + '</div><div class="l">Conductores registrados · ' + r.conductoresNuevos + ' en 7 días</div></div>';
     const esC = tipo === 'conductor';
     document.getElementById('reg-head').innerHTML = '<tr><th>Nombre</th><th>Teléfono</th><th>Correo</th>' +
-      (esC ? '<th>Vehículo</th><th>Cuenta</th>' : '<th>Entra con</th>') + '<th>Servicios</th><th>Registrado</th><th>Acciones</th></tr>';
+      (esC ? '<th>Vehículo</th><th>Cuenta</th>' : '<th>Ciudad</th><th>Entra con</th>') + '<th>Servicios</th><th>Registrado</th><th>Acciones</th></tr>';
     tb.innerHTML = r.filas.length ? r.filas.map((f) => '<tr><td><strong>' + esc(f.name || 'Sin nombre') + '</strong></td><td>' +
-      esc(f.phone || '—') + '</td><td>' + esc(f.email || '—') + (esC ? '</td><td>' + esc(f.vehiculo || '—') : '') + '</td><td>' +
+      esc(f.phone || '—') + '</td><td>' + esc(f.email || '—') + '</td><td>' + esc((esC ? f.vehiculo : f.ciudad) || '—') + '</td><td>' +
       esc(f.estado) + '</td><td>' + f.servicios + '</td><td>' + when(f.createdAt) + '</td><td>' +
       '<button class="btn-sm" style="background:#0f766e;color:#fff" data-tipo="' + f.tipo + '" data-id="' + esc(f.id) +
       '" onclick="verFicha(this)">Ver ficha</button></td></tr>').join('')

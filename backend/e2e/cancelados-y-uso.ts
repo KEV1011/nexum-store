@@ -1,0 +1,160 @@
+/**
+ * Panel → «Cancelados» y «Qué hacen los clientes», por HTTP contra PostgreSQL:
+ * por qué se cayó cada servicio, quién lo canceló, y en qué ciudad y cuándo usa
+ * la app cada cliente (con las mismas peticiones que hace la app instalada).
+ *
+ *   DATABASE_URL=postgresql://... npx tsx e2e/cancelados-y-uso.ts
+ */
+import { spawn, type ChildProcess } from 'child_process';
+import { prisma } from '../src/lib/prisma';
+
+const PUERTO = Number(process.env['E2E_PORT'] ?? 3157);
+const BASE = `http://localhost:${PUERTO}`;
+const OTP = '123456';
+const ADMIN = '+573009998857';
+
+let ok = 0;
+let mal = 0;
+function check(nombre: string, cond: boolean, extra?: unknown): void {
+  if (cond) { ok++; console.log('  ✓', nombre); }
+  else { mal++; console.log('  ✗', nombre, extra === undefined ? '' : JSON.stringify(extra)); }
+}
+
+async function levantar(): Promise<ChildProcess> {
+  try {
+    await fetch(`${BASE}/health`);
+    throw new Error(`El puerto ${PUERTO} ya está ocupado: la corrida mediría otro servidor.`);
+  } catch (e) {
+    if (e instanceof Error && e.message.includes('ocupado')) throw e;
+  }
+  const hijo = spawn('npx', ['tsx', 'src/index.ts'], {
+    detached: true,
+    env: {
+      ...process.env,
+      PORT: String(PUERTO),
+      NODE_ENV: 'development',
+      OTP_DEV_CODE: OTP,
+      OTP_FALLBACK_CODE: OTP,
+      ADMIN_PHONES: ADMIN,
+      RATE_LIMIT_AUTH: '5000',
+      JWT_SECRET: process.env['JWT_SECRET'] ?? 'e2e-secreto-largo-para-firmar-0123456789',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const registros: string[] = [];
+  hijo.stdout?.on('data', (b: Buffer) => registros.push(b.toString()));
+  hijo.stderr?.on('data', (b: Buffer) => registros.push(b.toString()));
+  for (let i = 0; i < 80; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    try { if ((await fetch(`${BASE}/health`)).ok) return hijo; } catch { /* aún no */ }
+  }
+  console.error(registros.join(''));
+  throw new Error('El servidor no arrancó');
+}
+
+async function main(): Promise<void> {
+  const m = Date.now().toString(36);
+  const num = String(Date.now()).slice(-6);
+  const min = (n: number) => new Date(Date.now() - n * 60_000);
+  const servidor = await levantar();
+  try {
+    const json = { 'Content-Type': 'application/json' };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const http = async (metodo: string, ruta: string, token = '', body?: unknown): Promise<{ status: number; data: any }> => {
+      const r = await fetch(`${BASE}${ruta}`, {
+        method: metodo, headers: { ...json, ...(token && { Authorization: `Bearer ${token}` }) },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      });
+      const j = await r.json().catch(() => ({})) as { data?: unknown };
+      return { status: r.status, data: j.data };
+    };
+    const entrar = async (tel: string) => {
+      await http('POST', '/client/auth/send-otp', '', { phone: tel });
+      const r = await http('POST', '/client/auth/verify-otp', '', { phone: tel, otp: OTP, acceptedTerms: true });
+      return { token: r.data?.token as string, id: r.data?.client?.id as string };
+    };
+    await http('POST', '/admin/auth/send-otp', '', { phone: ADMIN });
+    const admin = (await http('POST', '/admin/auth/verify-otp', '', { phone: ADMIN, otp: OTP })).data?.token as string;
+    check('el admin entra', !!admin);
+
+    console.log('\n[1] Dónde y cuándo se usa la app');
+    const ana = await entrar(`+573041${num}`);
+    const luis = await entrar(`+573042${num}`);
+    check('los dos clientes entran', !!ana.token && !!luis.token);
+    const leer = async (id: string) => {
+      await new Promise((r) => setTimeout(r, 400));
+      return prisma.user.findUniqueOrThrow({ where: { id }, select: { citySlug: true, lastSeenAt: true } });
+    };
+    await http('GET', '/client/drivers/nearby?lat=7.3754&lng=-72.6486', ana.token);
+    let u = await leer(ana.id);
+    check('abrir la app deja la fecha', u.lastSeenAt !== null && Date.now() - u.lastSeenAt.getTime() < 60_000);
+    check('el centro que manda la app sin GPS NO se toma por una ubicación', u.citySlug === null, u.citySlug);
+    await http('GET', '/client/ciudades?lat=8.2378&lng=-73.3560', ana.token);
+    u = await leer(ana.id);
+    check('con GPS en Ocaña queda en Ocaña', u.citySlug === 'ocana', u.citySlug);
+    await http('GET', '/client/drivers/nearby?lat=7.3761&lng=-72.6480', ana.token);
+    u = await leer(ana.id);
+    check('si viaja a Pamplona, cambia', u.citySlug === 'pamplona', u.citySlug);
+    await http('GET', '/client/ciudades?lat=40.4168&lng=-3.7038', luis.token);
+    u = await leer(luis.id);
+    check('muy lejos es «fuera», no una ciudad cualquiera', u.citySlug === 'fuera', u.citySlug);
+    check('sin sesión la ruta responde igual', (await http('GET', '/client/ciudades?lat=7.37&lng=-72.64')).status === 200);
+
+    console.log('\n[2] Por qué se cayó cada uno');
+    const errand = (n: string, d: Record<string, unknown>) => prisma.errand.create({
+      data: {
+        requestRef: `MD-C${n}${m}`, userId: ana.id, category: 'SHOPPING', description: 'Compra en BETO: 1 picada',
+        pickupAddress: 'BETO', dropoffAddress: 'Casa', status: 'CANCELLED', ...d,
+      },
+    });
+    const steve = await prisma.driver.create({
+      data: { name: `Steve ${m}`, phone: `+573043${num}`, documentType: 'CC', documentNumber: `88${num}` },
+    });
+    await errand('1', { createdAt: min(7) });
+    await errand('2', { createdAt: min(1) });
+    await errand('3', { createdAt: min(40), noDriverNotifiedAt: min(30) });
+    await errand('4', { createdAt: min(9), driverId: steve.id, driverName: steve.name });
+    // Cancelados de verdad, por sus dos puertas.
+    const vivo = await errand('5', { status: 'SEARCHING', createdAt: min(4) });
+    const delAdmin = await errand('6', { status: 'SEARCHING', createdAt: min(5) });
+    const cancelo = await http('POST', `/client/errands/${vivo.id}/cancel`, ana.token, {});
+    check('el cliente cancela el suyo desde la app', cancelo.status === 200, cancelo);
+    const { cancelErrandByAdmin } = await import('../src/services/errand.service');
+    await cancelErrandByAdmin(delAdmin.id);
+    const quien = async (id: string) => (await prisma.errand.findUniqueOrThrow({ where: { id } })).cancelledBy;
+    check('queda anotado quién canceló', (await quien(vivo.id)) === 'cliente' && (await quien(delAdmin.id)) === 'admin');
+
+    check('sin sesión de admin → 401', (await http('GET', '/admin/cancelados')).status === 401);
+    check('con la del cliente tampoco', (await http('GET', '/admin/cancelados', ana.token)).status === 401);
+    const lista = (await http('GET', '/admin/cancelados?dias=7', admin)).data;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const de = (n: string): any => lista.filas.find((f: { ref: string }) => f.ref === `MD-C${n}${m}`);
+    check('esperó 7 min y se fue → se cansó de esperar', de('1')?.motivo === 'no_espero' && de('1').minutos === 7, de('1'));
+    check('al minuto → canceló enseguida', de('2')?.motivo === 'arrepentido', de('2'));
+    check('la búsqueda se rindió → nadie lo tomó', de('3')?.motivo === 'sin_conductor', de('3'));
+    check('con repartidor → dice cuál', de('4')?.motivo === 'ya_aceptado' && de('4').conductor === steve.name, de('4'));
+    check('el del panel → lo canceló ZIPA', de('6')?.motivo === 'zipa', de('6'));
+    check('trae el local y el teléfono para llamar', de('1').detalle === 'BETO' && de('1').cliente.telefono === `+573041${num}` && de('1').cliente.ciudad === 'Pamplona', de('1'));
+    const metricas = (await http('GET', '/admin/metrics/servicios?dias=7', admin)).data;
+    const enMetricas = metricas.filas.filter((f: { clave: string }) => ['taxi', 'particular', 'moto', 'envios', 'domicilios', 'mandados'].includes(f.clave))
+      .reduce((a: number, f: { cancelados: number }) => a + f.cancelados, 0);
+    check('la lista cuadra con los cancelados de Métricas', lista.total === enMetricas, [lista.total, enMetricas]);
+    const enPamplona = (await http('GET', '/admin/cancelados?dias=7&ciudad=pamplona', admin)).data;
+    check('con una ciudad elegida, avisa que faltan los mandados', enPamplona.sinMandados && !enPamplona.filas.some((f: { tipo: string }) => f.tipo === 'errand'));
+
+    console.log('\n[3] El resumen de los clientes');
+    const uso = (await http('GET', '/admin/uso-clientes', admin)).data;
+    check('la suma por ciudad es el total', uso.ciudades.reduce((a: number, c: { clientes: number }) => a + c.clientes, 0) === uso.total, uso);
+    check('cuenta a los que abrieron y a los que pidieron', uso.abrieron7 >= 2 && uso.pidieron >= 1 && uso.pidieron < uso.total);
+    check('«sin saber» va de último', uso.ciudades.findIndex((c: { ciudad: string | null }) => c.ciudad === null) === uso.ciudades.length - 1, uso.ciudades);
+    const fila = (await http('GET', `/admin/registrados?q=3041${num}`, admin)).data.filas[0];
+    check('la ciudad sale en la lista de registrados', fila?.ciudad === 'Pamplona', fila);
+  } finally {
+    if (servidor.pid) process.kill(-servidor.pid);
+  }
+  console.log(`\n${ok} bien, ${mal} mal`);
+  await prisma.$disconnect();
+  process.exit(mal ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

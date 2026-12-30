@@ -114,7 +114,8 @@ ${canalDelTitular(c)}
 2. DATOS QUE RECOLECTAMOS Y SU FINALIDAD.
  • Identificación (nombre, teléfono, correo): crear y operar tu cuenta.
  • Ubicación (GPS del dispositivo): emparejar servicios, seguimiento en vivo,
-   seguridad de la ruta y geocercas de llegada. Los conductores comparten
+   seguridad de la ruta y geocercas de llegada. También anotamos en qué
+   municipio usas la app (solo el municipio). Los conductores comparten
    ubicación en segundo plano mientras están en línea.
  • Documentos e imágenes (cédula, licencia, SOAT, selfies, fotos de entrega):
    verificación de identidad y cumplimiento normativo del transporte.

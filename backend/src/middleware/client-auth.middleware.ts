@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyClientToken } from '../services/client.service';
+import { anotarUso } from '../services/uso-cliente.service';
 import { clienteBorrado } from './deleted-account';
 
 declare global {
@@ -41,6 +42,7 @@ export async function clientAuthMiddleware(
     return;
   }
 
+  anotarUso(clientId);
   req.clientId = clientId;
   // Las cuentas de Google/Apple no tienen teléfono: queda sin definir.
   req.clientPhone = phone ?? undefined;
