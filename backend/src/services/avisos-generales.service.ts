@@ -6,7 +6,9 @@
 // la del conductor en su pantalla de notificaciones, que ya venía del servidor.
 
 import { prisma } from '../lib/prisma';
-import { type AvisoValido } from '../lib/aviso-masivo';
+import { esGrupo, type AvisoValido, type PublicoAviso } from '../lib/aviso-masivo';
+import { GRUPOS } from '../lib/grupos-clientes';
+import { grupoDelCliente } from './historial-clientes.service';
 import { enviarAvisoMasivo, type ResultadoAvisoMasivo } from './push.service';
 
 export interface AvisoDTO {
@@ -19,17 +21,24 @@ export interface AvisoDTO {
 const DIA_MS = 24 * 60 * 60_000;
 const VISIBLES = 20;
 
-/** Los avisos vigentes para ese público, el más nuevo primero. */
+/**
+ * Los avisos vigentes para ese público, el más nuevo primero. Los de un grupo,
+ * solo a quien está en él: sin sesión no se sabe quién es y no se enseñan.
+ */
 export async function avisosPara(
   quien: 'pasajeros' | 'conductores',
   ahora: Date = new Date(),
+  clienteId: string | null = null,
 ): Promise<AvisoDTO[]> {
+  const grupos = clienteId ? [...GRUPOS] : [];
   const filas = await prisma.avisoGeneral.findMany({
-    where: { publico: { in: [quien, 'todos'] }, expiresAt: { gt: ahora } },
+    where: { publico: { in: [quien, 'todos', ...grupos] }, expiresAt: { gt: ahora } },
     orderBy: { createdAt: 'desc' },
     take: VISIBLES,
   });
-  return filas.map((a) => ({
+  const deGrupo = (p: string) => esGrupo(p as PublicoAviso);
+  const suGrupo = clienteId && filas.some((a) => deGrupo(a.publico)) ? await grupoDelCliente(clienteId) : null;
+  return filas.filter((a) => !deGrupo(a.publico) || a.publico === suGrupo).map((a) => ({
     id: a.id, titulo: a.titulo, cuerpo: a.cuerpo, fecha: a.createdAt.toISOString(),
   }));
 }

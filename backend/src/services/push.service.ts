@@ -9,7 +9,8 @@ import {
 } from '../lib/voces-aviso';
 import { veredictoPush } from '../lib/veredicto-push';
 import { tokenMuerto } from '../lib/token-muerto';
-import { minutosParaReenviar, type AvisoValido } from '../lib/aviso-masivo';
+import { esGrupo, minutosParaReenviar, type AvisoValido, type PublicoAviso } from '../lib/aviso-masivo';
+import { clientesPorGrupo } from './historial-clientes.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Push notification service (Firebase Cloud Messaging).
@@ -429,7 +430,7 @@ export async function enviarPushDePrueba(driverId: string): Promise<{ enviado: b
 
 // ── Aviso a todos (panel) ─────────────────────────────────────────────────────
 
-const _ultimoAvisoMasivo: Partial<Record<'pasajeros' | 'conductores', number>> = {};
+const _ultimoAvisoMasivo: Partial<Record<PublicoAviso, number>> = {};
 
 /** Cuántas personas recibirían el aviso: cuentas vivas con token registrado. */
 export async function alcanceAvisoMasivo(): Promise<{ pasajeros: number; conductores: number }> {
@@ -457,19 +458,21 @@ export async function enviarAvisoMasivo(
 ): Promise<ResultadoAvisoMasivo | { esperarMin: number }> {
   const esperarMin = minutosParaReenviar(aviso.publico, _ultimoAvisoMasivo, ahora);
   if (esperarMin > 0) return { esperarMin };
-  const marcar: Array<'pasajeros' | 'conductores'> =
-    aviso.publico === 'todos' ? ['pasajeros', 'conductores'] : [aviso.publico];
-  for (const p of marcar) _ultimoAvisoMasivo[p] = ahora;
+  _ultimoAvisoMasivo[aviso.publico] = ahora;
 
   const destinos: Array<{ quien: 'driver' | 'user'; id: string; token: string }> = [];
-  if (aviso.publico !== 'conductores') {
+  if (esGrupo(aviso.publico)) {
+    for (const u of (await clientesPorGrupo())[aviso.publico]) {
+      if (u.fcmToken) destinos.push({ quien: 'user', id: u.id, token: u.fcmToken });
+    }
+  } else if (aviso.publico !== 'conductores') {
     const us = await prisma.user.findMany({
       where: { deletedAt: null, fcmToken: { not: null } },
       select: { id: true, fcmToken: true },
     });
     for (const u of us) destinos.push({ quien: 'user', id: u.id, token: u.fcmToken! });
   }
-  if (aviso.publico !== 'pasajeros') {
+  if (aviso.publico === 'conductores' || aviso.publico === 'todos') {
     const ds = await prisma.driver.findMany({
       where: { deletedAt: null, fcmToken: { not: null } },
       select: { id: true, fcmToken: true },

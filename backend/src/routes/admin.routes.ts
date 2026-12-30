@@ -57,7 +57,8 @@ import {
 import { contactoLegalConfigurado, contactos } from '../lib/contacto';
 import { probePush, enviarPushDePrueba, enviarPushDePruebaACliente, alcanceAvisoMasivo } from '../services/push.service';
 import { listarAvisosAdmin, publicarAviso, quitarAviso } from '../services/avisos-generales.service';
-import { PLANTILLA_ACTUALIZAR, diasEnApp, validarAviso } from '../lib/aviso-masivo';
+import { PLANTILLA_ACTUALIZAR, PLANTILLAS_GRUPO, diasEnApp, validarAviso } from '../lib/aviso-masivo';
+import { alcancePorGrupo } from '../services/historial-clientes.service';
 import {
   getAdminMetrics,
   getMetricasNegocio,
@@ -378,7 +379,8 @@ router.post('/drivers/:id/push-prueba', async (req: Request, res: Response): Pro
 // la app»). Las reglas viven en lib/aviso-masivo.
 router.get('/aviso-masivo/alcance', async (_req: Request, res: Response): Promise<void> => {
   try {
-    res.json({ success: true, data: { ...(await alcanceAvisoMasivo()), plantilla: PLANTILLA_ACTUALIZAR } });
+    const [alcance, grupos] = await Promise.all([alcanceAvisoMasivo(), alcancePorGrupo()]);
+    res.json({ success: true, data: { ...alcance, grupos, plantilla: PLANTILLA_ACTUALIZAR, plantillas: PLANTILLAS_GRUPO } });
   } catch (err) {
     res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Error' });
   }
@@ -2031,18 +2033,21 @@ const PANEL_HTML = `<!DOCTYPE html>
     </section>
 
     <section id="tab-promos" style="display:none">
-      <h3 style="margin:4px 0 2px">Aviso a todos</h3>
-      <p class="muted" style="margin:0 0 8px">Manda una notificación al teléfono de todos los pasajeros, de todos los conductores o de los dos. También queda guardado dentro de la app para que lo vuelvan a leer. <span id="aviso-alcance"></span></p>
+      <h3 style="margin:4px 0 2px">Enviar un aviso</h3>
+      <p class="muted" style="margin:0 0 8px">Manda una notificación al teléfono de todos, o solo a un grupo de clientes. También queda guardado dentro de la app para que lo vuelvan a leer.</p>
       <div class="filtros" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px">
-        <select id="aviso-publico"><option value="todos">Todos</option><option value="pasajeros">Solo pasajeros</option><option value="conductores">Solo conductores</option></select>
-        <button class="ghost" onclick="plantillaActualizar()">Usar plantilla «Actualiza la app»</button>
+        <select id="aviso-publico" onchange="pintarAvisoAlcance()"><option value="todos">Todos</option><option value="pasajeros">Todos los pasajeros</option><option value="conductores">Todos los conductores</option>
+          <optgroup label="Un grupo de clientes"><option value="nunca_pidio">Nunca han pedido</option><option value="sin_recibir">Pidieron y no recibieron</option><option value="ya_clientes">Ya son clientes</option></optgroup></select>
+        <button class="btn-sm btn-gris" id="aviso-sugerido" style="display:none" onclick="plantillaGrupo()">Usar texto sugerido</button>
+        <button class="btn-sm btn-gris" id="aviso-actualizar" onclick="plantillaActualizar()">Usar plantilla «Actualiza la app»</button>
       </div>
+      <p id="aviso-alcance" class="muted" style="font-size:.85rem;margin:0 0 8px"></p>
       <input id="aviso-titulo" maxlength="60" placeholder="Título (máx. 60)" style="width:100%;margin-bottom:6px">
       <textarea id="aviso-cuerpo" maxlength="180" rows="2" placeholder="Mensaje (máx. 180)" style="width:100%;margin-bottom:6px"></textarea>
       <div class="filtros" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
         <label for="aviso-dias">Se queda en la app</label>
         <select id="aviso-dias"><option value="1">1 día</option><option value="3">3 días</option><option value="7" selected>7 días</option><option value="30">30 días</option></select>
-        <label><input type="checkbox" id="aviso-sin-push"> Solo dejarlo en la app, sin notificar</label>
+        <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="aviso-sin-push" style="width:auto;margin:0"> Solo dejarlo en la app, sin notificar</label>
       </div>
       <button onclick="enviarAvisoMasivo()">Enviar aviso</button>
       <h4 style="margin:14px 0 6px">Avisos que se ven en la app</h4>
@@ -3976,9 +3981,39 @@ let AVISO_ALCANCE = null;
 function loadAvisoAlcance() {
   api('/admin/aviso-masivo/alcance').then((d) => {
     AVISO_ALCANCE = d;
-    document.getElementById('aviso-alcance').textContent =
-      'Con la app y notificaciones activas: ' + d.pasajeros + ' pasajeros y ' + d.conductores + ' conductores.';
+    pintarAvisoAlcance();
   }).catch(() => {});
+}
+const AVISO_PARA = { todos: 'Todos', pasajeros: 'Todos los pasajeros', conductores: 'Todos los conductores',
+  nunca_pidio: 'Nunca han pedido', sin_recibir: 'Pidieron y no recibieron', ya_clientes: 'Ya son clientes' };
+// A cuántos teléfonos llega lo elegido.
+function avisoLlegaA(publico) {
+  const a = AVISO_ALCANCE;
+  if (!a) return null;
+  if (a.grupos[publico]) return a.grupos[publico].conAvisos;
+  return publico === 'todos' ? a.pasajeros + a.conductores : a[publico];
+}
+function pintarAvisoAlcance() {
+  const publico = document.getElementById('aviso-publico').value;
+  const a = AVISO_ALCANCE;
+  if (!a) return;
+  const g = a.grupos[publico];
+  document.getElementById('aviso-sugerido').style.display = g ? '' : 'none';
+  document.getElementById('aviso-actualizar').style.display = g ? 'none' : '';
+  const quienes = {
+    nunca_pidio: 'Se registraron y no han pedido nada.',
+    sin_recibir: 'Pidieron alguna vez y nunca se completó. No incluye a quien tiene un pedido en marcha ni a quien no abrió la puerta o canceló tarde.',
+    ya_clientes: 'Ya recibieron al menos un servicio.',
+  };
+  document.getElementById('aviso-alcance').textContent = g
+    ? quienes[publico] + ' Son ' + g.total + ' clientes; ' + g.conAvisos + ' tienen las notificaciones activas y les llega.'
+    : 'Le llega a ' + avisoLlegaA(publico) + ' teléfonos con las notificaciones activas.';
+}
+function plantillaGrupo() {
+  const t = AVISO_ALCANCE && AVISO_ALCANCE.plantillas[document.getElementById('aviso-publico').value];
+  if (!t) return;
+  document.getElementById('aviso-titulo').value = t.titulo;
+  document.getElementById('aviso-cuerpo').value = t.cuerpo;
 }
 function plantillaActualizar() {
   if (!AVISO_ALCANCE) return;
@@ -3989,12 +4024,11 @@ function enviarAvisoMasivo() {
   const publico = document.getElementById('aviso-publico').value;
   const titulo = document.getElementById('aviso-titulo').value;
   const cuerpo = document.getElementById('aviso-cuerpo').value;
-  const a = AVISO_ALCANCE || { pasajeros: 0, conductores: 0 };
-  const n = publico === 'pasajeros' ? a.pasajeros : publico === 'conductores' ? a.conductores : a.pasajeros + a.conductores;
+  const n = avisoLlegaA(publico);
   const dias = Number(document.getElementById('aviso-dias').value);
   const notificar = !document.getElementById('aviso-sin-push').checked;
   if (notificar) {
-    const ok = prompt('Se enviará a unas ' + n + ' personas. Escribe ENVIAR para confirmar.');
+    const ok = prompt('Va para: ' + AVISO_PARA[publico] + (n === null ? '' : ' (' + n + ' teléfonos)') + '. Escribe ENVIAR para confirmar.');
     if ((ok || '').trim().toUpperCase() !== 'ENVIAR') return;
   }
   api('/admin/aviso-masivo', { method: 'POST', body: JSON.stringify({ publico, titulo, cuerpo, dias, notificar }) })
@@ -4007,7 +4041,7 @@ function cargarAvisos() {
   api('/admin/avisos').then((filas) => {
     if (!filas.length) { tb.innerHTML = '<tr><td colspan="4" class="empty">No hay ningún aviso en la app.</td></tr>'; return; }
     tb.innerHTML = filas.map((a) => '<tr><td><strong>' + esc(a.titulo) + '</strong><br><span class="muted">' + esc(a.cuerpo) +
-      '</span></td><td>' + esc(a.publico) + '</td><td>' + when(a.hasta) +
+      '</span></td><td>' + esc(AVISO_PARA[a.publico] || a.publico) + '</td><td>' + when(a.hasta) +
       '</td><td><button class="btn-sm btn-reject" data-id="' + esc(a.id) + '" onclick="quitarAvisoApp(this.dataset.id)">Quitar</button></td></tr>').join('');
   }).catch((e) => { tb.innerHTML = '<tr><td colspan="4" class="empty">' + esc(e.message) + '</td></tr>'; });
 }

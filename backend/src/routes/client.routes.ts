@@ -2,7 +2,7 @@ import { AlcoholError } from '../lib/alcohol';
 import { metodoDeCompra } from '../lib/comercio-no-reclamado';
 import { ContactoError, contactoParaCliente } from '../services/contacto-servicio.service';
 import { ciudadesAbiertas, ciudadQueOpera } from '../services/municipality.service';
-import { anotarCiudad, anotarCiudadSiHaySesion } from '../services/uso-cliente.service';
+import { anotarCiudad, anotarCiudadSiHaySesion, clienteDeSesion } from '../services/uso-cliente.service';
 import { CambioEntregaError, cambiarEntrega, cotizarCambioEntrega } from '../services/cambio-entrega.service';
 import { isSmsConfigured } from '../services/sms.service';
 import { telefonoClienteActivo } from '../lib/acceso-telefono';
@@ -623,11 +623,11 @@ router.get('/businesses/:id', async (req, res) => {
   }
 });
 
-// GET /client/avisos — lo que se mandó desde el panel y sigue vigente. Es lo
-// mismo para todo el mundo: no pide sesión.
-router.get('/avisos', async (_req, res) => {
+// GET /client/avisos — lo que se mandó desde el panel y sigue vigente. No
+// pide sesión, pero con ella salen además los de su grupo.
+router.get('/avisos', async (req, res) => {
   try {
-    res.json({ success: true, data: await avisosPara('pasajeros') });
+    res.json({ success: true, data: await avisosPara('pasajeros', new Date(), await clienteDeSesion(req.headers.authorization)) });
   } catch (err) {
     console.error('[Avisos]', err);
     res.status(500).json({ success: false, error: 'No pudimos cargar los avisos.' });

@@ -1097,7 +1097,7 @@ describe('el panel actuando sobre lo que muestra', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadNoRecibidos, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios, loadRegistrados, verFicha, cargarAvisos, loadCancelados };`,
+      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadNoRecibidos, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios, loadRegistrados, verFicha, cargarAvisos, loadCancelados, loadAvisoAlcance, plantillaGrupo, pintarAvisoAlcance };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
     const fn = crear(documentoFalso, {}, fetchFalso, almacen(), almacen(), () => 0);
     return { fn, el, documentoFalso };
@@ -1325,7 +1325,7 @@ describe('el panel actuando sobre lo que muestra', () => {
   it('los avisos que se ven en la app se listan y se pueden quitar', async () => {
     const { fn, el } = montar({
       '/admin/avisos': [{
-        id: 'av1', titulo: "Domicilio a $5.000 <b>", cuerpo: 'En toda Pamplona', publico: 'pasajeros',
+        id: 'av1', titulo: "Domicilio a $5.000 <b>", cuerpo: 'En toda Pamplona', publico: 'sin_recibir',
         fecha: '2026-12-29T23:00:00Z', hasta: '2027-01-05T23:00:00Z',
       }],
     }, ['avisos-body']);
@@ -1334,7 +1334,28 @@ describe('el panel actuando sobre lo que muestra', () => {
     const html = el['avisos-body']!.innerHTML;
     expect(html).toContain('Domicilio a $5.000 &lt;b&gt;');
     expect(html).toContain('data-id="av1" onclick="quitarAvisoApp(this.dataset.id)"');
+    expect(html).toContain('<td>Pidieron y no recibieron</td>');
     expect(html).not.toContain('undefined');
+  });
+
+  it('el aviso a un grupo dice a cuántos les llega y sugiere su texto', async () => {
+    const alcance = {
+      pasajeros: 700, conductores: 20, plantilla: { titulo: 'Nueva versión', cuerpo: 'Actualiza' },
+      grupos: { nunca_pidio: { total: 900, conAvisos: 550 }, sin_recibir: { total: 190, conAvisos: 120 }, ya_clientes: { total: 40, conAvisos: 30 } },
+      plantillas: { nunca_pidio: { titulo: 'Tu primer domicilio', cuerpo: 'Pide' } },
+    };
+    const { fn, el } = montar({ '/admin/aviso-masivo/alcance': alcance },
+      ['aviso-publico', 'aviso-alcance', 'aviso-sugerido', 'aviso-actualizar', 'aviso-titulo', 'aviso-cuerpo']);
+    el['aviso-publico']!.value = 'nunca_pidio';
+    fn['loadAvisoAlcance']!();
+    await esperar();
+    expect(el['aviso-alcance']!.textContent).toContain('Son 900 clientes; 550');
+    fn['plantillaGrupo']!();
+    expect(el['aviso-titulo']!.value).toBe('Tu primer domicilio');
+    el['aviso-publico']!.value = 'todos';
+    fn['pintarAvisoAlcance']!();
+    expect(el['aviso-alcance']!.textContent).toContain('720 teléfonos');
+    expect(el['aviso-sugerido']!.style.display).toBe('none');
   });
 
   it('las campañas se listan con sus fechas, sus inscritos y botones que funcionan', async () => {

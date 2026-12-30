@@ -7,6 +7,7 @@
 import { prisma } from '../lib/prisma';
 import { verifyClientToken } from './client.service';
 import { clienteBorrado } from '../middleware/deleted-account';
+import { historialDeClientes } from './historial-clientes.service';
 import { listMunicipalities, municipioDeCoordenadas, nombreMunicipioSync } from './municipality.service';
 
 /** Lejos de todos los municipios que conocemos. */
@@ -52,17 +53,23 @@ export async function anotarCiudad(clientId: string, lat: unknown, lng: unknown)
   }
 }
 
+/** De quién es la sesión en una ruta que no la exige, o null. */
+export async function clienteDeSesion(authorization: string | undefined): Promise<string | null> {
+  if (!authorization?.startsWith('Bearer ')) return null;
+  try {
+    const { clientId } = verifyClientToken(authorization.slice(7));
+    return clientId && !(await clienteBorrado(clientId)) ? clientId : null;
+  } catch { return null; /* token vencido o de otra sesión */ }
+}
+
 /** Para rutas públicas: anota si viene con sesión, y si no, no pasa nada. */
 export async function anotarCiudadSiHaySesion(
   authorization: string | undefined, lat: number | null, lng: number | null,
 ): Promise<void> {
-  if (!authorization?.startsWith('Bearer ')) return;
-  try {
-    const { clientId } = verifyClientToken(authorization.slice(7));
-    if (!clientId || await clienteBorrado(clientId)) return;
-    anotarUso(clientId);
-    await anotarCiudad(clientId, lat, lng);
-  } catch { /* token vencido o de otra sesión */ }
+  const clientId = await clienteDeSesion(authorization);
+  if (!clientId) return;
+  anotarUso(clientId);
+  await anotarCiudad(clientId, lat, lng);
 }
 
 export function nombreDeCiudadDeUso(slug: string | null): string | null {
@@ -96,8 +103,7 @@ const MAS_PIDEN = 10;
 
 export async function usoDeClientes(ahora = new Date()): Promise<UsoClientes> {
   const hace7 = new Date(ahora.getTime() - 7 * 86_400_000);
-  const n = { _count: { _all: true } } as const;
-  const [todos, viajes, pedidos, mandados, vHechos, pHechos, mHechos] = await Promise.all([
+  const [todos, historial] = await Promise.all([
     prisma.user.findMany({
       where: { deletedAt: null },
       select: {
@@ -105,26 +111,11 @@ export async function usoDeClientes(ahora = new Date()): Promise<UsoClientes> {
         fcmToken: true, isTest: true,
       },
     }),
-    prisma.trip.groupBy({ by: ['passengerId'], ...n }),
-    prisma.order.groupBy({ by: ['userId'], ...n }),
-    prisma.errand.groupBy({ by: ['userId'], ...n }),
-    prisma.trip.groupBy({ by: ['passengerId'], where: { status: 'COMPLETED' }, ...n }),
-    prisma.order.groupBy({ by: ['userId'], where: { status: 'DELIVERED' }, ...n }),
-    prisma.errand.groupBy({ by: ['userId'], where: { status: 'DELIVERED' }, ...n }),
+    historialDeClientes(undefined, ahora),
     listMunicipalities(),
   ]);
-  const sumar = (
-    a: Array<{ passengerId: string | null; _count: { _all: number } }>,
-    ...b: Array<Array<{ userId: string | null; _count: { _all: number } }>>
-  ) => {
-    const m = new Map<string, number>();
-    const mas = (id: string | null, k: number) => { if (id) m.set(id, (m.get(id) ?? 0) + k); };
-    for (const x of a) mas(x.passengerId, x._count._all);
-    for (const x of b.flat()) mas(x.userId, x._count._all);
-    return m;
-  };
-  const pidio = sumar(viajes, pedidos, mandados);
-  const recibio = sumar(vHechos, pHechos, mHechos);
+  const pidio = (id: string) => historial.get(id)?.pidio ?? 0;
+  const recibio = (id: string) => historial.get(id)?.recibio ?? 0;
   const clientes = todos.filter((u) => !u.isTest);
   const ficha = (u: (typeof todos)[number]) => ({ id: u.id, nombre: u.name, telefono: u.phone ?? u.contactPhone });
 
@@ -134,8 +125,8 @@ export async function usoDeClientes(ahora = new Date()): Promise<UsoClientes> {
     const c = porCiudad.get(u.citySlug)
       ?? { nombre: nombreDeCiudadDeUso(u.citySlug)!, pidieron: 0, completaron: 0, abrieron: 0 };
     porCiudad.set(u.citySlug, c);
-    if (pidio.has(u.id)) c.pidieron++;
-    if (recibio.has(u.id)) c.completaron++;
+    if (pidio(u.id) > 0) c.pidieron++;
+    if (recibio(u.id) > 0) c.completaron++;
     if (u.lastSeenAt) c.abrieron++;
   }
   const vistos = clientes.flatMap((u) => (u.lastSeenAt ? [u.lastSeenAt.getTime()] : []));
@@ -143,14 +134,14 @@ export async function usoDeClientes(ahora = new Date()): Promise<UsoClientes> {
     total: clientes.length,
     midiendoDesde: vistos.length ? new Date(Math.min(...vistos)).toISOString() : null,
     abrieron7: clientes.filter((u) => u.lastSeenAt !== null && u.lastSeenAt >= hace7).length,
-    pidieron: clientes.filter((u) => pidio.has(u.id)).length,
-    completaron: clientes.filter((u) => recibio.has(u.id)).length,
+    pidieron: clientes.filter((u) => pidio(u.id) > 0).length,
+    completaron: clientes.filter((u) => recibio(u.id) > 0).length,
     conNotificaciones: clientes.filter((u) => u.fcmToken).length,
     conCorreo: clientes.filter((u) => u.email && !/@privaterelay\.appleid\.com$/i.test(u.email)).length,
     conCiudad: clientes.filter((u) => u.citySlug).length,
     ciudades: [...porCiudad.values()].sort((a, b) => b.pidieron + b.abrieron - a.pidieron - a.abrieron),
     masPiden: clientes
-      .map((u) => ({ ...ficha(u), pedidos: pidio.get(u.id) ?? 0, recibidos: recibio.get(u.id) ?? 0 }))
+      .map((u) => ({ ...ficha(u), pedidos: pidio(u.id), recibidos: recibio(u.id) }))
       .filter((u) => u.pedidos > 0)
       .sort((a, b) => b.pedidos - a.pedidos)
       .slice(0, MAS_PIDEN),
