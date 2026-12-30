@@ -11,7 +11,7 @@
 |---|---|---|---|---|
 | Teléfono | Sí | Cuenta, login OTP y que el conductor o repartidor llame durante el servicio | Sí | No |
 | Nombre / correo | Sí (opcional el correo) | Perfil, facturación | Sí | No |
-| Ubicación precisa | Sí (en uso) | Origen/destino, conductores cercanos, seguimiento en vivo | Sí | No |
+| Ubicación precisa | Sí (en uso) | Origen/destino, conductores cercanos, seguimiento en vivo; y estadística por ciudad (se guarda solo el municipio, `User.citySlug`) | Sí | No |
 | Fotos / cámara | Sí (bajo demanda) | Adjuntos de soporte/chat, selfie KYC | Sí | No |
 | Identificadores del dispositivo (token FCM) | Sí | Notificaciones push | Sí | No |
 | Datos de pago | **No los almacena ZIPA** (los procesa Wompi) | Pago en línea | — | No |

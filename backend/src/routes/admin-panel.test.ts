@@ -1097,7 +1097,7 @@ describe('el panel actuando sobre lo que muestra', () => {
     };
     const crear = new Function(
       'document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'setTimeout',
-      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadNoRecibidos, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios, loadRegistrados, verFicha, cargarAvisos };`,
+      `${PANEL_JS}\n; return { verAtascados, loadDrivers, loadBusinesses, buscarClientes, verVehiculos, etiquetarTablas, minutosLegibles, loadCampanas, loadEnCurso, loadNoRecibidos, loadComisiones, loadTarifaDomicilio, filaPasaFiltro, columnasFiltrables, normalizarFiltro, loadServicios, loadRegistrados, verFicha, cargarAvisos, loadCancelados };`,
     ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
     const fn = crear(documentoFalso, {}, fetchFalso, almacen(), almacen(), () => 0);
     return { fn, el, documentoFalso };
@@ -1218,7 +1218,7 @@ describe('el panel actuando sobre lo que muestra', () => {
         clientes: 120, conductores: 34, clientesNuevos: 9, conductoresNuevos: 2, total: 120, pagina: 1, porPagina: 50,
         filas: [{
           tipo: 'cliente', id: 'u1', name: "Ana D'Luis", phone: null, email: 'ana@x.co', vehiculo: null,
-          createdAt: '2026-01-01T00:00:00.000Z', estado: 'Google', servicios: 0,
+          createdAt: '2026-01-01T00:00:00.000Z', estado: 'Google', servicios: 0, ciudad: null,
         }],
       },
     }, ['reg-tipo', 'reg-q', 'reg-cifras', 'reg-head', 'reg-body', 'reg-paginas', 'reg-ficha']);
@@ -1232,6 +1232,52 @@ describe('el panel actuando sobre lo que muestra', () => {
     expect(html).not.toMatch(/undefined|null|onclick="[^"]*D&#39;Luis/);
     expect(el['reg-paginas']!.innerHTML).toContain('Página 1 de 3');
     expect(el['reg-paginas']!.innerHTML).toContain('paginaRegistrados(2)');
+  });
+
+  it('cancelados: motivo, espera y cómo llamar, sin romper con lo que falta', async () => {
+    const base = { tipo: 'errand', servicio: 'Compra', pedido: '2026-12-29T18:00:00.000Z', detalle: 'BETO', minutos: 6, motivo: 'no_espero', motivoLegible: 'Se cansó de esperar conductor', conductor: null };
+    const { fn, el } = montar({
+      '/admin/cancelados': {
+        dias: 7, total: 36, personas: 21, faltoConductor: 30, sinMandados: false,
+        porMotivo: [{ motivo: 'no_espero', nombre: 'Se cansó de esperar conductor', total: 28 }],
+        filas: [
+          { ...base, ref: 'MD-1', cliente: { id: 'u1', nombre: "Ana D'Luis", telefono: '+573001112233', ciudad: 'Pamplona' } },
+          { ...base, ref: 'MD-2', cliente: { id: 'u2', nombre: null, telefono: null, ciudad: null } },
+          { ...base, ref: 'MD-3', cliente: null },
+        ],
+      },
+    }, ['cancelados-dias', 'cancelados-cifras', 'cancelados-body']);
+    fn['loadCancelados']!();
+    await esperar();
+    expect(el['cancelados-cifras']!.innerHTML).toMatch(/36.*21 personas.*30.*Por falta de conductor/);
+    const html = el['cancelados-body']!.innerHTML;
+    expect(html).toContain('href="tel:+573001112233"');
+    expect(html).toContain('https://wa.me/573001112233');
+    expect(html.match(/Llamar/g)).toHaveLength(1); // solo quien dejó teléfono
+    expect(html).toContain('No dejó teléfono');
+    expect(html).toContain('6 min');
+    expect(html).toContain('data-tipo="cliente" data-id="u1" onclick="verFichaDesde(this)"');
+    expect(html).not.toMatch(/undefined|null|NaN/);
+  });
+
+  it('el uso de los clientes: porcentajes, y «Sin saber» en vez de una ciudad inventada', async () => {
+    const { fn, el } = montar({
+      '/admin/registrados': { clientes: 1144, conductores: 36, clientesNuevos: 0, conductoresNuevos: 0, total: 0, pagina: 1, porPagina: 50, filas: [] },
+      '/admin/uso-clientes': {
+        total: 1144, abrieron7: 286, abrieron30: 300, midiendoDesde: null, pidieron: 114, completaron: 40, conNotificaciones: 749, conCorreo: 900,
+        ciudades: [
+          { ciudad: 'pamplona', nombre: 'Pamplona', clientes: 700, abrieron30: 200, pidieron: 100 },
+          { ciudad: null, nombre: 'Sin saber (no ha dado su ubicación)', clientes: 444, abrieron30: 100, pidieron: 14 },
+        ],
+      },
+    }, ['reg-tipo', 'reg-q', 'reg-cifras', 'reg-head', 'reg-body', 'reg-paginas', 'reg-ficha', 'reg-uso']);
+    fn['loadRegistrados']!();
+    await esperar();
+    const html = el['reg-uso']!.innerHTML;
+    expect(html).toContain('Abrieron la app en 7 días · 25 %');
+    expect(html).toContain('Pamplona');
+    expect(html).toContain('Sin saber');
+    expect(html).not.toMatch(/undefined|null|NaN/);
   });
 
   it('la ficha pinta datos, vehículos, documentos y servicios sin «undefined»', async () => {

@@ -1165,7 +1165,7 @@ export async function cancelClientOrder(
   cancelSearchRetry(`order:${orderId}`);
   clearOrderAcceptTimer(orderId);
   await restoreOrderStock(orderId);
-  await registrarEventoPedido(orderId, 'CANCELLED', { actor: 'cliente' });
+  await registrarEventoPedido(orderId, 'CANCELLED', { actor: opts.porAdmin ? 'zipa' : 'cliente' });
 
   if (order.driverId) {
     _sendToDriver?.(order.driverId, { type: 'order_cancelled', orderId });
@@ -1358,7 +1358,7 @@ export async function cancelOrderByAdmin(orderId: string): Promise<boolean> {
     data: { status: 'CANCELLED' },
   });
   if (res.count === 0) return false;
-  await registrarEventoPedido(orderId, 'CANCELLED', { actor: 'negocio' });
+  await registrarEventoPedido(orderId, 'CANCELLED', { actor: 'zipa' });
 
   if ((antesDeSalir as readonly string[]).includes(previo.status)) await restoreOrderStock(orderId);
 

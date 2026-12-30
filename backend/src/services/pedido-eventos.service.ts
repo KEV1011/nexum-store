@@ -22,7 +22,9 @@ import type { EstadoPedidoBD, EventoPedido } from '../lib/linea-tiempo-pedido';
 
 /** Quién movió el pedido. Texto libre en BD; estos son los que se usan. */
 export type ActorPedido =
-  | 'cliente' | 'negocio' | 'conductor' | 'empresa' | 'sistema';
+  | 'cliente' | 'negocio' | 'conductor' | 'empresa' | 'sistema'
+  /** El panel de ZIPA. */
+  | 'zipa';
 
 /**
  * Deja constancia de que el pedido llegó a [status].
@@ -96,4 +98,13 @@ export async function historialesDePedidos(
     salida.set(f.orderId, lista);
   }
   return salida;
+}
+
+/** Quién canceló cada pedido, de los que lo dejaron anotado. */
+export async function quienCancelo(orderIds: string[]): Promise<Map<string, string | null>> {
+  if (orderIds.length === 0) return new Map();
+  const filas = await prisma.orderEvent.findMany({
+    where: { orderId: { in: orderIds }, status: 'CANCELLED' }, select: { orderId: true, actor: true },
+  });
+  return new Map(filas.map((f) => [f.orderId, f.actor]));
 }

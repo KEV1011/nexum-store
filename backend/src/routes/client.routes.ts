@@ -2,6 +2,7 @@ import { AlcoholError } from '../lib/alcohol';
 import { metodoDeCompra } from '../lib/comercio-no-reclamado';
 import { ContactoError, contactoParaCliente } from '../services/contacto-servicio.service';
 import { ciudadesAbiertas, ciudadQueOpera } from '../services/municipality.service';
+import { anotarCiudad, anotarCiudadSiHaySesion } from '../services/uso-cliente.service';
 import { CambioEntregaError, cambiarEntrega, cotizarCambioEntrega } from '../services/cambio-entrega.service';
 import { isSmsConfigured } from '../services/sms.service';
 import { telefonoClienteActivo } from '../lib/acceso-telefono';
@@ -580,9 +581,12 @@ router.get('/servicios/:tipo/:id/contacto', clientAuthMiddleware, async (req, re
 // GET /client/ciudades?lat&lng — dónde opera ZIPA y en cuál estás. La app solo
 // enseña el selector si hay más de una.
 router.get('/ciudades', async (req, res) => {
+  const lat = _coordenada(req.query['lat']);
+  const lng = _coordenada(req.query['lng']);
+  void anotarCiudadSiHaySesion(req.headers['authorization'], lat, lng);
   const [ciudades, aqui] = await Promise.all([
     ciudadesAbiertas(),
-    ciudadQueOpera(_coordenada(req.query['lat']), _coordenada(req.query['lng'])),
+    ciudadQueOpera(lat, lng),
   ]);
   res.json({
     success: true,
@@ -945,6 +949,7 @@ router.get('/drivers/nearby', clientAuthMiddleware, async (req, res) => {
     res.status(400).json({ success: false, error: 'lat y lng son requeridos' });
     return;
   }
+  void anotarCiudad(req.clientId!, lat, lng);
   res.json({ success: true, data: await getNearbyDriverPositions(lat, lng) });
 });
 
