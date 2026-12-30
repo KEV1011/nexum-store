@@ -21,6 +21,7 @@ import { metodoPorValor } from '../lib/metodos-pago';
 import { totalPasajero } from '../lib/descuento-viaje';
 import { avisoSinConductor } from '../lib/avisos-viaje';
 import { plazaDeCoordenadas, nombreMunicipioSync } from './municipality.service';
+import { registrarOferta } from './ofertas.service';
 import { conCiudad } from '../lib/tarifas-ciudad';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -320,6 +321,7 @@ function _anotarOferta(kind: ClaseServicio, id: string, driverId: string): void 
   let m = _ofrecidoA.get(key);
   if (!m) { m = new Map(); _ofrecidoA.set(key, m); }
   m.set(driverId, Date.now());
+  registrarOferta(kind, id, driverId);
   // Poda barata: no hace falta un temporizador para un mapa tan pequeño.
   if (_ofrecidoA.size > 500) {
     const corte = Date.now() - OFERTA_TARDIA_MS;

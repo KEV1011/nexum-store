@@ -245,6 +245,8 @@ export interface FichaRegistrado {
   servicios: ServicioFicha[];
   vehiculos: Array<{ nombre: string; placa: string; tipo: string; activo: boolean }>;
   documentos: Array<{ nombre: string; estado: string; vence: string | null; url: string }>;
+  /** Cuenta del equipo: no se cuenta en las métricas. Solo clientes. */
+  esPrueba?: boolean;
 }
 
 const MAX_SERVICIOS_FICHA = 25;
@@ -320,6 +322,7 @@ export async function fichaDeCliente(id: string): Promise<FichaRegistrado | null
   return {
     tipo: 'cliente',
     id: u.id,
+    esPrueba: u.isTest,
     name: u.name,
     phone: u.phone,
     fotoUrl: u.avatarUrl,

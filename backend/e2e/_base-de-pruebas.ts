@@ -116,6 +116,8 @@ export async function limpiarParaCifrasGlobales(prisma: {
     // las cifras globales que estas pruebas cuentan.
     'driverDocument',
     'driverEarning',
+    'commissionPayment',
+    'servicioNoRecibido',
     'fleetAssignment',
     'vehicle',
     'driver',

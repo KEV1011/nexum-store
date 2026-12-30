@@ -43,6 +43,8 @@ model User {
   citySlug   String?
   /// Última vez que la app habló con el servidor con esta cuenta (±1 hora).
   lastSeenAt DateTime?
+  /// Cuenta de prueba del equipo: usa la app igual, pero no cuenta en métricas.
+  isTest     Boolean   @default(false)
   // Cuenta borrada a petición del titular (App Store / Play exigen poder
   // hacerlo desde la app). NO se borra la fila: sus viajes liquidados son la
   // contabilidad del conductor y de la empresa, y desaparecerían con ella. Se
@@ -802,6 +804,23 @@ model StockMovement {
 /// barrido que encienda o apague nada (`lib/campanas.ts`).
 /// Aviso del panel («Aviso a todos») que se queda en la app para volver a
 /// leerlo. La notificación sola se pierde al tocarla o al descartarla.
+/// A qué conductores se les ofreció cada servicio, y cuántas veces. La fila
+/// `kind: 'inicio'` dice desde cuándo se mide.
+model ServicioOfrecido {
+  id        String   @id @default(cuid())
+  /// 'trip' | 'order' | 'errand' | 'intercity'
+  kind      String
+  serviceId String
+  driverId  String
+  veces     Int      @default(1)
+  firstAt   DateTime @default(now())
+  lastAt    DateTime @default(now())
+
+  @@unique([kind, serviceId, driverId])
+  @@index([serviceId])
+  @@map("servicios_ofrecidos")
+}
+
 model AvisoGeneral {
   id        String   @id @default(cuid())
   /// 'pasajeros' | 'conductores' | 'todos' (ver lib/aviso-masivo).

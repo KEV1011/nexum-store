@@ -35,15 +35,23 @@ export const SERVICIOS: ReadonlyArray<{ clave: ClaveServicio; etiqueta: string }
 /** Lo que se suma de cada servicio antes de calcular porcentajes. */
 export interface ConteoServicio {
   solicitados: number;
+  /** Personas distintas que lo pidieron: quien insiste cinco veces es una. */
+  personas: number;
+  /** Se pidieron desde que se guarda a quién se le ofrece cada servicio. */
+  medibles: number;
+  /** De los medibles, los que le salieron al menos a un conductor. */
+  ofrecidos: number;
+  /** Un conductor los tomó. */
+  aceptados: number;
   completados: number;
   cancelados: number;
-  /** Cerrados o avisados por falta de conductor (lo que el despacho no cubrió). */
+  /** No se hicieron por falta de conductor, incluido quien se cansó de esperar. */
   sinConductor: number;
   /** Abiertos ahora mismo (no terminados), sin importar cuándo se pidieron. */
   enCurso: number;
   /** Lo que pagaron los clientes por lo completado (productos incluidos). */
   valorMovido: number;
-  /** Lo que le queda a ZIPA de lo completado (comisión). */
+  /** Lo que le queda a ZIPA de lo completado: comisión menos los cupones que paga. */
   ingresoZipa: number;
 }
 
@@ -56,10 +64,12 @@ export interface FilaServicio extends ConteoServicio {
   ticket: number | null;
   /** True si esta fila no se pudo filtrar por la ciudad elegida. */
   sinPlaza?: boolean;
+  /** True si aquí no se despacha a nadie (el pedido en la mesa). */
+  sinReparto?: boolean;
 }
 
 export function conteoVacio(): ConteoServicio {
-  return { solicitados: 0, completados: 0, cancelados: 0, sinConductor: 0, enCurso: 0, valorMovido: 0, ingresoZipa: 0 };
+  return { solicitados: 0, personas: 0, medibles: 0, ofrecidos: 0, aceptados: 0, completados: 0, cancelados: 0, sinConductor: 0, enCurso: 0, valorMovido: 0, ingresoZipa: 0 };
 }
 
 export function cerrarFila(
@@ -77,15 +87,22 @@ export function cerrarFila(
     exito: c.solicitados > 0 ? Math.round((c.completados / c.solicitados) * 1000) / 10 : null,
     ticket: c.completados > 0 ? Math.round(c.valorMovido / c.completados) : null,
     ...(sinPlaza ? { sinPlaza: true } : {}),
+    ...(clave === 'mesa' ? { sinReparto: true } : {}),
   };
 }
 
-/** La fila de toda la operación. Las filas sin plaza no entran (no son de esta ciudad). */
-export function totalizar(filas: FilaServicio[]): FilaServicio {
+/**
+ * La fila de toda la operación. Las filas sin plaza no entran (no son de esta
+ * ciudad). [personas] se cuenta aparte: quien pidió taxi y domicilio es una.
+ */
+export function totalizar(filas: FilaServicio[], personas: number): FilaServicio {
   const t = conteoVacio();
   for (const f of filas) {
     if (f.sinPlaza) continue;
     t.solicitados += f.solicitados;
+    t.medibles += f.medibles;
+    t.ofrecidos += f.ofrecidos;
+    t.aceptados += f.aceptados;
     t.completados += f.completados;
     t.cancelados += f.cancelados;
     t.sinConductor += f.sinConductor;
@@ -93,5 +110,6 @@ export function totalizar(filas: FilaServicio[]): FilaServicio {
     t.valorMovido += f.valorMovido;
     t.ingresoZipa += f.ingresoZipa;
   }
+  t.personas = personas;
   return cerrarFila('total', 'Toda la operación', t);
 }

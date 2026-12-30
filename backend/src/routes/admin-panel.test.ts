@@ -1235,7 +1235,7 @@ describe('el panel actuando sobre lo que muestra', () => {
   });
 
   it('cancelados: motivo, espera y cómo llamar, sin romper con lo que falta', async () => {
-    const base = { tipo: 'errand', servicio: 'Compra', pedido: '2026-12-29T18:00:00.000Z', detalle: 'BETO', minutos: 6, motivo: 'no_espero', motivoLegible: 'Se cansó de esperar conductor', conductor: null };
+    const base = { tipo: 'errand', servicio: 'Compra', pedido: '2026-12-29T18:00:00.000Z', detalle: 'BETO', minutos: 6, motivo: 'no_espero', motivoLegible: 'Se cansó de esperar conductor', conductor: 'No le salió a ningún conductor' };
     const { fn, el } = montar({
       '/admin/cancelados': {
         dias: 7, total: 36, personas: 21, faltoConductor: 30, sinMandados: false,
@@ -1256,27 +1256,30 @@ describe('el panel actuando sobre lo que muestra', () => {
     expect(html.match(/Llamar/g)).toHaveLength(1); // solo quien dejó teléfono
     expect(html).toContain('No dejó teléfono');
     expect(html).toContain('6 min');
+    expect(html).toContain('No le salió a ningún conductor');
     expect(html).toContain('data-tipo="cliente" data-id="u1" onclick="verFichaDesde(this)"');
     expect(html).not.toMatch(/undefined|null|NaN/);
   });
 
-  it('el uso de los clientes: porcentajes, y «Sin saber» en vez de una ciudad inventada', async () => {
+  it('el uso de los clientes: lo que no se ha medido no sale como cero', async () => {
+    const uso = {
+      total: 1144, midiendoDesde: null, abrieron7: 0, pidieron: 229, completaron: 40, conNotificaciones: 749, conCorreo: 900, conCiudad: 229,
+      ciudades: [{ nombre: 'Pamplona', pidieron: 225, completaron: 39, abrieron: 0 }],
+      masPiden: [{ id: 'u1', nombre: "Kevin D'Luis", telefono: null, pedidos: 40, recibidos: 5 }],
+      cuentasDePrueba: [{ id: 'u9', nombre: null, telefono: '+573000000000' }],
+    };
     const { fn, el } = montar({
       '/admin/registrados': { clientes: 1144, conductores: 36, clientesNuevos: 0, conductoresNuevos: 0, total: 0, pagina: 1, porPagina: 50, filas: [] },
-      '/admin/uso-clientes': {
-        total: 1144, abrieron7: 286, abrieron30: 300, midiendoDesde: null, pidieron: 114, completaron: 40, conNotificaciones: 749, conCorreo: 900,
-        ciudades: [
-          { ciudad: 'pamplona', nombre: 'Pamplona', clientes: 700, abrieron30: 200, pidieron: 100 },
-          { ciudad: null, nombre: 'Sin saber (no ha dado su ubicación)', clientes: 444, abrieron30: 100, pidieron: 14 },
-        ],
-      },
+      '/admin/uso-clientes': uso,
     }, ['reg-tipo', 'reg-q', 'reg-cifras', 'reg-head', 'reg-body', 'reg-paginas', 'reg-ficha', 'reg-uso']);
     fn['loadRegistrados']!();
     await esperar();
     const html = el['reg-uso']!.innerHTML;
-    expect(html).toContain('Abrieron la app en 7 días · 25 %');
-    expect(html).toContain('Pamplona');
-    expect(html).toContain('Sin saber');
+    expect(html).toContain('229 de 1144');
+    expect(html).toContain('<div class="v">—</div><div class="l">Abrieron la app desde hoy');
+    expect(html).toContain('<td>Pamplona</td><td>225</td><td>39</td><td>—</td>');
+    expect(html).toContain('data-id="u1" data-prueba="1" onclick="marcarPrueba(this)"');
+    expect(html).toContain('data-id="u9" data-prueba="" onclick="marcarPrueba(this)"');
     expect(html).not.toMatch(/undefined|null|NaN/);
   });
 
@@ -1479,28 +1482,32 @@ describe('el panel actuando sobre lo que muestra', () => {
   });
 
   it('las métricas por servicio pintan cada servicio, el total y «—» sin pedidos', async () => {
-    const filaBase = { solicitados: 0, completados: 0, cancelados: 0, sinConductor: 0, enCurso: 0, valorMovido: 0, ingresoZipa: 0, exito: null, ticket: null };
+    const filaBase = { solicitados: 0, personas: 0, medibles: 0, ofrecidos: 0, aceptados: 0, completados: 0, cancelados: 0, sinConductor: 0, enCurso: 0, valorMovido: 0, ingresoZipa: 0, exito: null, ticket: null };
     const { fn, el } = montar({
       '/admin/metrics/servicios': {
         desde: '2026-12-10T05:00:00Z', hasta: '2026-12-10T20:00:00Z', dias: 1, ciudad: null,
         filas: [
-          { ...filaBase, clave: 'taxi', etiqueta: 'Taxi', solicitados: 4, completados: 2, sinConductor: 1, valorMovido: 16000, ingresoZipa: 1000, exito: 50, ticket: 8000 },
+          { ...filaBase, clave: 'taxi', etiqueta: 'Taxi', solicitados: 4, personas: 3, medibles: 4, ofrecidos: 2, aceptados: 2, completados: 2, sinConductor: 1, valorMovido: 16000, ingresoZipa: 1000, exito: 50, ticket: 8000 },
           { ...filaBase, clave: 'domicilios', etiqueta: 'Domicilios de comercios' },
           { ...filaBase, clave: 'mandados', etiqueta: 'Mandados y compras', sinPlaza: true },
         ],
         total: { ...filaBase, clave: 'total', etiqueta: 'Toda la operación', solicitados: 4, completados: 2, exito: 50, valorMovido: 16000, ingresoZipa: 1000, ticket: 8000 },
         serie: [{ dia: '2026-12-10', solicitados: 4, completados: 2 }],
+        ofertasDesde: '2026-12-31T15:00:00Z', cuentasDePrueba: 2,
       },
-    }, ['srv-body', 'srv-total', 'srv-serie', 'srv-dias']);
+    }, ['srv-body', 'srv-total', 'srv-serie', 'srv-dias', 'srv-nota']);
     await fn['loadServicios']!();
     await esperar();
     const body = el['srv-body']!.innerHTML;
     expect(body).toContain('Taxi');
     expect(body).toContain('50 %');
-    expect(body).toContain('Domicilios de comercios');
+    expect(body).toContain('Sin solicitudes en este período: Domicilios de comercios.');
     expect(body).toContain('—'); // sin pedidos no hay porcentaje
     expect(body).toContain('No se puede filtrar por ciudad');
     expect(body).toContain('Toda la operación');
+    expect(body).toContain('2 de 4');
+    expect(body).not.toContain('0 de 0'); // sin medir no es «a nadie»
+    expect(el['srv-nota']!.textContent).toContain('2 cuentas de prueba');
     expect(el['srv-total']!.innerHTML).toContain('Ingreso ZIPA');
   });
 

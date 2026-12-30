@@ -29,7 +29,8 @@ describe('métricas por servicio', () => {
     const a = cerrarFila('taxi', 'Taxi', { ...conteoVacio(), solicitados: 4, completados: 3, valorMovido: 21_000, ingresoZipa: 1500, enCurso: 1 });
     const b = cerrarFila('domicilios', 'Dom', { ...conteoVacio(), solicitados: 2, completados: 1, sinConductor: 1, valorMovido: 30_000, ingresoZipa: 750 });
     const fuera = cerrarFila('mandados', 'Mand', { ...conteoVacio(), solicitados: 9, completados: 9 }, true);
-    const t = totalizar([a, b, fuera]);
+    const t = totalizar([a, b, fuera], 5);
+    expect(t.personas).toBe(5);
     expect(t.solicitados).toBe(6);
     expect(t.completados).toBe(4);
     expect(t.sinConductor).toBe(1);

@@ -124,6 +124,7 @@ import {
 } from '../services/admin-borrado.service';
 import { fichaDeCliente, fichaDeConductor, listarRegistrados } from '../services/admin-registrados.service';
 import { listarCancelados } from '../services/cancelados.service';
+import { marcarDePrueba } from '../services/cuentas-prueba.service';
 import { usoDeClientes } from '../services/uso-cliente.service';
 const router = Router();
 
@@ -831,6 +832,16 @@ router.get('/uso-clientes', async (req: Request, res: Response): Promise<void> =
   } catch (err) { responderBorrado(res, err); }
 });
 
+// POST /admin/clients/:id/prueba { esPrueba } — una cuenta del equipo sigue
+// funcionando igual, pero deja de contar en las métricas.
+router.post('/clients/:id/prueba', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const ok = await marcarDePrueba(req.params['id']!, (req.body as { esPrueba?: unknown } | undefined)?.esPrueba === true);
+    if (!ok) { res.status(404).json({ success: false, error: 'Esa cuenta no existe o fue eliminada.' }); return; }
+    res.json({ success: true });
+  } catch (err) { responderBorrado(res, err); }
+});
+
 // GET /admin/cancelados?dias=1|7|30|90 — cada servicio que se cayó, por qué
 // (probablemente) y a quién llamar. Ver `lib/cancelados`.
 router.get('/cancelados', async (req: Request, res: Response): Promise<void> => {
@@ -1510,6 +1521,7 @@ const PANEL_HTML = `<!DOCTYPE html>
     table { width: 100%; background: var(--superficie); border-radius: var(--radio); border-collapse: collapse; }
     .tabla table { box-shadow: none; }
     th { background: var(--marca-tenue); color: var(--marca-oscura); padding: 11px 13px; text-align: left; font-size: .72rem; text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; }
+    .angosta th { white-space: normal; padding: 9px 7px; font-size: .66rem; } .angosta td { padding: 11px 7px; }
     td { padding: 10px 13px; border-top: 1px solid #f1f5f9; font-size: .87rem; vertical-align: middle; }
     tr:hover td { background: #fafcff; }
     td .btn-sm, td a.btn-sm { margin: 2px 4px 2px 0; }
@@ -1653,7 +1665,8 @@ const PANEL_HTML = `<!DOCTYPE html>
       <h3 style="margin:22px 0 4px">Todo lo que trabajamos, por servicio</h3>
       <p style="color:#94a3b8;font-size:13px;margin:0 0 10px">
         Viajes, domicilios, pedidos en mesa, mandados, intermunicipal, puestos y fletes: lo pedido en el período y
-        cómo terminó. «Éxito» = completados de lo pedido; «Sin conductor» = lo que el despacho no cubrió.
+        cómo terminó. «Pedidos» cuenta cada solicitud, aunque la misma persona insista; «Personas», cuántas distintas.
+        «Sin conductor» incluye a quien se cansó de esperar y canceló.
         <select id="srv-dias" onchange="loadServicios()" style="width:auto;display:inline-block;margin-left:8px">
           <option value="1">Hoy</option>
           <option value="7" selected>7 días</option>
@@ -1663,8 +1676,9 @@ const PANEL_HTML = `<!DOCTYPE html>
       </p>
       <div class="grid" id="srv-total"></div>
       <div id="srv-serie" style="margin:10px 0"></div>
-      <table data-sin-filtros><thead><tr><th>Servicio</th><th>Pedidos</th><th>Completados</th><th>Éxito</th><th>Sin conductor</th><th>Cancelados</th><th>En curso ahora</th><th>Valor movido</th><th>Ingreso ZIPA</th><th>Ticket promedio</th></tr></thead>
-      <tbody id="srv-body"><tr><td colspan="10" class="empty">Cargando…</td></tr></tbody></table>
+      <table data-sin-filtros class="angosta"><thead><tr><th>Servicio</th><th>Pedidos</th><th>Personas</th><th>Le salió a un conductor</th><th>Aceptados</th><th>Completados</th><th>Éxito</th><th>Sin conductor</th><th>Cancelados</th><th>En curso ahora</th><th>Valor movido</th><th>Ingreso ZIPA</th><th>Ticket promedio</th></tr></thead>
+      <tbody id="srv-body"><tr><td colspan="13" class="empty">Cargando…</td></tr></tbody></table>
+      <p id="srv-nota" class="muted" style="font-size:12px;margin:8px 0 0"></p>
 
       <h3 style="margin:22px 0 4px">El piloto en tres cifras (viajes de pasajeros)</h3>
       <p style="color:#94a3b8;font-size:13px;margin:0 0 10px">
@@ -1730,7 +1744,7 @@ const PANEL_HTML = `<!DOCTYPE html>
         <option value="1">Hoy</option><option value="7" selected>7 días</option><option value="30">30 días</option><option value="90">90 días</option>
       </select>
       <div class="grid" id="cancelados-cifras" style="margin-bottom:14px"></div>
-      <table><thead><tr><th>Servicio</th><th>Cuándo pidió</th><th>Por qué se cayó</th><th>Esperó</th><th>Conductor</th><th>Cliente</th><th>Acciones</th></tr></thead>
+      <table><thead><tr><th>Servicio</th><th>Cuándo pidió</th><th>Por qué se cayó</th><th>Esperó</th><th>¿Le salió a alguien?</th><th>Cliente</th><th>Acciones</th></tr></thead>
       <tbody id="cancelados-body"><tr><td colspan="7" class="empty">Cargando…</td></tr></tbody></table>
     </section>
 
@@ -2250,7 +2264,7 @@ function show(tab) {
   cargar();
 }
 
-const money = (v) => '$' + Number(v || 0).toLocaleString('es-CO');
+const money = (v) => (Number(v) < 0 ? '-$' : '$') + Math.abs(Number(v || 0)).toLocaleString('es-CO');
 
 // null es «no se sabe» y se escribe «—». Cero es un dato: dice que no pasó
 // nada. Confundirlos aquí haría que filtrar por una ciudad la hiciera parecer
@@ -2333,10 +2347,19 @@ function loadServicios() {
   return api('/admin/metrics/servicios?dias=' + encodeURIComponent(dias) + qPlaza('&')).then((r) => {
     const pct = (v) => (v === null || v === undefined ? '—' : String(v).replace('.', ',') + ' %');
     const t = r.total;
+    // «—» mientras no haya nada pedido desde que se guarda a quién le sale.
+    const salio = (f) => f.sinReparto || !f.medibles ? '—' : f.ofrecidos + ' de ' + f.medibles;
+    const nota = document.getElementById('srv-nota');
+    if (nota) {
+      nota.textContent = (r.ofertasDesde ? '«Le salió a un conductor» se guarda desde ' + when(r.ofertasDesde) + ': lo pedido antes no se incluye ahí. ' : '') +
+        (r.cuentasDePrueba ? 'No se cuentan ' + r.cuentasDePrueba + ' cuentas de prueba.' : 'Si has hecho pruebas, marca esas cuentas en «Registrados» para que no se cuenten.');
+    }
     const tot = document.getElementById('srv-total');
     if (tot) {
       tot.innerHTML = [
-        [t.solicitados, 'Pedidos (todos los servicios)'],
+        [t.solicitados, 'Pedidos de ' + t.personas + (t.personas === 1 ? ' persona' : ' personas')],
+        [salio(t), 'Le salieron a un conductor'],
+        [t.aceptados, 'Aceptados'],
         [t.completados, 'Completados'],
         [pct(t.exito), 'Éxito'],
         [t.sinConductor, 'Sin conductor'],
@@ -2363,16 +2386,18 @@ function loadServicios() {
     if (!tb) return;
     const fila = (f, fuerte) => {
       if (f.sinPlaza) {
-        return '<tr><td>' + esc(f.etiqueta) + '</td><td colspan="9" class="muted">No se puede filtrar por ciudad (este servicio no guarda plaza). Míralo en «Toda la plataforma».</td></tr>';
+        return '<tr><td>' + esc(f.etiqueta) + '</td><td colspan="12" class="muted">No se puede filtrar por ciudad (este servicio no guarda plaza). Míralo en «Toda la plataforma».</td></tr>';
       }
-      const vacio = !f.solicitados && !f.enCurso;
       const b = (x) => (fuerte ? '<strong>' + x + '</strong>' : x);
-      return '<tr' + (vacio ? ' style="opacity:.55"' : '') + '><td>' + b(esc(f.etiqueta)) + '</td><td>' + b(f.solicitados) +
-        '</td><td>' + b(f.completados) + '</td><td>' + b(pct(f.exito)) + '</td><td>' + b(f.sinConductor) +
+      return '<tr><td>' + b(esc(f.etiqueta)) + '</td><td>' + b(f.solicitados) +
+        '</td><td>' + b(f.personas) + '</td><td>' + b(salio(f)) + '</td><td>' + b(f.sinReparto ? '—' : f.aceptados) + '</td><td>' + b(f.completados) + '</td><td>' + b(pct(f.exito)) + '</td><td>' + b(f.sinConductor) +
         '</td><td>' + b(f.cancelados) + '</td><td>' + b(f.enCurso) + '</td><td>' + b(money(f.valorMovido)) +
         '</td><td>' + b(money(f.ingresoZipa)) + '</td><td>' + b(f.ticket === null ? '—' : money(f.ticket)) + '</td></tr>';
     };
-    tb.innerHTML = r.filas.map((f) => fila(f, false)).join('') + fila(t, true);
+    const conAlgo = (f) => f.sinPlaza || f.solicitados || f.enCurso;
+    const quietos = r.filas.filter((f) => !conAlgo(f)).map((f) => esc(f.etiqueta));
+    tb.innerHTML = r.filas.filter(conAlgo).map((f) => fila(f, false)).join('') + fila(t, true) +
+      (quietos.length ? '<tr><td colspan="13" class="muted">Sin solicitudes en este período: ' + quietos.join(', ') + '.</td></tr>' : '');
   }).catch((e) => showMsg(e.message, true));
 }
 
@@ -3036,20 +3061,41 @@ function paginaRegistrados(n) { REG_PAGINA = n; loadRegistrados(); }
 function pintarUso(u) {
   const parte = (n) => u.total ? ' · ' + (n / u.total * 100).toFixed(0) + ' %' : '';
   const cifra = (n, l) => '<div class="metric"><div class="v">' + n + '</div><div class="l">' + l + '</div></div>';
-  const dias = u.midiendoDesde ? Math.floor((Date.now() - new Date(u.midiendoDesde).getTime()) / 86400000) : 0;
-  return '<h3 style="margin:4px 0 8px">Qué hacen los clientes</h3><div class="grid">' +
-    cifra(u.abrieron7, 'Abrieron la app en 7 días' + parte(u.abrieron7)) +
-    cifra(u.pidieron, 'Han pedido algo' + parte(u.pidieron)) +
-    cifra(u.completaron, 'Han recibido algo' + parte(u.completaron)) +
+  // Las aperturas no existían antes: sin decir desde cuándo, un cero se lee
+  // como «nadie abre la app» cuando solo es que se acaba de empezar a contar.
+  const nuevo = !u.midiendoDesde || Date.now() - new Date(u.midiendoDesde).getTime() < 7 * 86400000;
+  const abrio = nuevo ? 'Abrieron la app desde ' + (u.midiendoDesde ? when(u.midiendoDesde) : 'hoy') + ' (se empezó a contar ahí)'
+    : 'Abrieron la app en 7 días' + parte(u.abrieron7);
+  const quien = (c) => '<td><strong>' + esc(c.nombre || 'Sin nombre') + '</strong><br><span class="muted">' + esc(c.telefono || 'Sin teléfono') + '</span></td>';
+  return '<h3 style="margin:4px 0 8px">Qué hacen los ' + u.total + ' clientes</h3><div class="grid">' +
+    cifra(u.pidieron, 'Han pedido al menos una vez, aunque se cancelara' + parte(u.pidieron)) +
+    cifra(u.completaron, 'Han recibido al menos un servicio' + parte(u.completaron)) +
+    cifra(u.midiendoDesde ? u.abrieron7 : '—', abrio) +
     cifra(u.conNotificaciones, 'Reciben notificaciones' + parte(u.conNotificaciones)) +
     cifra(u.conCorreo, 'Con correo utilizable' + parte(u.conCorreo)) + '</div>' +
-    (dias < 7 ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Las aperturas se cuentan desde ' +
-      (u.midiendoDesde ? when(u.midiendoDesde) : 'ahora') + ': la cifra sube sola estos días.</p>' : '') +
-    '<h3 style="margin:18px 0 4px">En qué ciudad usan la app</h3>' +
-    '<p class="muted" style="font-size:12px;margin:0 0 8px">Google y Apple no dicen dónde se descargó. Esto sale de la app, al abrirla con el permiso de ubicación dado.</p>' +
-    '<table data-sin-filtros><thead><tr><th>Ciudad</th><th>Clientes</th><th>Abrieron en 30 días</th><th>Han pedido</th></tr></thead><tbody>' +
-    u.ciudades.map((c) => '<tr' + (c.ciudad === null ? ' class="muted"' : '') + '><td>' + esc(c.nombre) + '</td><td>' + c.clientes +
-      '</td><td>' + c.abrieron30 + '</td><td>' + c.pidieron + '</td></tr>').join('') + '</tbody></table>';
+    '<h3 style="margin:18px 0 4px">En qué ciudad están</h3>' +
+    '<p class="muted" style="font-size:12px;margin:0 0 8px">Sabemos la ciudad de <strong>' + u.conCiudad + ' de ' + u.total +
+      '</strong>: los que ya pidieron algo y los que abren la app con la ubicación permitida. De los demás no se sabe todavía; no quiere decir que no estén ahí.</p>' +
+    (u.ciudades.length ? '<table data-sin-filtros><thead><tr><th>Ciudad</th><th>Han pedido alguna vez</th><th>Han recibido</th><th>Abrieron la app desde que se cuenta</th></tr></thead><tbody>' +
+      u.ciudades.map((c) => '<tr><td>' + esc(c.nombre) + '</td><td>' + c.pidieron + '</td><td>' + c.completaron +
+        '</td><td>' + (u.midiendoDesde ? c.abrieron : '—') + '</td></tr>').join('') + '</tbody></table>' : '') +
+    '<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Quiénes más han pedido, y cuentas de prueba (' + u.cuentasDePrueba.length + ')</summary>' +
+    '<p class="muted" style="font-size:12px;margin:8px 0">Marca las cuentas del equipo: siguen funcionando igual, pero dejan de contar en todas las métricas, también en las de días pasados.</p>' +
+    '<table data-sin-filtros><thead><tr><th>Cliente</th><th>Pidió</th><th>Recibió</th><th>Acciones</th></tr></thead><tbody>' +
+      u.masPiden.map((c) => '<tr>' + quien(c) + '<td>' + c.pedidos + '</td><td>' + c.recibidos + '</td><td>' + botonPrueba(c.id, true) + '</td></tr>').join('') +
+      u.cuentasDePrueba.map((c) => '<tr class="muted">' + quien(c) + '<td colspan="2">Cuenta de prueba: no se cuenta</td><td>' + botonPrueba(c.id, false) + '</td></tr>').join('') +
+    '</tbody></table></details>';
+}
+function botonPrueba(id, es) {
+  return '<button class="btn-sm btn-gris" data-id="' + esc(id) + '" data-prueba="' + (es ? '1' : '') +
+    '" onclick="marcarPrueba(this)">' + (es ? 'Es cuenta de prueba' : 'No es de prueba') + '</button>';
+}
+function marcarPrueba(btn) {
+  const es = btn.dataset.prueba === '1';
+  btn.disabled = true;
+  api('/admin/clients/' + encodeURIComponent(btn.dataset.id) + '/prueba', { method: 'POST', body: JSON.stringify({ esPrueba: es }) })
+    .then(() => { showMsg(es ? 'Listo: ya no cuenta en las métricas.' : 'Listo: vuelve a contar.', false); cerrarFicha(); loadUso('cliente'); })
+    .catch((e) => { btn.disabled = false; showMsg(e.message, true); });
 }
 function loadUso(tipo) {
   const caja = document.getElementById('reg-uso');
@@ -3075,7 +3121,7 @@ function loadCancelados() {
       const wa = tel.length === 10 ? '57' + tel : tel;
       return '<tr><td><strong>' + esc(f.servicio) + '</strong> · ' + esc(f.ref) + '<br><span class="muted">' + esc(f.detalle) + '</span></td>' +
         '<td>' + when(f.pedido) + '</td><td>' + esc(f.motivoLegible) + '</td><td>' + esc(minutosLegibles(f.minutos)) + '</td>' +
-        '<td>' + (f.conductor ? esc(f.conductor) : '<span class="muted">Nadie</span>') + '</td>' +
+        '<td>' + esc(f.conductor) + '</td>' +
         '<td>' + (c ? esc(c.nombre || 'Sin nombre') + '<br>' + (c.telefono ? esc(c.telefono) : '<span class="muted">No dejó teléfono</span>') +
           (c.ciudad ? '<br><span class="muted">' + esc(c.ciudad) + '</span>' : '') : '<span class="muted">Sin cuenta</span>') + '</td><td>' +
         (tel ? '<a class="btn-sm btn-gris" style="text-decoration:none" href="tel:+' + wa + '">Llamar</a> ' +
@@ -3127,8 +3173,9 @@ function verFicha(btn) {
     let html = '<div class="panel-cab"><div style="display:flex;gap:12px;align-items:center">' +
       (f.fotoUrl ? '<img src="' + esc(f.fotoUrl) + '" alt="" style="width:52px;height:52px;border-radius:50%;object-fit:cover" onerror="this.remove()">' : '') +
       '<div><strong style="font-size:1.05rem">' + esc(f.name || 'Sin nombre') + '</strong><br><span class="muted">' +
-      (f.tipo === 'conductor' ? 'Conductor' : 'Cliente') + '</span></div></div>' +
-      '<button class="btn-sm btn-gris" onclick="cerrarFicha()">Cerrar</button></div>' +
+      (f.tipo === 'conductor' ? 'Conductor' : 'Cliente') + (f.esPrueba ? ' · cuenta de prueba, no se cuenta en las métricas' : '') + '</span></div></div><div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      (f.tipo === 'cliente' ? botonPrueba(f.id, !f.esPrueba) : '') +
+      '<button class="btn-sm btn-gris" onclick="cerrarFicha()">Cerrar</button></div></div>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px">' +
       f.datos.map((d) => '<div><div class="muted" style="font-size:.72rem">' + esc(d.etiqueta) +
         '</div><div style="overflow-wrap:anywhere">' + esc(d.valor) + '</div></div>').join('') + '</div>';

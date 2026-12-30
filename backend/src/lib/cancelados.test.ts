@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { faltoConductor, motivoDeCancelado, type DatosCancelado } from './cancelados';
+import { aQuienLeSalio, faltoConductor, motivoDeCancelado, type DatosCancelado } from './cancelados';
 
 const base: DatosCancelado = { minutos: 6, conConductor: false, seRindio: false, noRecibido: false, quien: 'cliente' };
 const m = (d: Partial<DatosCancelado>) => motivoDeCancelado({ ...base, ...d });
@@ -34,4 +34,17 @@ describe('por qué se cayó un servicio', () => {
   });
 
   it('el local que no lo tomó', () => expect(m({ quien: 'local' })).toBe('local'));
+
+  it('un pedido que el local nunca aceptó no es falta de conductor: todavía no se buscaba', () => {
+    expect(m({ sinAceptarLocal: true })).toBe('local');
+    expect(m({ sinAceptarLocal: true, minutos: 1 })).toBe('arrepentido');
+  });
+
+  it('«no se sabe a quién le salió» no se dice como «no le salió a nadie»', () => {
+    expect(aQuienLeSalio(null, null)).toBe('Nadie lo aceptó');
+    expect(aQuienLeSalio(0, null)).toBe('No le salió a ningún conductor');
+    expect(aQuienLeSalio(1, null)).toBe('Le salió a 1 y no lo aceptó');
+    expect(aQuienLeSalio(3, null)).toBe('Le salió a 3 y no lo aceptaron');
+    expect(aQuienLeSalio(3, 'Steve')).toBe('Steve');
+  });
 });

@@ -8,6 +8,9 @@
  */
 import { prisma } from '../src/lib/prisma';
 import { getMetricasServicios } from '../src/services/metricas-servicios.service';
+import { registrarOferta } from '../src/services/ofertas.service';
+import { marcarDePrueba } from '../src/services/cuentas-prueba.service';
+import { getAdminMetrics } from '../src/services/admin.service';
 import type { FilaServicio } from '../src/lib/metricas-servicios';
 
 let fallos = 0;
@@ -23,6 +26,7 @@ async function main(): Promise<void> {
   const n = String(Date.now() % 1_000_000).padStart(6, '0');
   const tel = (p: string) => `+573${p}${n}`.slice(0, 13);
   const antes = await getMetricasServicios(1);
+  const usuariosAntes = (await getAdminMetrics()).users.total;
 
   const cliente = await prisma.user.create({ data: { name: 'Cliente métricas', phone: tel('40') } });
   const conductor = await prisma.driver.create({ data: { name: 'Conductor métricas', phone: tel('41') } });
@@ -45,7 +49,7 @@ async function main(): Promise<void> {
     await viaje('TAXI', 'COMPLETED', { finalFare: 7500, commission: 500, driverId: conductor.id, completedAt: new Date() });
     await viaje('TAXI', 'COMPLETED', { finalFare: 8500, commission: 500, driverId: conductor.id, completedAt: new Date() });
     await viaje('TAXI', 'CANCELLED', { cancelReason: 'NO_DRIVERS_AVAILABLE' });
-    await viaje('TAXI', 'SEARCHING');
+    const buscando = await viaje('TAXI', 'SEARCHING');
     // Moto: 1 cancelada por el pasajero.
     await viaje('MOTO', 'CANCELLED', { cancelReason: 'CLIENT' });
 
@@ -94,6 +98,34 @@ async function main(): Promise<void> {
     console.log('\n[3] Mandados');
     ok(d('mandados', 'completados') === 1 && d('mandados', 'valorMovido') === 26_000, 'mandado: servicio + compra = 26.000');
     ok(d('mandados', 'ingresoZipa') > 0, 'mandado: comisión sobre el servicio');
+
+    console.log('\n[3b] Personas, a quién le salió y quién aceptó');
+    ok(r.total.personas - antes.total.personas === 1, `9 pedidos de una sola persona (${r.total.personas - antes.total.personas})`);
+    ok(d('taxi', 'aceptados') === 2, `taxi: 2 aceptados (${d('taxi', 'aceptados')})`);
+    ok(r.ofertasDesde !== null && d('taxi', 'medibles') === 4 && d('taxi', 'ofrecidos') === 2,
+      `taxi: le salió a un conductor en 2 de 4 (${d('taxi', 'ofrecidos')} de ${d('taxi', 'medibles')})`);
+    registrarOferta('trip', buscando.id, conductor.id);
+    registrarOferta('trip', buscando.id, conductor.id);
+    await new Promise((x) => setTimeout(x, 500));
+    const conOferta = await getMetricasServicios(1);
+    ok((fila(conOferta, 'taxi').ofrecidos) - fila(r, 'taxi').ofrecidos === 1, 'la que se le envió a un conductor pasa a contarse');
+
+    console.log('\n[3c] «Sin conductor» no cuenta lo que al final se entregó');
+    const tarde = await pedido('DELIVERED', 'DELIVERY', { driverId: conductor.id, noDriverNotifiedAt: new Date(), couponDiscount: 1000, deliveredAt: new Date() });
+    const conTarde = await getMetricasServicios(1);
+    ok(fila(conTarde, 'domicilios').sinConductor === fila(r, 'domicilios').sinConductor, 'se avisó «sin repartidor», apareció uno y se entregó: no faltó');
+    ok(fila(conTarde, 'domicilios').ingresoZipa < fila(r, 'domicilios').ingresoZipa + 5000 * 0.4 - 999, 'el cupón que pone ZIPA se resta de su ingreso');
+    await prisma.order.delete({ where: { id: tarde.id } });
+
+    console.log('\n[3d] La cuenta de prueba deja de contar');
+    await marcarDePrueba(cliente.id, true);
+    const sinEl = await getMetricasServicios(1);
+    ok(sinEl.total.solicitados === antes.total.solicitados && sinEl.total.valorMovido === antes.total.valorMovido
+      && sinEl.total.enCurso === antes.total.enCurso, `queda como antes de pedir (${sinEl.total.solicitados} = ${antes.total.solicitados})`);
+    ok(sinEl.cuentasDePrueba === antes.cuentasDePrueba + 1, 'y dice cuántas cuentas no contó');
+    const panel = await getAdminMetrics();
+    ok(panel.users.total === usuariosAntes, 'ni como usuario en la cabecera');
+    await marcarDePrueba(cliente.id, false);
 
     console.log('\n[4] Totales');
     ok(r.total.solicitados - antes.total.solicitados === 9, `total: 9 pedidos de todos los servicios (${r.total.solicitados - antes.total.solicitados})`);

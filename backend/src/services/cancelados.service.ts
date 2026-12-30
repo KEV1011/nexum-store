@@ -1,12 +1,13 @@
 // La lista de servicios que se cayeron, con el motivo probable y a quién llamar.
-// Las reglas del motivo viven puras en `lib/cancelados`. Solo lee.
+// Solo lee.
 
 import { prisma } from '../lib/prisma';
-import { MOTIVOS, faltoConductor, motivoDeCancelado, type MotivoCancelado } from '../lib/cancelados';
-import { MOTIVO_ATASCADO } from '../lib/servicio-atascado';
+import { MOTIVOS, aQuienLeSalio, faltoConductor, type MotivoCancelado } from '../lib/cancelados';
+import { idsDePrueba, sinPruebas } from './cuentas-prueba.service';
 import { localDeLaCompra } from './errand.service';
 import { inicioDeVentana } from './metricas-servicios.service';
-import { quienCancelo } from './pedido-eventos.service';
+import { minutosVivo, motivosDeCancelados } from './motivos-cancelacion.service';
+import { conductoresOfrecidos, ofertasDesde } from './ofertas.service';
 import { nombreDeCiudadDeUso } from './uso-cliente.service';
 
 export interface ServicioCancelado {
@@ -19,7 +20,8 @@ export interface ServicioCancelado {
   motivoLegible: string;
   /** El local de la compra, o a dónde iba. */
   detalle: string;
-  conductor: string | null;
+  /** El conductor, o a cuántos les salió la solicitud. */
+  conductor: string;
   cliente: { id: string; nombre: string | null; telefono: string | null; ciudad: string | null } | null;
 }
 
@@ -41,11 +43,12 @@ type Cliente = { id: string; name: string | null; phone: string | null; contactP
 
 export async function listarCancelados(diasPedidos = 7, ciudad: string | null = null): Promise<CanceladosDTO> {
   const dias = Math.min(Math.max(Math.trunc(diasPedidos) || 7, 1), 90);
+  const pruebas = await idsDePrueba();
   // Por cuándo se PIDIÓ, igual que Métricas: así las dos cifras cuadran.
   const createdAt = { gte: inicioDeVentana(dias) };
   const [viajes, pedidos, mandados] = await Promise.all([
     prisma.trip.findMany({
-      where: { createdAt, status: 'CANCELLED', ...(ciudad && { citySlug: ciudad }) },
+      where: { createdAt, status: 'CANCELLED', ...(ciudad && { citySlug: ciudad }), ...sinPruebas('passengerId', pruebas) },
       select: {
         id: true, requestRef: true, serviceType: true, createdAt: true, updatedAt: true, scheduledFor: true,
         cancelReason: true, originAddress: true, destAddress: true, driverId: true,
@@ -53,14 +56,17 @@ export async function listarCancelados(diasPedidos = 7, ciudad: string | null = 
       },
     }),
     prisma.order.findMany({
-      where: { createdAt, status: 'CANCELLED', mode: 'DELIVERY', counterSale: false, ...(ciudad && { business: { citySlug: ciudad } }) },
+      where: {
+        createdAt, status: 'CANCELLED', mode: 'DELIVERY', counterSale: false,
+        ...(ciudad && { business: { citySlug: ciudad } }), ...sinPruebas('userId', pruebas),
+      },
       select: {
-        id: true, orderRef: true, createdAt: true, updatedAt: true, driverId: true, noDriverNotifiedAt: true,
-        business: { select: { name: true } }, user: CLIENTE,
+        id: true, orderRef: true, createdAt: true, updatedAt: true, acceptedAt: true, driverId: true,
+        noDriverNotifiedAt: true, business: { select: { name: true } }, user: CLIENTE,
       },
     }),
     ciudad ? [] : prisma.errand.findMany({
-      where: { createdAt, status: 'CANCELLED' },
+      where: { createdAt, status: 'CANCELLED', userId: { notIn: pruebas } },
       select: {
         id: true, requestRef: true, createdAt: true, updatedAt: true, driverId: true, driverName: true,
         noDriverNotifiedAt: true, cancelledBy: true, description: true, user: CLIENTE,
@@ -68,62 +74,44 @@ export async function listarCancelados(diasPedidos = 7, ciudad: string | null = 
     }),
   ]);
 
-  const ids = [...viajes, ...pedidos, ...mandados].map((x) => x.id);
-  const [casos, actor, repartidores] = await Promise.all([
-    prisma.servicioNoRecibido.findMany({ where: { serviceId: { in: ids } }, select: { serviceId: true } }),
-    quienCancelo(pedidos.map((p) => p.id)),
+  const [motivos, ofertas, desde, repartidores] = await Promise.all([
+    motivosDeCancelados({ viajes, pedidos, mandados }),
+    conductoresOfrecidos([...viajes, ...pedidos, ...mandados].map((x) => x.id)),
+    ofertasDesde(),
     prisma.driver.findMany({
       where: { id: { in: pedidos.flatMap((p) => (p.driverId ? [p.driverId] : [])) } }, select: { id: true, name: true },
     }),
   ]);
-  const enCaso = new Set(casos.map((c) => c.serviceId));
   const nombre = new Map(repartidores.map((d) => [d.id, d.name]));
-
-  // Cancelar es lo último que se le escribe a un servicio, así que `updatedAt`
-  // es la hora en que se cayó.
-  const minutos = (x: { createdAt: Date; updatedAt: Date }) =>
-    Math.max(0, Math.round((x.updatedAt.getTime() - x.createdAt.getTime()) / 60_000));
   const persona = (u: Cliente | null) => u && {
     id: u.id, nombre: u.name, telefono: u.phone ?? u.contactPhone, ciudad: nombreDeCiudadDeUso(u.citySlug),
   };
   const fila = (
-    x: { id: string; createdAt: Date; updatedAt: Date; driverId: string | null },
-    d: { seRindio: boolean; quien: 'cliente' | 'local' | 'zipa' | null; reservaAntesDeHora?: boolean },
-    r: Pick<ServicioCancelado, 'tipo' | 'servicio' | 'ref' | 'detalle' | 'conductor' | 'cliente'>,
+    x: { id: string; createdAt: Date; updatedAt: Date },
+    conductor: string | null,
+    r: Pick<ServicioCancelado, 'tipo' | 'servicio' | 'ref' | 'detalle' | 'cliente'>,
   ): ServicioCancelado => {
-    const motivo = motivoDeCancelado({
-      minutos: minutos(x), conConductor: x.driverId !== null, noRecibido: enCaso.has(x.id), ...d,
-    });
-    return { ...r, pedido: x.createdAt.toISOString(), minutos: minutos(x), motivo, motivoLegible: MOTIVOS[motivo] };
+    const motivo = motivos.get(x.id)!;
+    const medido = desde !== null && x.createdAt >= desde;
+    return {
+      ...r, pedido: x.createdAt.toISOString(), minutos: minutosVivo(x), motivo, motivoLegible: MOTIVOS[motivo],
+      conductor: aQuienLeSalio(medido ? ofertas.get(x.id) ?? 0 : null, conductor),
+    };
   };
 
   const filas = [
-    ...viajes.map((t) => fila(t, {
-      seRindio: t.cancelReason === 'NO_DRIVERS_AVAILABLE' || t.cancelReason === MOTIVO_ATASCADO,
-      quien: t.cancelReason === 'CANCELLED_BY_PASSENGER' ? 'cliente' : t.cancelReason && t.cancelReason !== 'NO_DRIVERS_AVAILABLE' ? 'zipa' : null,
-      reservaAntesDeHora: t.scheduledFor !== null && t.updatedAt < t.scheduledFor,
-    }, {
+    ...viajes.map((t) => fila(t, t.driver?.name ?? null, {
       tipo: 'trip', servicio: SERVICIO[t.serviceType] ?? 'Viaje', ref: t.requestRef,
-      detalle: `${t.originAddress} → ${t.destAddress}`, conductor: t.driver?.name ?? null, cliente: persona(t.passenger),
+      detalle: `${t.originAddress} → ${t.destAddress}`, cliente: persona(t.passenger),
     })),
-    ...pedidos.map((o) => {
-      const a = actor.get(o.id);
-      return fila(o, {
-        seRindio: o.noDriverNotifiedAt !== null,
-        quien: a === 'cliente' ? 'cliente' : a === 'negocio' || a === 'sistema' ? 'local' : a ? 'zipa' : null,
-      }, {
-        tipo: 'order', servicio: 'Domicilio', ref: o.orderRef, detalle: o.business.name,
-        conductor: o.driverId ? nombre.get(o.driverId) ?? null : null, cliente: persona(o.user),
-      });
-    }),
+    ...pedidos.map((o) => fila(o, o.driverId ? nombre.get(o.driverId) ?? 'Conductor' : null, {
+      tipo: 'order', servicio: 'Domicilio', ref: o.orderRef, detalle: o.business.name, cliente: persona(o.user),
+    })),
     ...mandados.map((e) => {
       const local = localDeLaCompra(e.description);
-      return fila(e, {
-        seRindio: e.noDriverNotifiedAt !== null,
-        quien: e.cancelledBy === 'admin' ? 'zipa' : e.cancelledBy === 'cliente' ? 'cliente' : null,
-      }, {
+      return fila(e, e.driverId ? e.driverName ?? 'Conductor' : null, {
         tipo: 'errand', servicio: local ? 'Compra' : 'Mandado', ref: e.requestRef,
-        detalle: local ?? e.description.slice(0, 120), conductor: e.driverName, cliente: persona(e.user),
+        detalle: local ?? e.description.slice(0, 120), cliente: persona(e.user),
       });
     }),
   ].sort((a, b) => b.pedido.localeCompare(a.pedido));
